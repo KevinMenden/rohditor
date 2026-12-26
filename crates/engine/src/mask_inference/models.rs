@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rohditor_neural::{Backend, InteractiveSegmenter, NeuralError, Segmenter};
 
-use super::{AiMaskKind, MaskModelProvider, spec};
+use super::{AiMaskKind, MaskGpuDevice, MaskModelProvider, spec};
 use crate::models::{ModelRegistry, ModelRole, PluginModels};
 
 /// Loads the registry's Subject, Sky and interactive models, on the GPU when possible.
@@ -31,6 +31,14 @@ const fn role(kind: AiMaskKind) -> ModelRole {
 
 impl MaskModelProvider for RegistryMaskModels {
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+        self.load_with_gpu(kind, None)
+    }
+
+    fn load_with_gpu(
+        &self,
+        kind: AiMaskKind,
+        gpu: Option<&MaskGpuDevice>,
+    ) -> Result<Segmenter, NeuralError> {
         let no_model = || NeuralError::Runtime {
             reason: format!("there is no model for {} masks", role(kind)),
         };
@@ -39,6 +47,32 @@ impl MaskModelProvider for RegistryMaskModels {
             .registry
             .rohditor_path(role(kind))
             .ok_or_else(no_model)?;
+        if self.backend == Backend::Gpu
+            && let Some(gpu) = gpu
+            && let Some(dir) = path.parent()
+            && rohditor_neural_gpu::has_graph(dir)
+        {
+            match rohditor_neural_gpu::WgslRunner::load(dir, gpu.device.clone(), gpu.queue.clone())
+            {
+                Ok(runner) => {
+                    let id = runner.model_id();
+                    tracing::info!(
+                        dir = %dir.display(),
+                        backend = %rohditor_neural::TileRunner::description(&runner),
+                        id = %id,
+                        "segmentation model loaded"
+                    );
+                    return Ok(Segmenter::new(Box::new(runner), spec, id));
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        dir = %dir.display(),
+                        %error,
+                        "WGSL mask runner failed to load; falling back to ONNX Runtime"
+                    );
+                }
+            }
+        }
         Segmenter::load(&path, spec, self.backend)
     }
 
@@ -158,5 +192,77 @@ mod tests {
         }
         // Object masks come from clicks, never from the detecting models.
         assert!(provider.load(AiMaskKind::Object).is_err());
+    }
+
+    fn optional_gpu_device() -> Option<MaskGpuDevice> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::PRIMARY,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        }))
+        .ok()?;
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        Some(MaskGpuDevice { device, queue })
+    }
+
+    #[test]
+    fn cpu_backend_ignores_wgsl_graph_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sky_dir = dir.path().join("models/masks/skyseg");
+        std::fs::create_dir_all(&sky_dir).expect("create sky dir");
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::GRAPH_FILE), b"not json").expect("graph");
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), b"").expect("weights");
+
+        let provider = installed_mask_models(Some(dir.path()), true);
+        let result = provider.load_with_gpu(AiMaskKind::Sky, None);
+        assert!(matches!(result, Err(NeuralError::ModelMissing { .. })));
+    }
+
+    #[test]
+    #[ignore = "needs a wgpu adapter"]
+    fn corrupt_wgsl_graph_falls_back_to_onnx_runtime() {
+        let Some(gpu) = optional_gpu_device() else {
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sky_dir = dir.path().join("models/masks/skyseg");
+        std::fs::create_dir_all(&sky_dir).expect("create sky dir");
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::GRAPH_FILE), b"{bad json").expect("graph");
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), b"").expect("weights");
+
+        let provider = installed_mask_models(Some(dir.path()), false);
+        let result = provider.load_with_gpu(AiMaskKind::Sky, Some(&gpu));
+        assert!(matches!(result, Err(NeuralError::ModelMissing { .. })));
+    }
+
+    #[test]
+    #[ignore = "needs a wgpu adapter"]
+    fn gpu_backend_loads_wgsl_graph_with_wgsl_model_id() {
+        let Some(gpu) = optional_gpu_device() else {
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sky_dir = dir.path().join("models/masks/skyseg");
+        std::fs::create_dir_all(&sky_dir).expect("create sky dir");
+        let graph = r#"{"format":"rohditor-wgsl-graph","version":1,"input":0,"output":1,"tensors":[{"name":"in","shape":[1,3,4,4]},{"name":"out","shape":[1,1,4,4]}],"ops":[{"op":"conv","input":0,"output":1,"residual":null,"kernel":[1,1],"dilation":[1,1],"pads":[0,0,0,0],"relu":false,"weight":[0,3],"bias":[12,1]}]}"#;
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::GRAPH_FILE), graph).expect("graph");
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), [0_u8; 16])
+            .expect("weights");
+
+        let provider = installed_mask_models(Some(dir.path()), false);
+        let segmenter = provider
+            .load_with_gpu(AiMaskKind::Sky, Some(&gpu))
+            .expect("loads WGSL runner");
+        assert_eq!(segmenter.execution_provider(), "GPU (WGSL)");
+        assert_eq!(
+            segmenter.model_id().contract_version,
+            rohditor_neural::WGSL_GRAPH_CONTRACT_VERSION
+        );
     }
 }

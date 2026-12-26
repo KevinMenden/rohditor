@@ -41,6 +41,8 @@ class MaskModel:
     training_data: list[str]
     # A CC0 photo (no people) for the sample input/output pair.
     sample_photo: HubFile
+    # Also write graph.json and weights.bin for the optional WGSL runner.
+    wgsl_graph: bool = False
 
 
 # CC0 phone photos (https://huggingface.co/datasets/Dima786/Photos_For_Ai).
@@ -85,6 +87,7 @@ SKY = MaskModel(
              "use": "local only: training data not documented"},
     training_data=["not documented"],
     sample_photo=HARBOUR_PHOTO,
+    wgsl_graph=True,
 )
 
 MODELS = {m.id: m for m in (SUBJECT, SKY)}

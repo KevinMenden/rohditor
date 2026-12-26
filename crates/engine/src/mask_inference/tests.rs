@@ -342,3 +342,23 @@ fn dropping_the_service_ends_its_thread() {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+#[test]
+fn set_gpu_and_release_gpu_reload_and_return_cleanly() {
+    let fixture = Fixture::new();
+    // Idle release returns immediately.
+    fixture.service.release_gpu();
+
+    ready(fixture.run(request("a.arw", AiMaskKind::Sky)));
+    assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 1);
+
+    // Changing GPU state forces the loaded model to be dropped and reloaded.
+    fixture.service.set_gpu(None);
+    ready(fixture.run(request("b.arw", AiMaskKind::Sky)));
+    assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 2);
+
+    // Releasing after work completes without hanging and invalidates cached model handles.
+    fixture.service.release_gpu();
+    ready(fixture.run(request("c.arw", AiMaskKind::Sky)));
+    assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 3);
+}

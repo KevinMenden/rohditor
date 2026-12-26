@@ -14,8 +14,8 @@ use tracing::{info, warn};
 
 use super::cache::{EmbeddingCache, MaskCache, MaskKey};
 use super::{
-    AiMaskKind, Job, JobRequest, MaskEvent, MaskFailure, MaskModelProvider, MaskRequest,
-    MaskResult, MaskServiceLimits, MaskStage, MaskTicket, Shared,
+    AiMaskKind, Job, JobRequest, MaskEvent, MaskFailure, MaskGpuDevice, MaskModelProvider,
+    MaskRequest, MaskResult, MaskServiceLimits, MaskStage, MaskTicket, Shared,
 };
 
 /// How a job ended, short of a mask.
@@ -35,11 +35,25 @@ impl From<NeuralError> for Stopped {
     }
 }
 
+/// Ensures `release_gpu()` cannot block forever if the worker exits or unwinds.
+struct ExitGuard(Arc<Shared>);
+
+impl Drop for ExitGuard {
+    fn drop(&mut self) {
+        let mut state = self.0.lock();
+        state.exited = true;
+        drop(state);
+        self.0.released.notify_all();
+    }
+}
+
 pub(super) struct Worker {
     shared: Arc<Shared>,
     provider: Arc<dyn MaskModelProvider>,
     limits: MaskServiceLimits,
     cache: MaskCache,
+    /// The frontend's wgpu device, if attached.
+    gpu: Option<MaskGpuDevice>,
     /// Models stay loaded between jobs: loading takes seconds.
     models: HashMap<AiMaskKind, Arc<Segmenter>>,
     /// Encodings of object selection, by photo and model.
@@ -59,6 +73,7 @@ impl Worker {
             provider,
             limits,
             cache: MaskCache::new(limits.cache_bytes),
+            gpu: None,
             models: HashMap::new(),
             embeddings: EmbeddingCache::new(limits.embedding_cache_bytes),
             interactive: None,
@@ -66,6 +81,7 @@ impl Worker {
     }
 
     pub(super) fn run(mut self) {
+        let _exit_guard = ExitGuard(Arc::clone(&self.shared));
         while let Some(job) = self.next_job() {
             let ticket = job.ticket;
             let outcome =
@@ -91,12 +107,21 @@ impl Worker {
     fn next_job(&mut self) -> Option<Job> {
         let mut state = self.shared.lock();
         loop {
-            if state.closed {
-                return None;
-            }
-            if std::mem::take(&mut state.models_changed) {
+            let gpu_changed = state.gpu_applied_generation != state.gpu_generation;
+            if std::mem::take(&mut state.models_changed) || gpu_changed {
                 self.models.clear();
                 self.interactive = None;
+                if gpu_changed {
+                    self.gpu = state.gpu.clone();
+                    state.gpu_applied_generation = state.gpu_generation;
+                    self.shared.released.notify_all();
+                }
+            }
+            if state.closed {
+                self.models.clear();
+                self.interactive = None;
+                self.gpu = None;
+                return None;
             }
             if let Some(job) = state.pending.take() {
                 state.active = Some(job.cancellation.clone());
@@ -201,7 +226,7 @@ impl Worker {
             ticket,
             stage: MaskStage::LoadingModel,
         });
-        let model = match self.provider.load(kind) {
+        let model = match self.provider.load_with_gpu(kind, self.gpu.as_ref()) {
             Ok(model) => Arc::new(model),
             Err(NeuralError::ModelMissing { path }) => {
                 return Err(Stopped::Failed(MaskFailure::ModelMissing { kind, path }));

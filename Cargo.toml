@@ -24,6 +24,7 @@ members = [
     "crates/mask",
     "crates/merge",
     "crates/neural",
+    "crates/neural-gpu",
     "crates/optics",
     "crates/plugin",
     "crates/raw",

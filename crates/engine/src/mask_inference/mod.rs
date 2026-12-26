@@ -68,11 +68,28 @@ pub const fn spec(kind: AiMaskKind) -> Option<SegmentationSpec> {
     }
 }
 
+/// The frontend's wgpu device and queue, for optional WGSL mask inference.
+#[derive(Clone, Debug)]
+pub struct MaskGpuDevice {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
 /// Where segmentation models come from. Called on the service's thread, so
 /// loading a large model never blocks the caller.
 pub trait MaskModelProvider: Send + Sync {
     /// The model that finds masks of `kind` on its own (Subject, Sky).
     fn load(&self, kind: AiMaskKind) -> Result<Segmenter, NeuralError>;
+
+    /// Like [`Self::load`], with the frontend's wgpu device when one is available.
+    fn load_with_gpu(
+        &self,
+        kind: AiMaskKind,
+        gpu: Option<&MaskGpuDevice>,
+    ) -> Result<Segmenter, NeuralError> {
+        let _ = gpu;
+        self.load(kind)
+    }
 
     /// The interactive model of object selection: the installed one with the id `selected`
     /// if there is one, otherwise the default one.
@@ -207,6 +224,11 @@ struct State {
     active: Option<CancellationToken>,
     /// Loaded models are stale.
     models_changed: bool,
+    /// The frontend's wgpu device, when one is attached.
+    gpu: Option<MaskGpuDevice>,
+    gpu_generation: u64,
+    gpu_applied_generation: u64,
+    exited: bool,
     closed: bool,
 }
 
@@ -214,6 +236,8 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     signal: Condvar,
+    /// Signaled after the worker applies a `gpu_generation` change or exits.
+    released: Condvar,
     events: mpsc::Sender<MaskEvent>,
     wake: WakeFn,
 }
@@ -251,6 +275,7 @@ impl MaskService {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             signal: Condvar::new(),
+            released: Condvar::new(),
             events: sender,
             wake,
         });
@@ -312,6 +337,38 @@ impl MaskService {
     pub fn models_changed(&self) {
         self.shared.lock().models_changed = true;
         self.shared.signal.notify_one();
+    }
+
+    /// Attach (or clear) the frontend's wgpu device for optional WGSL mask inference.
+    /// Existing loaded models are dropped on the worker before the next request.
+    pub fn set_gpu(&self, gpu: Option<MaskGpuDevice>) {
+        let mut state = self.shared.lock();
+        state.gpu = gpu;
+        state.gpu_generation = state.gpu_generation.wrapping_add(1);
+        state.models_changed = true;
+        drop(state);
+        self.shared.signal.notify_one();
+    }
+
+    /// Detach the wgpu device and wait until the worker has dropped its device handle and any
+    /// GPU-backed models. Safe to call before the frontend tears down its wgpu instance.
+    pub fn release_gpu(&self) {
+        let mut state = self.shared.lock();
+        state.gpu = None;
+        state.gpu_generation = state.gpu_generation.wrapping_add(1);
+        let target = state.gpu_generation;
+        state.models_changed = true;
+        if let Some(active) = &state.active {
+            active.cancel();
+        }
+        self.shared.signal.notify_one();
+        while !state.exited && state.gpu_applied_generation < target {
+            state = self
+                .shared
+                .released
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
     }
 
     pub fn try_events(&self) -> impl Iterator<Item = MaskEvent> + '_ {
