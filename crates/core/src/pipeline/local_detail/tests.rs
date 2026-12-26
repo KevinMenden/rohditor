@@ -150,7 +150,7 @@ fn detailed_mosaic(width: usize, height: usize) -> Vec<u16> {
             state ^= state << 13;
             state ^= state >> 17;
             state ^= state << 5;
-            let edge = if (index % width / 11 + index / width / 17) % 2 == 0 {
+            let edge = if (index % width / 11 + index / width / 17).is_multiple_of(2) {
                 250
             } else {
                 0
