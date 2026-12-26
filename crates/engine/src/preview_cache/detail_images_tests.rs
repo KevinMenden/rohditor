@@ -112,6 +112,26 @@ fn the_fit_preview_develops_only_the_copy_that_changed() {
 }
 
 #[test]
+#[ignore = "requires a GPU adapter; when the noise of the photo is measured again"]
+fn the_noise_is_kept_until_the_demosaiced_image_changes() {
+    let (mut cache, frame) = setup();
+    let mut recipe = recipe();
+    prepare(&mut cache, &frame, &recipe, options());
+    assert!(cache.sensor_noise.is_measured());
+
+    // Nothing here reduces noise, so a dropped measurement would not come back.
+    recipe.local.layers.remove(0);
+    recipe.local.layers[0].settings.detail.false_color_steps = 4;
+    prepare(&mut cache, &frame, &recipe, options());
+    assert!(cache.sensor_noise.is_measured());
+
+    let mut other = options();
+    other.render.demosaic = DemosaicAlgorithm::Rcd;
+    prepare(&mut cache, &frame, &recipe, other);
+    assert!(!cache.sensor_noise.is_measured());
+}
+
+#[test]
 #[ignore = "requires a GPU adapter; which edits develop local detail copies for Source 1:1"]
 fn source_one_to_one_develops_only_the_copy_that_changed() {
     let (mut cache, frame) = setup();

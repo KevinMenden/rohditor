@@ -3,6 +3,7 @@
 //! pipeline; only those rows ever leave the GPU.
 use super::resident::ResidentLoader;
 use super::*;
+use crate::sensor::NoiseSlot;
 use crate::spatial::source::ResidentCameraPlanes;
 use rohditor_detail::{
     DetailError, estimate_noise_profiles, estimate_noise_profiles_sampled, noise_sample_rows,
@@ -34,16 +35,32 @@ pub(super) fn estimate_from_image(
 }
 
 impl GpuCaptureProcessor {
-    /// Profiles of resident camera planes, reading back only the sampled rows.
-    pub(crate) fn estimate_noise_from_resident(
+    /// The profiles in `slot`, or those of `source`, which then go there. `None` when noise
+    /// reduction is off or the image is too small to profile.
+    pub(super) fn noise_of_resident(
         &self,
         source: &ResidentCameraPlanes,
         contract: &DetailContract,
+        slot: &NoiseSlot,
         cancellation: &CancellationToken,
     ) -> Result<Option<NoiseProfiles>, GpuPreviewError> {
         if !contract.noise_reduction().is_active() {
             return Ok(None);
         }
+        if let Some(noise) = slot.get() {
+            return Ok(*noise);
+        }
+        let noise = self.estimate_noise_from_resident(source, contract, cancellation)?;
+        Ok(*slot.get_or_init(|| noise))
+    }
+
+    /// Profiles of resident camera planes, reading back only the sampled rows.
+    fn estimate_noise_from_resident(
+        &self,
+        source: &ResidentCameraPlanes,
+        contract: &DetailContract,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<NoiseProfiles>, GpuPreviewError> {
         let (width, height) = (source.layout.width as usize, source.layout.height as usize);
         let chunk_rows = (READBACK_PIXELS / width).max(1);
         let buffer = |label, usage| {

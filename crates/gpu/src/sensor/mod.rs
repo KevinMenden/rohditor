@@ -15,6 +15,9 @@ pub use develop::GpuDevelopedSource;
 #[cfg(test)]
 mod demosaic_tests;
 mod highlight;
+mod noise;
+#[cfg(test)]
+mod noise_tests;
 mod normalize;
 mod opposed;
 #[cfg(test)]
@@ -28,4 +31,6 @@ mod tests;
 
 pub use demosaic::{DemosaicMetrics, GpuSensorCameraSource};
 pub use highlight::{GpuHighlightedMosaic, HighlightMetrics};
+pub use noise::GpuSensorNoise;
+pub(crate) use noise::NoiseSlot;
 pub use normalize::{GpuNormalizedMosaic, GpuSensorProcessor, SensorMetrics};

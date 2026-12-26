@@ -55,6 +55,18 @@ impl SensorCameraMetadata {
         )
     }
 
+    /// Whether both describe the same camera image, before the detail stage: the same RAW with the
+    /// same highlight handling and demosaic.
+    #[must_use]
+    pub fn has_same_camera_image(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.frame.mosaic, &other.frame.mosaic)
+            && self.frame.info == other.frame.info
+            && self.frame.row_stride == other.frame.row_stride
+            && self.sensor.layout() == other.sensor.layout()
+            && self.sensor.highlight_execution() == other.sensor.highlight_execution()
+            && self.sensor.demosaic() == other.sensor.demosaic()
+    }
+
     pub fn with_recipe(
         &self,
         frame: &RawFrame,
@@ -62,12 +74,7 @@ impl SensorCameraMetadata {
         options: PreviewOptions,
     ) -> Result<Self, PipelineError> {
         let mut next = Self::new(frame, recipe, options)?;
-        if !Arc::ptr_eq(&self.frame.mosaic, &frame.mosaic)
-            || self.frame.info != frame.info
-            || self.frame.row_stride != frame.row_stride
-            || self.sensor.layout() != next.sensor.layout()
-            || self.sensor.highlight_execution() != next.sensor.highlight_execution()
-            || self.sensor.demosaic() != next.sensor.demosaic()
+        if !self.has_same_camera_image(&next)
             || crate::DetailProvenance::for_recipe(&self.recipe)
                 != crate::DetailProvenance::for_recipe(&next.recipe)
             || self.detail_contract()?.ceilings() != next.detail_contract()?.ceilings()

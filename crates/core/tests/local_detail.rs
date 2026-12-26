@@ -550,3 +550,31 @@ fn private_local_noise_reduction_costs_and_matches() -> Result<(), Box<dyn Error
     );
     Ok(())
 }
+
+/// Every step of a detail slider develops the photo from the same demosaiced image.
+#[test]
+fn a_detail_slider_does_not_measure_the_noise_again() -> Result<(), Box<dyn Error>> {
+    let (pipeline, frame, options) = (CpuPipeline::default(), frame(), PreviewOptions::default());
+    let token = CancellationToken::new();
+    // Only a measurement that is already there comes back in spite of this.
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    let mut recipe = EditRecipe::default();
+    recipe.noise_reduction.luminance = 0.3;
+
+    let source = pipeline.prepare_camera_source(&frame, &recipe, options, &token)?;
+    assert!(source.noise_profiles(&cancelled).is_err());
+    source.clone().capture_cpu(&token)?;
+    recipe.noise_reduction.luminance = 0.6;
+    recipe.noise_reduction.chroma = 0.4;
+    let moved = source.with_recipe(&recipe, options)?;
+    let kept = moved.noise_profiles(&cancelled)?.expect("large enough");
+
+    let fresh = pipeline.prepare_camera_source(&frame, &recipe, options, &token)?;
+    assert_eq!(Some(kept), fresh.noise_profiles(&token)?);
+    let develop = |source: rohditor_core::DemosaicedCameraSource| {
+        pipeline.complete_camera_source(source.capture_cpu(&token)?, &token)
+    };
+    assert_eq!(develop(moved)?.image(), develop(fresh)?.image());
+    Ok(())
+}

@@ -38,10 +38,11 @@ impl Processors {
         recipe: &EditRecipe,
         options: PreviewOptions,
     ) -> crate::GpuPreviewSource {
+        let mut noise = crate::GpuSensorNoise::default();
         let mut develop = |recipe: &EditRecipe| {
             let (cpu, token) = (CpuPipeline::default(), CancellationToken::new());
             let (developed, _) = (self.sensor)
-                .develop(&cpu, frame, recipe, options, &token)
+                .develop(&cpu, frame, recipe, options, &mut noise, &token)
                 .expect("sensor");
             let description = developed.initial_description().clone();
             let (preview, mut metrics) = (self.spatial)

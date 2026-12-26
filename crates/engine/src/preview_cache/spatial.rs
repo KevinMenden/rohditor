@@ -4,8 +4,8 @@ use rohditor_core::{
     CancellationToken, CapturedCameraSource, DemosaicedCameraSource, OutputPolicy, PipelineError,
 };
 use rohditor_gpu::{
-    GpuCapturedSource, GpuPreviewError, GpuPreviewFrame, GpuPreviewProcessor, GpuSpatialFullSource,
-    GpuSpatialPreview, GpuSpatialProcessor, SpatialMetrics,
+    GpuCapturedSource, GpuPreviewError, GpuPreviewFrame, GpuPreviewProcessor, GpuSensorNoise,
+    GpuSpatialFullSource, GpuSpatialPreview, GpuSpatialProcessor, SpatialMetrics,
 };
 use rohditor_neural::ModelId;
 
@@ -99,6 +99,8 @@ pub(super) struct SpatialCache {
     neural: Option<NeuralSource>,
     gpu_captured: Option<(CaptureKey, GpuCapturedSource)>,
     sensor_source: Option<(CaptureKey, rohditor_gpu::GpuDevelopedSource)>,
+    /// Outlives `sensor_source`, which every step of a detail slider replaces.
+    sensor_noise: GpuSensorNoise,
     /// Never kept next to `gpu_captured` or `sensor_source`: see [`Self::retouch_full`].
     retouched: Option<RetouchedSource>,
     /// Only filled for a recipe with local detail.
@@ -140,6 +142,7 @@ impl SpatialCache {
         self.captured = None;
         self.gpu_captured = None;
         self.sensor_source = None;
+        self.sensor_noise = GpuSensorNoise::default();
         self.retouched = None;
         self.detail_images.clear();
         self.recovery = None;
@@ -592,20 +595,22 @@ impl SpatialCache {
             Some(Err(error)) => return Err(error),
             None => None,
         };
-        let description =
-            if let Some(description) = cached_description {
-                description
-            } else {
-                let (source, preparation) = self
-                    .sensor
-                    .as_ref()
-                    .expect("sensor initialized")
-                    .develop(cpu, frame, recipe, options, cancellation)?;
-                metrics = preparation;
-                let description = source.initial_description().clone();
-                self.sensor_source = Some((key, source));
-                description
-            };
+        let description = if let Some(description) = cached_description {
+            description
+        } else {
+            let (source, preparation) = self.sensor.as_ref().expect("sensor initialized").develop(
+                cpu,
+                frame,
+                recipe,
+                options,
+                &mut self.sensor_noise,
+                cancellation,
+            )?;
+            metrics = preparation;
+            let description = source.initial_description().clone();
+            self.sensor_source = Some((key, source));
+            description
+        };
         let resident = self
             .sensor_source
             .as_ref()

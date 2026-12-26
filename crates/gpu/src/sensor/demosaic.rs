@@ -6,7 +6,7 @@ use rohditor_demosaic::{ChannelBalance, DemosaicAlgorithm};
 use super::amaze::{AmazeExecutor, BATCH_SIZES};
 use super::normalize::{bayer_pattern_code, check_cancel, invalid};
 use super::rcd::RcdExecutor;
-use super::{GpuHighlightedMosaic, GpuSensorProcessor};
+use super::{GpuHighlightedMosaic, GpuSensorProcessor, NoiseSlot};
 use crate::spatial::{resources::ResidentLayout, source::ResidentCameraPlanes};
 use crate::{CaptureMetrics, GpuCaptureProcessor, GpuPreviewError, memory::Reservation};
 
@@ -82,6 +82,20 @@ impl GpuSensorProcessor {
         capture: &DetailContract,
         cancellation: &CancellationToken,
     ) -> Result<(GpuSensorCameraSource, DemosaicMetrics), GpuPreviewError> {
+        let noise = NoiseSlot::new();
+        self.demosaic_with_noise(mosaic, description, capture, &noise, cancellation)
+    }
+
+    /// [`Self::demosaic`] with the noise of the demosaiced image, which it measures if `noise` is
+    /// empty and needed.
+    pub(super) fn demosaic_with_noise(
+        &self,
+        mosaic: GpuHighlightedMosaic,
+        description: &SensorDevelopmentDescription,
+        capture: &DetailContract,
+        noise: &NoiseSlot,
+        cancellation: &CancellationToken,
+    ) -> Result<(GpuSensorCameraSource, DemosaicMetrics), GpuPreviewError> {
         check_cancel(cancellation)?;
         if !mosaic.matches_description(description) {
             return Err(GpuPreviewError::BaseMismatch {
@@ -106,7 +120,8 @@ impl GpuSensorProcessor {
             .validate()
             .map_err(|e| invalid(&e.to_string()))?;
         let scopes = crate::error_scopes::ErrorScopes::push(&self.device);
-        let result = self.demosaic_inner(mosaic, description, capture, algorithm, cancellation);
+        let result =
+            self.demosaic_inner(mosaic, description, capture, algorithm, noise, cancellation);
         let gpu_error = scopes.finish();
         check_cancel(cancellation)?;
         if let Some(error) = gpu_error {
@@ -121,6 +136,7 @@ impl GpuSensorProcessor {
         description: &SensorDevelopmentDescription,
         capture: &DetailContract,
         algorithm: u32,
+        noise: &NoiseSlot,
         cancellation: &CancellationToken,
     ) -> Result<(GpuSensorCameraSource, DemosaicMetrics), GpuPreviewError> {
         let started = Instant::now();
@@ -260,7 +276,7 @@ impl GpuSensorProcessor {
         }
         if let Some((processor, reservation)) = prepared_capture.take() {
             metrics.capture =
-                processor.process_in_place(capture, &planes, reservation, cancellation)?;
+                processor.process_in_place(capture, &planes, reservation, noise, cancellation)?;
         }
         metrics.submissions += metrics.capture.submissions;
         self.validate_demosaic(&validation, cancellation)?;

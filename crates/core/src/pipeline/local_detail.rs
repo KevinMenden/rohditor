@@ -58,18 +58,17 @@ pub(super) fn prepare_base(
         .iter()
         .chain([recipe])
         .any(|recipe| recipe.noise_reduction.is_active());
-    let noise = if measures_noise {
-        Some(source.measure_noise(cancellation)?)
-    } else {
-        None
-    };
+    if measures_noise {
+        // Kept in the source, so that it is measured before there is any copy.
+        source.noise_profiles(cancellation)?;
+    }
     let mut images = Vec::with_capacity(variants.len());
     for variant in &variants {
         let finished = images_bytes(&images);
         let captured = source
             .clone()
             .with_recipe(variant, options)?
-            .capture_cpu_beside(finished, noise, cancellation)?;
+            .capture_cpu_beside(finished, cancellation)?;
         let held = finished.saturating_add(captured.bytes_held_by(&source));
         let reconstructed = complete_camera_source(optics, captured, held, cancellation)?;
         images.push(LocalDetailImage::new(prepare_demosaiced_preview_owned(
@@ -81,7 +80,7 @@ pub(super) fn prepare_base(
     let local_detail = copies_started.elapsed();
 
     let finished = images_bytes(&images);
-    let captured = source.capture_cpu_beside(finished, noise, cancellation)?;
+    let captured = source.capture_cpu_beside(finished, cancellation)?;
     let reconstructed = complete_camera_source(optics, captured, finished, cancellation)?;
     let preparation = reconstructed.timings;
     let mut base = prepare_demosaiced_preview_owned(reconstructed, recipe, cancellation)?;

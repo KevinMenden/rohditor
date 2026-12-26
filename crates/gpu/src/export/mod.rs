@@ -351,13 +351,15 @@ impl GpuExportProcessor {
             );
         }
         let variants = crate::full_resolution_detail_variants(recipe)?;
-        let (full, mut metrics) = self.develop_image(cpu, frame, recipe, options, cancellation)?;
+        let mut noise = crate::GpuSensorNoise::default();
+        let (full, mut metrics) =
+            self.develop_image(cpu, frame, recipe, options, &mut noise, cancellation)?;
         let mut copies = Vec::new();
         for settings in variants {
             let recipe = recipe.with_detail_settings(settings);
             let resident_bytes = full.estimated_bytes() * (1 + copies.len() as u64);
             let (copy, copy_metrics) =
-                self.develop_image(cpu, frame, &recipe, options, cancellation)?;
+                self.develop_image(cpu, frame, &recipe, options, &mut noise, cancellation)?;
             metrics.add_detail_copy(&copy_metrics, resident_bytes);
             copies.push(copy);
         }
@@ -372,6 +374,7 @@ impl GpuExportProcessor {
         frame: &RawFrame,
         recipe: &EditRecipe,
         options: RenderOptions,
+        noise: &mut crate::GpuSensorNoise,
         cancellation: &CancellationToken,
     ) -> Result<(crate::GpuSpatialFullSource, crate::SpatialMetrics), GpuPreviewError> {
         let (resident, mut metrics) = self.sensor.as_ref().expect("sensor initialized").develop(
@@ -382,6 +385,7 @@ impl GpuExportProcessor {
                 render: options,
                 max_long_edge: frame.info.width.max(frame.info.height),
             },
+            noise,
             cancellation,
         )?;
         let description = resident.initial_description().clone();

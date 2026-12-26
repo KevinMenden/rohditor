@@ -7,7 +7,7 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
-use super::{GpuSensorProcessor, normalize::invalid};
+use super::{GpuSensorNoise, GpuSensorProcessor, normalize::invalid};
 use crate::{GpuCapturedSource, GpuPreviewError, SpatialMetrics};
 
 pub struct GpuDevelopedSource {
@@ -65,12 +65,15 @@ impl GpuSensorProcessor {
             )
     }
 
+    /// Develop `frame` up to the detail stage of `recipe`. `noise` saves measuring the noise
+    /// again when the same photo is developed with other detail settings.
     pub fn develop(
         &self,
         cpu: &CpuPipeline,
         frame: &RawFrame,
         recipe: &EditRecipe,
         options: PreviewOptions,
+        noise: &mut GpuSensorNoise,
         cancellation: &CancellationToken,
     ) -> Result<(GpuDevelopedSource, SpatialMetrics), GpuPreviewError> {
         super::normalize::check_cancel(cancellation)?;
@@ -103,8 +106,15 @@ impl GpuSensorProcessor {
         )?;
         let (highlighted, diagnostics, highlight) =
             self.apply_highlight(normalized, metadata.sensor(), cancellation)?;
-        let (camera, demosaic) =
-            self.demosaic(highlighted, metadata.sensor(), &contract, cancellation)?;
+        let (camera, demosaic) = noise.develop_with(&metadata, |noise| {
+            self.demosaic_with_noise(
+                highlighted,
+                metadata.sensor(),
+                &contract,
+                noise,
+                cancellation,
+            )
+        })?;
         // Generated capture tiles record their demosaic dispatch into the same
         // submission, so that time is reported under capture, not demosaic.
         let capture = demosaic.capture;
