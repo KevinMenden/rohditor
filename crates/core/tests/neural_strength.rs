@@ -98,6 +98,23 @@ fn a_new_strength_reuses_the_neural_pass_and_restores_the_photosites_at_zero()
 }
 
 #[test]
+fn a_new_strength_measures_the_noise_of_its_own_image() -> Result<(), Box<dyn Error>> {
+    let (pipeline, _) = pipeline();
+    let (frame, options) = (frame(), options(DemosaicAlgorithm::Neural));
+    let cancel = CancellationToken::new();
+    let denoised = pipeline.prepare_camera_source(&frame, &recipe(1.0), options, &cancel)?;
+    let of_denoised = denoised.noise_profiles(&cancel)?;
+    let noisy = denoised.with_recipe(&recipe(0.0), options)?;
+    let fresh = pipeline.prepare_camera_source(&frame, &recipe(0.0), options, &cancel)?;
+    assert_eq!(
+        noisy.noise_profiles(&cancel)?,
+        fresh.noise_profiles(&cancel)?
+    );
+    assert_ne!(noisy.noise_profiles(&cancel)?, of_denoised);
+    Ok(())
+}
+
+#[test]
 fn the_export_develops_the_strength_as_the_interactive_source_does() -> Result<(), Box<dyn Error>> {
     let (pipeline, _) = pipeline();
     let frame = frame();

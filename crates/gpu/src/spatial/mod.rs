@@ -198,9 +198,20 @@ impl GpuSpatialProcessor {
                     .saturating_sub(layout.resident_bytes)
                     .saturating_sub(retained);
                 self.capture.set_remaining_budget(remaining);
+                let noise = if contract.noise_reduction().is_active() {
+                    source
+                        .noise_profiles(cancellation)
+                        .map_err(|error| match error {
+                            rohditor_core::PipelineError::Cancelled => GpuPreviewError::Cancelled,
+                            error => invalid(&error.to_string()),
+                        })?
+                } else {
+                    None
+                };
                 let metrics = self.capture.process_to_resident(
                     source.image(),
                     &contract,
+                    noise,
                     source.decoded_raw_bytes(),
                     &planes,
                     &self.scatter,

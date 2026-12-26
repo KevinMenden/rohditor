@@ -1,6 +1,6 @@
 //! Typed full-resolution camera-native preparation, capture, and CPU completion.
 
-use super::detail::{DetailContext, MeasuredNoise};
+use super::detail::{DetailContext, MeasuredNoise, NoiseSlot};
 use super::memory::{DevelopmentBuffers, SpatialWork, validate_preview_working_set};
 use super::neural_frame::NeuralFrame;
 use super::prepare::{
@@ -22,6 +22,7 @@ use crate::highlight::HighlightDiagnostics;
 use crate::resample::{resize_area_borrowed_cancellable, resize_area_with_plan_cancellable};
 use crate::{CancellationToken, DetailContract, DetailProvenance, PipelineError};
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_detail::NoiseProfiles;
 use rohditor_edit::{EditRecipe, HighlightMethod};
 use rohditor_image::{CameraCalibration, LinearRgbImage, WhiteBalanceGains};
 use rohditor_optics::OpticsService;
@@ -36,6 +37,8 @@ pub struct DemosaicedCameraSource {
     identity: CameraSourceIdentity,
     /// For the neural demosaic, at the recipe's denoise strength.
     image: Arc<LinearRgbImage<f32>>,
+    /// The noise of `image`. Clones share it, so a changed detail setting does not measure it again.
+    noise: Arc<NoiseSlot>,
     /// The size optics is planned for: that of the RAW crop, which `image` has too unless it
     /// was [reduced](Self::reduced).
     optics_dimensions: (usize, usize),
@@ -104,6 +107,7 @@ impl DemosaicedCameraSource {
             && let Some(image) = neural.recompose(recipe.noise_reduction.neural)?
         {
             self.image = image;
+            self.noise = Arc::default();
         }
         self.recipe = recipe.clone();
         self.options = options;
@@ -143,38 +147,38 @@ impl DemosaicedCameraSource {
         Ok(Self {
             identity: CameraSourceIdentity::default(),
             image: Arc::new(image),
+            noise: Arc::default(),
             neural: None,
             ..self
         })
     }
 
-    /// The noise the detail stage works with. It depends on the demosaiced image alone, so
-    /// sources that differ in their detail settings share it.
-    pub(super) fn measure_noise(
+    /// The noise the detail stage works with, `None` if the image is too small to profile. It
+    /// depends on the demosaiced image alone, so sources that differ in their detail settings
+    /// share it: only the first call for an image measures it.
+    pub fn noise_profiles(
         &self,
         cancellation: &CancellationToken,
-    ) -> Result<MeasuredNoise, PipelineError> {
+    ) -> Result<Option<NoiseProfiles>, PipelineError> {
         let balance = self.demosaic_balance;
-        MeasuredNoise::of(
-            &self.image,
-            [balance.red, balance.green, balance.blue],
-            cancellation,
-        )
+        let balance = [balance.red, balance.green, balance.blue];
+        self.noise
+            .get_or_measure(&self.image, balance, cancellation)
+            .map(MeasuredNoise::profiles)
     }
 
     pub fn capture_cpu(
         self,
         cancellation: &CancellationToken,
     ) -> Result<CapturedCameraSource, PipelineError> {
-        self.capture_cpu_beside(0, None, cancellation)
+        self.capture_cpu_beside(0, cancellation)
     }
 
     /// [`Self::capture_cpu`] while `held_bytes` of other buffers are alive, besides the RAW and
-    /// an image this source shares. `noise` is what [`Self::measure_noise`] found, if it ran.
+    /// an image this source shares.
     pub(super) fn capture_cpu_beside(
         mut self,
         held_bytes: usize,
-        noise: Option<MeasuredNoise>,
         cancellation: &CancellationToken,
     ) -> Result<CapturedCameraSource, PipelineError> {
         let stage = if crate::detail_is_active(&self.recipe) {
@@ -191,9 +195,11 @@ impl DemosaicedCameraSource {
                 )
                 .and_then(|n| n.checked_add(held_bytes))
                 .ok_or_else(|| dimension_overflow(width, height))?;
+            // The stage overwrites the image, so the result gets a slot of its own.
+            let noise = std::mem::take(&mut self.noise);
             let context = DetailContext {
                 available: working_set_left(live),
-                noise,
+                noise: Some(&noise),
             };
             let scratch = context.scratch_bytes(&self.recipe, width, height)?;
             validate_working_set(live.saturating_add(scratch))?;
@@ -238,6 +244,7 @@ impl DemosaicedCameraSource {
             });
         }
         self.image = Arc::new(image);
+        self.noise = Arc::default();
         Ok(CapturedCameraSource {
             source: self,
             // An executor outside the CPU reports its detail stage as one time.
@@ -480,6 +487,7 @@ pub(super) fn prepare_camera_source(
         identity: CameraSourceIdentity::default(),
         optics_dimensions: (image.width(), image.height()),
         image,
+        noise: Arc::default(),
         neural,
         info: frame.info.clone(),
         recipe: recipe.clone(),

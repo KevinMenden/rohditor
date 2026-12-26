@@ -166,17 +166,16 @@ fn a_copy_developed_with_little_memory_left_is_bit_identical() {
         &token,
     )
     .expect("source");
-    let noise = source.measure_noise(&token).expect("noise");
 
     let image_bytes = width * height * 3 * size_of::<f32>();
     let raw_bytes = size_of_val(&*frame.mosaic);
     // `left` is what remains next to the RAW and the image being developed.
-    let develop = |left: usize, noise| {
+    let develop = |left: usize| {
         let held = CPU_WORKING_SET_LIMIT_BYTES - left - raw_bytes - image_bytes;
         // The capture shares its image with `source` before it writes to its own.
         let captured = source
             .clone()
-            .capture_cpu_beside(held - image_bytes, noise, &token)
+            .capture_cpu_beside(held - image_bytes, &token)
             .expect("capture");
         let scratch = captured.detail_scratch_bytes();
         let developed = complete_camera_source(None, captured, held, &token).expect("optics");
@@ -184,8 +183,8 @@ fn a_copy_developed_with_little_memory_left_is_bit_identical() {
         let base = prepare_demosaiced_preview_owned(developed, &recipe, &token).expect("base");
         (base.image, scratch, optics)
     };
-    let (roomy, whole_scratch, whole_optics) = develop(100 * image_bytes, None);
-    let (tight, strip_scratch, plane) = develop(image_bytes, Some(noise));
+    let (roomy, whole_scratch, whole_optics) = develop(100 * image_bytes);
+    let (tight, strip_scratch, plane) = develop(image_bytes);
     assert!(strip_scratch <= image_bytes && image_bytes < whole_scratch);
     assert_eq!((whole_optics, plane), (image_bytes, image_bytes / 3));
     let bits = |image: &rohditor_image::LinearRgbImage<f32>| -> Vec<u32> {

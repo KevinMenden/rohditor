@@ -62,7 +62,7 @@ pub use preview::{
 };
 pub use sensor::{
     DemosaicMetrics, GpuDevelopedSource, GpuHighlightedMosaic, GpuNormalizedMosaic,
-    GpuSensorCameraSource, GpuSensorProcessor, HighlightMetrics, SensorMetrics,
+    GpuSensorCameraSource, GpuSensorNoise, GpuSensorProcessor, HighlightMetrics, SensorMetrics,
 };
 
 use thiserror::Error;

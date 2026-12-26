@@ -10,6 +10,7 @@
 //!   tile row is never lower than the halo, so one saved strip covers the reach of the next row.
 use super::*;
 use crate::memory::Reservation;
+use crate::sensor::NoiseSlot;
 use crate::spatial::{CaptureScatter, source::ResidentCameraPlanes};
 
 /// A tile's result that is not written to the planes yet.
@@ -77,20 +78,21 @@ impl GpuCaptureProcessor {
         Reservation::try_new(plan.gpu_bytes, self.budget.whole_pool())
     }
 
-    /// Run the detail stage on `planes`. An error leaves them partly processed, so the caller
-    /// must drop them then.
+    /// Run the detail stage on `planes`, whose noise is in `noise` or goes there. An error leaves
+    /// the planes partly processed, so the caller must drop them then.
     pub(crate) fn process_in_place(
         &self,
         contract: &DetailContract,
         planes: &ResidentCameraPlanes,
         _reservation: Reservation,
+        noise: &NoiseSlot,
         cancellation: &CancellationToken,
     ) -> Result<CaptureMetrics, GpuPreviewError> {
         let started = Instant::now();
         let (width, height) = (planes.layout.width as usize, planes.layout.height as usize);
         let plan = self.in_place_plan(contract, (width, height))?;
         let halo = contract.halo();
-        let noise = self.estimate_noise_from_resident(planes, contract, cancellation)?;
+        let noise = self.noise_of_resident(planes, contract, noise, cancellation)?;
         let loader = ResidentLoader::new(&self.device);
         let scatter = CaptureScatter::new(&self.device);
         let mut resources =

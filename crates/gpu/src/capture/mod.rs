@@ -214,10 +214,14 @@ impl GpuCaptureProcessor {
         result.map(Some)
     }
 
+    /// `noise` is that of `image`, `None` when noise reduction is off or `image` is too small to
+    /// profile.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn process_to_resident(
         &mut self,
         image: &LinearRgbImage<f32>,
         contract: &DetailContract,
+        noise: Option<NoiseProfiles>,
         retained_host_bytes: usize,
         resident: &crate::spatial::source::ResidentCameraPlanes,
         scatter: &crate::spatial::CaptureScatter,
@@ -245,7 +249,6 @@ impl GpuCaptureProcessor {
                 "resident capture target dimensions do not match the source",
             ));
         }
-        let noise = noise::estimate_from_image(image, contract, cancellation)?;
         let plan = TilePlan::new_resident(
             image.width(),
             image.height(),

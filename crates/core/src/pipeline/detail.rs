@@ -4,6 +4,7 @@
 //! output), chroma noise reduction, luminance noise reduction, then capture
 //! sharpening. Noise is profiled once, on the stage input. On a photo above
 //! about 40 MP the steps run in strips (see [`super::strips`]), with the same result.
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use rohditor_detail::{
@@ -54,6 +55,11 @@ impl DetailStage {
 pub(super) struct MeasuredNoise(Option<NoiseProfiles>);
 
 impl MeasuredNoise {
+    /// `None` when the image was too small to profile.
+    pub(super) const fn profiles(self) -> Option<NoiseProfiles> {
+        self.0
+    }
+
     pub(super) fn of(
         image: &LinearRgbImage<f32>,
         balance: [f32; 3],
@@ -77,17 +83,38 @@ impl MeasuredNoise {
     }
 }
 
+/// Keeps the noise of one demosaiced image from the first time it is measured. The detail settings
+/// do not change it, so moving their sliders does not measure it again.
+#[derive(Debug, Default)]
+pub(super) struct NoiseSlot(OnceLock<MeasuredNoise>);
+
+impl NoiseSlot {
+    /// The noise of `image`, which must be the image this slot belongs to.
+    pub(super) fn get_or_measure(
+        &self,
+        image: &LinearRgbImage<f32>,
+        balance: [f32; 3],
+        cancellation: &CancellationToken,
+    ) -> Result<MeasuredNoise, PipelineError> {
+        if let Some(noise) = self.0.get() {
+            return Ok(*noise);
+        }
+        let noise = MeasuredNoise::of(image, balance, cancellation)?;
+        Ok(*self.0.get_or_init(|| noise))
+    }
+}
+
 /// What the caller of the detail stage knows about its input and the memory around it.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct DetailContext {
+pub(super) struct DetailContext<'a> {
     /// Bytes the scratch may take next to the live buffers; the filters run in strips to stay
     /// within it. The result does not depend on it.
     pub available: usize,
-    /// Set when the noise was measured before, so the stage does not measure it again.
-    pub noise: Option<MeasuredNoise>,
+    /// Where the noise of the input is kept, if the caller keeps it.
+    pub noise: Option<&'a NoiseSlot>,
 }
 
-impl DetailContext {
+impl DetailContext<'_> {
     /// Peak scratch bytes of the stage for a `width` x `height` source.
     pub(super) fn scratch_bytes(
         &self,
@@ -96,9 +123,11 @@ impl DetailContext {
         height: usize,
     ) -> Result<usize, PipelineError> {
         let filters = filter_scratch_bytes(recipe, width, height, self.available)?;
-        let noise = match self.noise {
-            Some(_) => 0,
-            None => MeasuredNoise::scratch_bytes(recipe, width, height)?,
+        let measured = self.noise.is_some_and(|slot| slot.0.get().is_some());
+        let noise = if measured {
+            0
+        } else {
+            MeasuredNoise::scratch_bytes(recipe, width, height)?
         };
         Ok(filters.max(noise))
     }
@@ -210,7 +239,7 @@ pub(super) fn apply(
     recipe: &EditRecipe,
     balance: WhiteBalanceGains,
     gains: WhiteBalanceGains,
-    context: DetailContext,
+    context: DetailContext<'_>,
     cancellation: &CancellationToken,
 ) -> Result<DetailStage, PipelineError> {
     let provenance = DetailProvenance::for_recipe(recipe);
@@ -232,7 +261,7 @@ pub(super) fn apply(
 pub(super) fn run_steps(
     image: &mut LinearRgbImage<f32>,
     contract: &DetailContract,
-    context: DetailContext,
+    context: DetailContext<'_>,
     cancellation: &CancellationToken,
     stage: &mut DetailStage,
 ) -> Result<(), PipelineError> {
@@ -246,7 +275,7 @@ pub(super) fn run_steps(
     let noise = if settings.is_active() {
         let started = Instant::now();
         let noise = match context.noise {
-            Some(noise) => noise,
+            Some(slot) => slot.get_or_measure(image, balance, cancellation)?,
             None => MeasuredNoise::of(image, balance, cancellation)?,
         };
         // The profile serves both steps; its time is booked to the first one.
@@ -403,7 +432,7 @@ mod tests {
 
     use super::*;
 
-    const ROOMY: DetailContext = DetailContext {
+    const ROOMY: DetailContext<'_> = DetailContext {
         available: usize::MAX,
         noise: None,
     };

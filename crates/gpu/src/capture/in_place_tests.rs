@@ -2,6 +2,7 @@
 use super::detail_tests::{BALANCE, contract, noisy_image};
 use super::tests::processor;
 use super::*;
+use crate::sensor::NoiseSlot;
 use crate::spatial::CaptureScatter;
 use crate::spatial::resources::ResidentLayout;
 use crate::spatial::source::ResidentCameraPlanes;
@@ -117,11 +118,12 @@ fn in_place_tiles_equal_tiles_with_separate_output() {
             fill(&gpu, &input, &in_place);
             assert_eq!(read(&gpu, &in_place), input.data());
             gpu.force_maximum_tile_edge(maximum);
+            let slot = NoiseSlot::new();
             let reservation = gpu
                 .reserve_in_place(contract, (WIDTH, HEIGHT))
                 .expect("reservation");
             let metrics = gpu
-                .process_in_place(contract, &in_place, reservation, &token)
+                .process_in_place(contract, &in_place, reservation, &slot, &token)
                 .expect("in-place stage");
             assert_eq!(metrics.tile_edge, maximum.max(contract.halo()));
             assert_eq!(metrics.submissions as usize, metrics.tiles);
@@ -129,7 +131,10 @@ fn in_place_tiles_equal_tiles_with_separate_output() {
             gpu.force_maximum_tile_edge(metrics.tile_edge);
             let separate = planes(&gpu);
             let scatter = CaptureScatter::new(&gpu.device);
-            gpu.process_to_resident(&input, contract, 0, &separate, &scatter, &token)
+            let measured = noise::estimate_from_image(&input, contract, &token).expect("noise");
+            // Measured on the planes before the stage wrote over them.
+            assert_eq!(slot.get().copied().flatten(), measured, "{name}");
+            gpu.process_to_resident(&input, contract, measured, 0, &separate, &scatter, &token)
                 .expect("separate planes");
             let (actual, expected) = (read(&gpu, &in_place), read(&gpu, &separate));
             assert_ne!(expected, input.data(), "{name}: the stage must act");
