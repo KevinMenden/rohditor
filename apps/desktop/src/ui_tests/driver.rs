@@ -283,10 +283,7 @@ impl Driver {
                 let file = self.folder()?.join(name);
                 luts::import(&mut self.harness, vec![file]);
             }
-            Step::InstallPlugin(name) => {
-                let file = self.folder()?.join(name);
-                self.install_plugin(file);
-            }
+            Step::InstallPlugin(name) => self.install_plugin(name)?,
             Step::Agent(message) => {
                 self.harness.use_fake_agent();
                 self.harness.ask_fake_agent(message);
@@ -298,17 +295,24 @@ impl Driver {
     }
 
     /// As the Install… button of Settings does, with the file chosen and its review accepted.
-    fn install_plugin(&mut self, archive: PathBuf) {
+    fn install_plugin(&mut self, name: &str) -> Result<(), String> {
+        let archive = self.folder()?.join(name);
         self.harness
             .with_session(|session, cx| session.stage_plugin(archive, None, cx));
         self.harness.wait_until("the plugin's review", |session| {
-            session.plugin_review().is_some()
+            session.plugin_review().is_some() || !session.plugin_operation_active()
         });
         self.harness
             .with_session(|session, cx| session.accept_staged_plugin(cx));
         self.harness.wait_until("the installed plugin", |session| {
             !session.plugin_operation_active()
         });
+        // Why it was refused, or could not be installed.
+        self.harness.with_session(|session, _| {
+            session
+                .settings_warning()
+                .map_or(Ok(()), |problem| Err(problem.to_owned()))
+        })
     }
 
     /// Wait until no photo in view shows a spinner instead of its thumbnail. A shot is still taken
@@ -371,10 +375,11 @@ fn crop_settled(session: &Session) -> bool {
             .is_some_and(|document| document.preview.status.is_none())
 }
 
-/// [`settled`] for a photo with plugin adjustments, which the CPU renders.
+/// [`settled`] for a photo with switched-on plugin adjustments, which the CPU renders.
 fn plugins_settled(session: &Session) -> bool {
     session.document().is_some_and(|document| {
-        !document.edits.recipe().plugins.is_empty()
+        let mut plugins = document.edits.recipe().plugins.iter();
+        plugins.any(|edit| edit.enabled)
             && document.preview.status.is_none()
             && document.preview.histogram_revision == Some(document.edits.revision())
     })

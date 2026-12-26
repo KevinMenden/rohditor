@@ -18,7 +18,7 @@ To use a plugin on a photo, see [Plugin adjustments](plugin-adjustments.md) and 
 
 ## Export formats
 
-Plugin formats appear in the [export](../library/export.md) and batch export dialogs, with their options. Export presets that use the format of a missing plugin stay, but you cannot export with them until it is back.
+Plugin formats appear in the [export](../library/export.md) and batch export dialogs, with their options. Export presets that use the format of a plugin that is off or removed stay, but you cannot export with them until it is back.
 
 ## Capabilities
 
