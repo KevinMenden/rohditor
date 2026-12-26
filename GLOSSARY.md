@@ -342,6 +342,9 @@ _Avoid_: proxy, small copy, preview (alone, that is the **Preview** on screen)
 **Model package**:
 An installed directory (or `.dtmodel` archive) containing a `config.json` manifest and one or more ONNX files (`ModelPackage`, `ModelManifest` in `rohditor-neural`).
 
+**WGSL graph**:
+A static `graph.json` and `weights.bin` conversion of a built-in segmentation ONNX model (`ml/rohditor_ml/masks/graph_export.py`), executed on the app's wgpu device by `WgslRunner` (`rohditor-neural-gpu`) as an optional fast path alongside permanent ONNX Runtime support. It records its source `model.onnx` SHA-256 and is only loaded when the installed file still matches, under its own `ModelId` namespace (`WGSL_GRAPH_CONTRACT_VERSION`), so cached masks from WGSL and ONNX Runtime never mix.
+
 **Model registry**:
 The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` **Model packages** under `<data_dir>/models/`, plus enabled plugins' read-only **Model packs**, keyed by `ModelRole` (`Demosaic`, `Upscale`, `InteractiveMask`, `SubjectMask`, `SkyMask`). The active model per selectable role is stored in `AppSettings` (`ModelRegistry`, `ModelRole` in `rohditor-engine`).
 

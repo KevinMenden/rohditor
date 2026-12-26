@@ -228,6 +228,8 @@ struct State {
     gpu: Option<MaskGpuDevice>,
     gpu_generation: u64,
     gpu_applied_generation: u64,
+    /// True while the worker is inside `load_with_gpu` with a device or holds a GPU-backed model.
+    worker_holds_gpu: bool,
     exited: bool,
     closed: bool,
 }
@@ -350,19 +352,25 @@ impl MaskService {
         self.shared.signal.notify_one();
     }
 
-    /// Detach the wgpu device and wait until the worker has dropped its device handle and any
-    /// GPU-backed models. Safe to call before the frontend tears down its wgpu instance.
+    /// Detach the wgpu device and wait until the worker has dropped any in-flight device handle
+    /// or GPU-backed models. Returns immediately when the worker holds no GPU resources (for
+    /// example while idle or running a CPU ONNX job), so quitting never blocks on CPU inference.
     pub fn release_gpu(&self) {
         let mut state = self.shared.lock();
         state.gpu = None;
         state.gpu_generation = state.gpu_generation.wrapping_add(1);
         let target = state.gpu_generation;
         state.models_changed = true;
+        if !state.worker_holds_gpu {
+            drop(state);
+            self.shared.signal.notify_one();
+            return;
+        }
         if let Some(active) = &state.active {
             active.cancel();
         }
         self.shared.signal.notify_one();
-        while !state.exited && state.gpu_applied_generation < target {
+        while !state.exited && state.worker_holds_gpu && state.gpu_applied_generation < target {
             state = self
                 .shared
                 .released

@@ -18,6 +18,9 @@ pub(crate) type TensorId = usize;
 pub(crate) struct Graph {
     pub format: String,
     pub version: u32,
+    /// SHA-256 hex digest of the source ONNX file this graph was converted from.
+    #[serde(default)]
+    pub sha256: Option<String>,
     pub input: TensorId,
     pub output: TensorId,
     pub tensors: Vec<Tensor>,
@@ -48,8 +51,12 @@ impl Tensor {
         u64::from(self.height()) * u64::from(self.width())
     }
 
+    pub fn checked_elements(&self) -> Option<u64> {
+        u64::from(self.channels()).checked_mul(self.plane())
+    }
+
     pub fn elements(&self) -> u64 {
-        u64::from(self.channels()) * self.plane()
+        self.checked_elements().unwrap_or(u64::MAX)
     }
 }
 
@@ -186,13 +193,15 @@ impl Graph {
                 Op::Conv(conv) => {
                     let input = &self.tensors[conv.input];
                     let output = &self.tensors[conv.output];
-                    output.elements()
-                        * u64::from(input.channels())
-                        * u64::from(conv.kernel[0] * conv.kernel[1])
+                    let taps = u64::from(conv.kernel[0]).saturating_mul(u64::from(conv.kernel[1]));
+                    output
+                        .elements()
+                        .saturating_mul(u64::from(input.channels()))
+                        .saturating_mul(taps)
                 }
                 _ => 0,
             })
-            .sum()
+            .fold(0_u64, u64::saturating_add)
     }
 
     /// A short description of `op`, such as `conv 64->32 3x3 dilation 2 at 160x160`.
@@ -238,7 +247,7 @@ impl Graph {
                     tensor.name, tensor.shape
                 ));
             }
-            if tensor.elements() >= 1 << 32 {
+            if tensor.checked_elements().is_none_or(|n| n >= 1 << 32) {
                 return Err(format!(
                     "tensor {id} ({}) has 2^32 elements or more",
                     tensor.name
@@ -302,8 +311,13 @@ impl Graph {
                         output.shape, input.shape
                     ));
                 }
-                let weights =
-                    u64::from(output.channels()) * u64::from(input.channels()) * u64::from(kh * kw);
+                let taps = kh
+                    .checked_mul(kw)
+                    .ok_or_else(|| "weight count overflowed".to_owned())?;
+                let weights = u64::from(output.channels())
+                    .checked_mul(u64::from(input.channels()))
+                    .and_then(|n| n.checked_mul(u64::from(taps)))
+                    .ok_or_else(|| "weight count overflowed".to_owned())?;
                 check_blob(conv.weight, weights, weight_bytes)?;
                 check_blob(conv.bias, u64::from(output.channels()), weight_bytes)?;
                 if let Some(residual) = conv.residual {
@@ -378,4 +392,69 @@ fn check_blob([offset, count]: Blob, expected: u64, weight_bytes: u64) -> Result
         return Err(format!("weights at {offset} lie outside weights.bin"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_rejects_overflowing_tensor_elements() {
+        let graph = Graph {
+            format: FORMAT.to_owned(),
+            version: VERSION,
+            sha256: None,
+            input: 0,
+            output: 1,
+            tensors: vec![
+                Tensor {
+                    name: "in".to_owned(),
+                    shape: [1, 2_147_483_648, 2_147_483_648, 4],
+                },
+                Tensor {
+                    name: "out".to_owned(),
+                    shape: [1, 1, 1, 1],
+                },
+            ],
+            ops: vec![Op::Relu {
+                input: 0,
+                output: 1,
+            }],
+        };
+        assert!(graph.validate(0).is_err());
+    }
+
+    #[test]
+    fn validate_rejects_overflowing_conv_kernel_and_macs_saturates() {
+        let graph = Graph {
+            format: FORMAT.to_owned(),
+            version: VERSION,
+            sha256: None,
+            input: 0,
+            output: 1,
+            tensors: vec![
+                Tensor {
+                    name: "in".to_owned(),
+                    shape: [1, 1, 1, 1],
+                },
+                Tensor {
+                    name: "out".to_owned(),
+                    shape: [1, 1, 1, 1],
+                },
+            ],
+            ops: vec![Op::Conv(Conv {
+                input: 0,
+                output: 1,
+                residual: None,
+                kernel: [u32::MAX, 2],
+                dilation: [1, 1],
+                pads: [u32::MAX - 1, 1, 0, 0],
+                relu: false,
+                weight: [0, 0],
+                bias: [0, 1],
+            })],
+        };
+        assert!(graph.validate(4).is_err());
+        assert_eq!(graph.macs(), u64::from(u32::MAX).saturating_mul(2));
+    }
 }

@@ -362,3 +362,45 @@ fn set_gpu_and_release_gpu_reload_and_return_cleanly() {
     ready(fixture.run(request("c.arw", AiMaskKind::Sky)));
     assert_eq!(fixture.provider.loads.load(Ordering::SeqCst), 3);
 }
+
+#[test]
+fn release_gpu_does_not_block_on_cpu_load() {
+    struct BlockingLoadProvider {
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl MaskModelProvider for BlockingLoadProvider {
+        fn load(&self, _kind: AiMaskKind) -> Result<Segmenter, NeuralError> {
+            let _ = self.entered.send(());
+            let _ = self.release.lock().unwrap().recv();
+            Err(NeuralError::ModelMissing {
+                path: "missing.onnx".to_owned(),
+            })
+        }
+
+        fn load_interactive(&self, _: Option<&str>) -> Result<InteractiveSegmenter, NeuralError> {
+            Err(NeuralError::ModelMissing {
+                path: "missing.onnx".to_owned(),
+            })
+        }
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let provider = Arc::new(BlockingLoadProvider {
+        entered: entered_tx,
+        release: Mutex::new(release_rx),
+    });
+    let service =
+        MaskService::start(provider, MaskServiceLimits::default(), crate::wake::noop()).unwrap();
+    let _ticket = service.request(request("a.arw", AiMaskKind::Subject));
+    entered_rx.recv_timeout(TIMEOUT).unwrap();
+
+    // Must return immediately even though the worker is blocked inside a CPU load.
+    let started = Instant::now();
+    service.release_gpu();
+    assert!(started.elapsed() < Duration::from_secs(1));
+
+    let _ = release_tx.send(());
+}

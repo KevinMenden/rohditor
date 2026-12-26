@@ -52,9 +52,16 @@ impl MaskModelProvider for RegistryMaskModels {
             && let Some(dir) = path.parent()
             && rohditor_neural_gpu::has_graph(dir)
         {
-            match rohditor_neural_gpu::WgslRunner::load(dir, gpu.device.clone(), gpu.queue.clone())
-            {
-                Ok(runner) => {
+            // Never let a leftover graph override a removed or unreadable model.onnx.
+            let digest = rohditor_neural::hash_file(&path)?;
+            let source_sha256: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+            match rohditor_neural_gpu::WgslRunner::load_for_source(
+                dir,
+                &source_sha256,
+                gpu.device.clone(),
+                gpu.queue.clone(),
+            ) {
+                Ok(Some(runner)) => {
                     let id = runner.model_id();
                     tracing::info!(
                         dir = %dir.display(),
@@ -63,6 +70,13 @@ impl MaskModelProvider for RegistryMaskModels {
                         "segmentation model loaded"
                     );
                     return Ok(Segmenter::new(Box::new(runner), spec, id));
+                }
+                Ok(None) => {
+                    tracing::warn!(
+                        dir = %dir.display(),
+                        onnx = %path.display(),
+                        "WGSL graph does not match model.onnx checksum; falling back to ONNX Runtime"
+                    );
                 }
                 Err(error) => {
                     tracing::warn!(
@@ -233,12 +247,53 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let sky_dir = dir.path().join("models/masks/skyseg");
         std::fs::create_dir_all(&sky_dir).expect("create sky dir");
+        std::fs::write(sky_dir.join("model.onnx"), b"not an onnx model").expect("onnx");
         std::fs::write(sky_dir.join(rohditor_neural_gpu::GRAPH_FILE), b"{bad json").expect("graph");
         std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), b"").expect("weights");
 
         let provider = installed_mask_models(Some(dir.path()), false);
         let result = provider.load_with_gpu(AiMaskKind::Sky, Some(&gpu));
+        assert!(matches!(result, Err(NeuralError::Runtime { .. })));
+    }
+
+    #[test]
+    #[ignore = "needs a wgpu adapter"]
+    fn leftover_wgsl_graph_without_model_onnx_reports_missing() {
+        let Some(gpu) = optional_gpu_device() else {
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sky_dir = dir.path().join("models/masks/skyseg");
+        std::fs::create_dir_all(&sky_dir).expect("create sky dir");
+        let graph = r#"{"format":"rohditor-wgsl-graph","version":1,"sha256":"0000","input":0,"output":1,"tensors":[{"name":"in","shape":[1,3,4,4]},{"name":"out","shape":[1,1,4,4]}],"ops":[{"op":"conv","input":0,"output":1,"residual":null,"kernel":[1,1],"dilation":[1,1],"pads":[0,0,0,0],"relu":false,"weight":[0,3],"bias":[12,1]}]}"#;
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::GRAPH_FILE), graph).expect("graph");
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), [0_u8; 16])
+            .expect("weights");
+
+        let provider = installed_mask_models(Some(dir.path()), false);
+        let result = provider.load_with_gpu(AiMaskKind::Sky, Some(&gpu));
         assert!(matches!(result, Err(NeuralError::ModelMissing { .. })));
+    }
+
+    #[test]
+    #[ignore = "needs a wgpu adapter"]
+    fn mismatched_wgsl_graph_sha256_falls_back_to_onnx_runtime() {
+        let Some(gpu) = optional_gpu_device() else {
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sky_dir = dir.path().join("models/masks/skyseg");
+        std::fs::create_dir_all(&sky_dir).expect("create sky dir");
+        std::fs::write(sky_dir.join("model.onnx"), b"new model bytes").expect("onnx");
+        let graph = r#"{"format":"rohditor-wgsl-graph","version":1,"sha256":"deadbeef","input":0,"output":1,"tensors":[{"name":"in","shape":[1,3,4,4]},{"name":"out","shape":[1,1,4,4]}],"ops":[{"op":"conv","input":0,"output":1,"residual":null,"kernel":[1,1],"dilation":[1,1],"pads":[0,0,0,0],"relu":false,"weight":[0,3],"bias":[12,1]}]}"#;
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::GRAPH_FILE), graph).expect("graph");
+        std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), [0_u8; 16])
+            .expect("weights");
+
+        let provider = installed_mask_models(Some(dir.path()), false);
+        // Should ignore the stale WGSL graph and try to load `model.onnx` via ORT.
+        let result = provider.load_with_gpu(AiMaskKind::Sky, Some(&gpu));
+        assert!(matches!(result, Err(NeuralError::Runtime { .. })));
     }
 
     #[test]
@@ -250,7 +305,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let sky_dir = dir.path().join("models/masks/skyseg");
         std::fs::create_dir_all(&sky_dir).expect("create sky dir");
-        let graph = r#"{"format":"rohditor-wgsl-graph","version":1,"input":0,"output":1,"tensors":[{"name":"in","shape":[1,3,4,4]},{"name":"out","shape":[1,1,4,4]}],"ops":[{"op":"conv","input":0,"output":1,"residual":null,"kernel":[1,1],"dilation":[1,1],"pads":[0,0,0,0],"relu":false,"weight":[0,3],"bias":[12,1]}]}"#;
+        let onnx_path = sky_dir.join("model.onnx");
+        std::fs::write(&onnx_path, b"skyseg source bytes").expect("onnx");
+        let digest = rohditor_neural::hash_file(&onnx_path).expect("hash onnx");
+        let sha256: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        let graph = format!(
+            r#"{{"format":"rohditor-wgsl-graph","version":1,"sha256":"{sha256}","input":0,"output":1,"tensors":[{{"name":"in","shape":[1,3,4,4]}},{{"name":"out","shape":[1,1,4,4]}}],"ops":[{{"op":"conv","input":0,"output":1,"residual":null,"kernel":[1,1],"dilation":[1,1],"pads":[0,0,0,0],"relu":false,"weight":[0,3],"bias":[12,1]}}]}}"#
+        );
         std::fs::write(sky_dir.join(rohditor_neural_gpu::GRAPH_FILE), graph).expect("graph");
         std::fs::write(sky_dir.join(rohditor_neural_gpu::WEIGHTS_FILE), [0_u8; 16])
             .expect("weights");

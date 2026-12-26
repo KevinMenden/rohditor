@@ -392,7 +392,7 @@ def fold_relu(conv: Op, _relu, _x, _position) -> bool:
 
 def fold_residual(conv: Op, add: Op, x: str, position: dict) -> bool:
     other = add.inputs[1] if add.inputs[0] == x else add.inputs[0]
-    if other == x or position.get(other, -1) > position[x]:
+    if conv.residual is not None or other == x or position.get(other, -1) > position[x]:
         return False
     conv.residual = other
     return True

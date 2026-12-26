@@ -24,6 +24,15 @@ pub fn has_graph(model_dir: &Path) -> bool {
     model_dir.join(GRAPH_FILE).is_file() && model_dir.join(WEIGHTS_FILE).is_file()
 }
 
+/// Whether `model_dir/graph.json` parses and records `expected_source_sha256` as its source hash.
+#[must_use]
+pub fn graph_matches_source(model_dir: &Path, expected_source_sha256: &str) -> bool {
+    std::fs::read(model_dir.join(GRAPH_FILE))
+        .ok()
+        .and_then(|bytes| Graph::parse(&bytes).ok())
+        .is_some_and(|graph| graph.sha256.as_deref() == Some(expected_source_sha256))
+}
+
 /// Runs a network converted by `ml/rohditor_ml/masks/graph_export.py` with WGSL compute
 /// shaders on the caller's device.
 ///
@@ -72,6 +81,29 @@ impl WgslRunner {
         device: wgpu::Device,
         queue: wgpu::Queue,
     ) -> Result<Self, NeuralError> {
+        Self::load_checked(model_dir, None, device, queue)?.ok_or_else(|| NeuralError::Runtime {
+            reason: "unexpected source hash mismatch".to_owned(),
+        })
+    }
+
+    /// Load `model_dir/graph.json` and `model_dir/weights.bin` only if `graph.json`'s recorded
+    /// source `sha256` equals `expected_source_sha256`. Returns `Ok(None)` without reading
+    /// `weights.bin` or touching the GPU when the checksum is missing or differs.
+    pub fn load_for_source(
+        model_dir: &Path,
+        expected_source_sha256: &str,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Result<Option<Self>, NeuralError> {
+        Self::load_checked(model_dir, Some(expected_source_sha256), device, queue)
+    }
+
+    fn load_checked(
+        model_dir: &Path,
+        expected_source_sha256: Option<&str>,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+    ) -> Result<Option<Self>, NeuralError> {
         let unreadable = |path: &Path, reason: String| NeuralError::ModelUnreadable {
             path: path.display().to_string(),
             reason,
@@ -87,6 +119,11 @@ impl WgslRunner {
         let graph_path = model_dir.join(GRAPH_FILE);
         let graph_bytes = read_file(&graph_path)?;
         let graph = Graph::parse(&graph_bytes).map_err(|reason| unreadable(&graph_path, reason))?;
+        if let Some(expected) = expected_source_sha256
+            && graph.sha256.as_deref() != Some(expected)
+        {
+            return Ok(None);
+        }
         let weights_path = model_dir.join(WEIGHTS_FILE);
         let weights = read_file(&weights_path)?;
         graph
@@ -96,7 +133,7 @@ impl WgslRunner {
             Sha256::digest(&graph_bytes).into(),
             Sha256::digest(&weights).into(),
         );
-        Self::from_graph_with_id(&graph, &weights, id, device, queue)
+        Self::from_graph_with_id(&graph, &weights, id, device, queue).map(Some)
     }
 
     /// The cache identity of the loaded graph and weights.
@@ -511,6 +548,27 @@ mod unit_tests {
         assert!(has_graph(&dir));
         std::fs::remove_file(dir.join(GRAPH_FILE)).expect("remove graph");
         assert!(!has_graph(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn graph_matches_source_checks_recorded_sha256() {
+        let dir = std::env::temp_dir().join(format!(
+            "rohditor-neural-gpu-source-hash-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+
+        let no_hash = r#"{"format":"rohditor-wgsl-graph","version":1,"input":0,"output":1,"tensors":[],"ops":[]}"#;
+        std::fs::write(dir.join(GRAPH_FILE), no_hash).expect("write graph");
+        assert!(!graph_matches_source(&dir, "abcd"));
+
+        let with_hash = r#"{"format":"rohditor-wgsl-graph","version":1,"sha256":"abcd","input":0,"output":1,"tensors":[],"ops":[]}"#;
+        std::fs::write(dir.join(GRAPH_FILE), with_hash).expect("write graph");
+        assert!(graph_matches_source(&dir, "abcd"));
+        assert!(!graph_matches_source(&dir, "ef01"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

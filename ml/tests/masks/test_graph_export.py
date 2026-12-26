@@ -301,3 +301,22 @@ def test_sky_export_writes_wgsl_graph_next_to_onnx(tmp_path, monkeypatch):
     assert (out / "weights.bin").is_file()
     assert not (out / "graph.json.part").exists()
     assert not (out / "weights.bin.part").exists()
+
+
+def test_chained_residual_adds_keep_both_terms(tmp_path):
+    g = Graph()
+    c = g.conv("x", 3, 2)
+    a = g.conv("x", 3, 2)
+    b = g.conv("x", 3, 2)
+    s = g.node("Add", [c, a])
+    t = g.node("Add", [s, b])
+    onnx_path = tmp_path / "chained.onnx"
+    g.save(onnx_path, [t], [1, 3, 6, 6])
+
+    x = np.random.default_rng(7).normal(0, 1, (1, 3, 6, 6)).astype(np.float32)
+    convert(onnx_path, tmp_path / "out")
+    graph, out = run_graph(tmp_path / "out", x)
+
+    # One add may fuse into `conv`; the second must stay as a standalone `add`.
+    assert any(op["op"] == "add" for op in graph["ops"])
+    np.testing.assert_allclose(out, reference_output(onnx_path, x), atol=1e-5)

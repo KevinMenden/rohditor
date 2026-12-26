@@ -22,7 +22,7 @@ mod profile;
 mod runner;
 
 pub use profile::{OpTiming, Profile, ProfileMethod};
-pub use runner::{GRAPH_FILE, WEIGHTS_FILE, WgslRunner, has_graph};
+pub use runner::{GRAPH_FILE, WEIGHTS_FILE, WgslRunner, graph_matches_source, has_graph};
 
 #[cfg(test)]
 mod tests;

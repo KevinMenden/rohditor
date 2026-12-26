@@ -215,6 +215,7 @@ impl GraphBuilder {
         let graph = Graph {
             format: FORMAT.to_owned(),
             version: VERSION,
+            sha256: None,
             input: 0,
             output,
             tensors: self.tensors,

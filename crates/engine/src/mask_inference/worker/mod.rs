@@ -14,8 +14,8 @@ use tracing::{info, warn};
 
 use super::cache::{EmbeddingCache, MaskCache, MaskKey};
 use super::{
-    AiMaskKind, Job, JobRequest, MaskEvent, MaskFailure, MaskGpuDevice, MaskModelProvider,
-    MaskRequest, MaskResult, MaskServiceLimits, MaskStage, MaskTicket, Shared,
+    AiMaskKind, Job, JobRequest, MaskEvent, MaskFailure, MaskModelProvider, MaskRequest,
+    MaskResult, MaskServiceLimits, MaskStage, MaskTicket, Shared,
 };
 
 /// How a job ended, short of a mask.
@@ -41,9 +41,30 @@ struct ExitGuard(Arc<Shared>);
 impl Drop for ExitGuard {
     fn drop(&mut self) {
         let mut state = self.0.lock();
+        state.worker_holds_gpu = false;
         state.exited = true;
         drop(state);
         self.0.released.notify_all();
+    }
+}
+
+/// Recomputes `worker_holds_gpu` and wakes `release_gpu()` if a `load_with_gpu` call returns
+/// an error or unwinds.
+struct LoadGpuGuard<'a> {
+    shared: &'a Shared,
+    has_gpu_models: bool,
+    defused: bool,
+}
+
+impl Drop for LoadGpuGuard<'_> {
+    fn drop(&mut self) {
+        if self.defused {
+            return;
+        }
+        let mut state = self.shared.lock();
+        state.worker_holds_gpu = self.has_gpu_models;
+        drop(state);
+        self.shared.released.notify_all();
     }
 }
 
@@ -52,10 +73,9 @@ pub(super) struct Worker {
     provider: Arc<dyn MaskModelProvider>,
     limits: MaskServiceLimits,
     cache: MaskCache,
-    /// The frontend's wgpu device, if attached.
-    gpu: Option<MaskGpuDevice>,
-    /// Models stay loaded between jobs: loading takes seconds.
-    models: HashMap<AiMaskKind, Arc<Segmenter>>,
+    /// Models stay loaded between jobs: loading takes seconds. The bool records whether the
+    /// model runs on the frontend's wgpu device (WGSL).
+    models: HashMap<AiMaskKind, (Arc<Segmenter>, bool)>,
     /// Encodings of object selection, by photo and model.
     embeddings: EmbeddingCache,
     /// The interactive model, with the id it was asked for (`None`: the default one).
@@ -73,7 +93,6 @@ impl Worker {
             provider,
             limits,
             cache: MaskCache::new(limits.cache_bytes),
-            gpu: None,
             models: HashMap::new(),
             embeddings: EmbeddingCache::new(limits.embedding_cache_bytes),
             interactive: None,
@@ -111,8 +130,8 @@ impl Worker {
             if std::mem::take(&mut state.models_changed) || gpu_changed {
                 self.models.clear();
                 self.interactive = None;
+                state.worker_holds_gpu = false;
                 if gpu_changed {
-                    self.gpu = state.gpu.clone();
                     state.gpu_applied_generation = state.gpu_generation;
                     self.shared.released.notify_all();
                 }
@@ -120,7 +139,7 @@ impl Worker {
             if state.closed {
                 self.models.clear();
                 self.interactive = None;
-                self.gpu = None;
+                state.worker_holds_gpu = false;
                 return None;
             }
             if let Some(job) = state.pending.take() {
@@ -219,21 +238,48 @@ impl Worker {
 
     /// The loaded model of `kind`, loading it first when needed.
     fn model(&mut self, kind: AiMaskKind, ticket: MaskTicket) -> Result<Arc<Segmenter>, Stopped> {
-        if let Some(model) = self.models.get(&kind) {
+        if let Some((model, _)) = self.models.get(&kind) {
             return Ok(Arc::clone(model));
         }
         self.shared.emit(MaskEvent::Progress {
             ticket,
             stage: MaskStage::LoadingModel,
         });
-        let model = match self.provider.load_with_gpu(kind, self.gpu.as_ref()) {
+        let had_gpu_models = self.models.values().any(|(_, uses_gpu)| *uses_gpu);
+        let gpu = {
+            let mut state = self.shared.lock();
+            if let Some(gpu) = state.gpu.clone() {
+                state.worker_holds_gpu = true;
+                Some(gpu)
+            } else {
+                None
+            }
+        };
+        let gpu_was_some = gpu.is_some();
+        let mut guard = gpu_was_some.then_some(LoadGpuGuard {
+            shared: &self.shared,
+            has_gpu_models: had_gpu_models,
+            defused: false,
+        });
+        let loaded = self.provider.load_with_gpu(kind, gpu.as_ref());
+        // Drop the temporary device handle before doing anything else.
+        drop(gpu);
+        let model = match loaded {
             Ok(model) => Arc::new(model),
             Err(NeuralError::ModelMissing { path }) => {
                 return Err(Stopped::Failed(MaskFailure::ModelMissing { kind, path }));
             }
             Err(error) => return Err(error.into()),
         };
-        self.models.insert(kind, Arc::clone(&model));
+        let uses_gpu = gpu_was_some && model.execution_provider() == "GPU (WGSL)";
+        self.models.insert(kind, (Arc::clone(&model), uses_gpu));
+        if let Some(guard) = guard.as_mut() {
+            guard.defused = true;
+            let mut state = self.shared.lock();
+            state.worker_holds_gpu = had_gpu_models || uses_gpu;
+            drop(state);
+            self.shared.released.notify_all();
+        }
         Ok(model)
     }
 }

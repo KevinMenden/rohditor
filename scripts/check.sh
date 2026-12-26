@@ -168,6 +168,7 @@ software_adapter=$(cargo run --quiet --locked -p rohditor-gpu --example software
 if [ "$software_adapter" = yes ]; then
     cargo test --locked -p rohditor-gpu -p rohditor-neural-gpu --lib -- --ignored \
         --skip ::private_ --skip ::hardware_ --skip ::slow_
+    cargo test --locked -p rohditor-engine --lib mask_inference::models::tests -- --ignored
 else
     echo "skipping the software-adapter GPU tests (see the reason above)"
 fi
