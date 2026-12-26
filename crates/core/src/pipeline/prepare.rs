@@ -2,7 +2,7 @@
 //! preview, the demosaiced base, and the reusable adjustment workspace.
 
 use super::local_detail;
-use super::memory::{DevelopmentBuffers, validate_base_working_set};
+use super::memory::{DevelopmentBuffers, LocalWorkHeld, validate_base_working_set};
 use super::neural_frame::neural_denoise_matches;
 use super::render::CpuPipeline;
 use super::sensor::SensorDevelopmentDescription;
@@ -571,12 +571,14 @@ pub(super) fn prepare_demosaiced_preview_owned(
     })
 }
 
-/// Develop `frame` to the full-resolution base that renders and exports start from.
+/// Develop `frame` to the full-resolution base that renders and exports start from. `local_work`
+/// is how long the render of it holds the work of the mask layers.
 pub(super) fn prepare_base(
     pipeline: &CpuPipeline,
     frame: &RawFrame,
     recipe: &EditRecipe,
     options: RenderOptions,
+    local_work: LocalWorkHeld,
     cancellation: &CancellationToken,
 ) -> Result<DemosaicedBase, PipelineError> {
     let variants = local_detail_variants(recipe);
@@ -590,6 +592,7 @@ pub(super) fn prepare_base(
                 max_long_edge: frame.info.width.max(frame.info.height),
             },
             &variants,
+            local_work,
             cancellation,
         );
     }

@@ -4,7 +4,7 @@ use rohditor_edit::{
     EdgeRefinement, LensProfileSelection, LinearGradient, MaskComponent, MaskLayer, MaskMode,
     MaskPoint, MaskShape, NoiseReduction,
 };
-use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, Orientation};
+use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, LinearRgbImage, Orientation};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, EmbeddedCorrectionSource, EmbeddedLensCorrection, LevelPattern,
     PhotometricInterpretation, RadialCurve, RadialFrame, RawFileInfo,
@@ -12,6 +12,7 @@ use rohditor_raw::{
 
 use super::*;
 use crate::CPU_WORKING_SET_LIMIT_BYTES;
+use crate::base_render::LocalWork;
 
 /// A Bayer frame with barrel distortion in its embedded lens corrections.
 fn frame_of(width: usize, height: usize, mosaic: Vec<u16>) -> RawFrame {
@@ -108,51 +109,178 @@ fn variants(recipe: &EditRecipe, count: usize) -> Vec<EditRecipe> {
 
 #[test]
 fn full_size_copies_of_large_photos_fit_the_working_set() {
-    let peak = |(width, height): (usize, usize), optics, defringe, copies| {
+    let choose = |(width, height): (usize, usize), optics, defringe, copies| {
         let frame = frame_of(width, height, vec![0; width * height]);
         let mut recipe = recipe(optics);
         if defringe {
             recipe.defringe.purple_amount = 0.5;
         }
         let variants = variants(&recipe, copies);
-        validate_peak(&frame, &recipe, full_size(width, height), &variants)
+        CopyPlan::choose(
+            &frame,
+            &recipe,
+            full_size(width, height),
+            &variants,
+            &Default::default(),
+            LocalWorkHeld::UntilAdjusted,
+        )
     };
     let (mp_48, mp_61) = ((8_000, 6_000), (9_600, 6_376));
-    for (size, copies) in [(mp_48, 1), (mp_48, 2), (mp_61, 1)] {
+    for (size, copies, expected) in [
+        (mp_48, 1, CopyPlan::KeepSource),
+        (mp_48, 2, CopyPlan::KeepSource),
+        (mp_48, 3, CopyPlan::Compact),
+        (mp_61, 1, CopyPlan::KeepSource),
+        (mp_61, 2, CopyPlan::Compact),
+    ] {
         for (optics, defringe) in [(false, false), (true, false), (false, true), (true, true)] {
-            let peak = peak(size, optics, defringe, copies);
+            let chosen = choose(size, optics, defringe, copies);
             assert!(
-                peak.as_ref()
-                    .is_ok_and(|peak| *peak <= CPU_WORKING_SET_LIMIT_BYTES),
-                "{size:?}, {copies} copies, optics {optics}, defringe {defringe}: {peak:?}"
+                chosen.as_ref().is_ok_and(|(plan, peak)| {
+                    *plan == expected && *peak <= CPU_WORKING_SET_LIMIT_BYTES
+                }),
+                "{size:?}, {copies} copies, optics {optics}, defringe {defringe}: {chosen:?}"
             );
         }
     }
-    // The finished images alone are over the limit.
+    // The three copies leave no room for the demosaic of the base.
     assert!(matches!(
-        peak(mp_48, false, false, 3),
+        choose(mp_61, false, false, 3),
         Err(PipelineError::WorkingSetLimit { .. })
     ));
 }
 
 #[test]
-fn a_copy_developed_with_little_memory_left_is_bit_identical() {
-    let (width, height) = (120, 900);
+fn the_plan_leaves_room_for_the_render_after_it() {
+    let plan = |(width, height): (usize, usize), clarity, local_work| {
+        let frame = frame_of(width, height, vec![0; width * height]);
+        let mut recipe = recipe(false);
+        recipe.presence.clarity = clarity;
+        CopyPlan::choose(
+            &frame,
+            &recipe,
+            full_size(width, height),
+            &variants(&recipe, 1),
+            &Default::default(),
+            local_work,
+        )
+        .expect("fits")
+        .0
+    };
+    use LocalWorkHeld::{ThroughOutput, UntilAdjusted};
+    let (mp_42, mp_45) = ((7_968, 5_320), (8_256, 5_504));
+    // Clarity needs several planes next to the image and its copy.
+    assert_eq!(plan(mp_45, 0.0, UntilAdjusted), CopyPlan::KeepSource);
+    assert_eq!(plan(mp_45, 0.5, UntilAdjusted), CopyPlan::Compact);
+    // An export drops the copies before it makes its output, a 1:1 view does not.
+    assert_eq!(plan(mp_42, 0.5, UntilAdjusted), CopyPlan::KeepSource);
+    assert_eq!(plan(mp_42, 0.5, ThroughOutput), CopyPlan::Compact);
+}
+
+#[test]
+fn the_planned_render_is_the_memory_estimate_of_the_render_without_its_small_parts() {
+    let (width, height) = (60, 40);
+    let frame = frame_of(width, height, vec![400; width * height]);
+    let mut recipe = recipe(false);
+    recipe.presence.clarity = 0.5;
+    recipe.local.layers.push(refined_layer());
+    recipe.local.layers[0].settings.presence.texture = 0.3;
+
+    let token = CancellationToken::new();
+    let base = prepare_base(
+        &CpuPipeline::default(),
+        &frame,
+        &recipe,
+        full_size(width, height),
+        &crate::local_detail_variants(&recipe),
+        LocalWorkHeld::ThroughOutput,
+        &token,
+    )
+    .expect("base");
+    let local = base
+        .local_work(&recipe, &Default::default(), &token)
+        .expect("local work");
+    let raw = size_of_val(&*frame.mosaic);
+    let held = raw + size_of_val(base.image.data()) + local.bytes();
+    let planned = LocalWork::planned_render_bytes(
+        &recipe,
+        &Default::default(),
+        (width, height),
+        raw,
+        images_bytes(&base.local_detail),
+    );
+    assert!(planned <= held, "{planned} > {held}");
+    assert!(held - planned < plan::SMALL_PARTS_BYTES, "{held} {planned}");
+}
+
+/// Edges and noise, so that every detail filter changes something.
+fn detailed_mosaic(width: usize, height: usize) -> Vec<u16> {
     let mut state = 0x2545_f491_u32;
-    let mosaic = (0..width * height)
+    (0..width * height)
         .map(|index| {
             state ^= state << 13;
             state ^= state >> 17;
             state ^= state << 5;
-            let edge = if (index % width / 11 + index / width / 17) % 2 == 0 {
+            let edge = if (index % width / 11 + index / width / 17).is_multiple_of(2) {
                 250
             } else {
                 0
             };
             300 + edge + (state % 61) as u16
         })
-        .collect();
-    let frame = frame_of(width, height, mosaic);
+        .collect()
+}
+
+fn bits(image: &LinearRgbImage<f32>) -> Vec<u32> {
+    image.data().iter().map(|value| value.to_bits()).collect()
+}
+
+#[test]
+fn compact_copies_are_the_same_up_to_rounding_and_the_base_is_bit_identical() {
+    let (width, height) = (120, 90);
+    let frame = frame_of(width, height, detailed_mosaic(width, height));
+    let recipe = recipe(true);
+    let variants = variants(&recipe, 2);
+    let develop_with = |plan| {
+        develop(
+            &CpuPipeline::default(),
+            &frame,
+            &recipe,
+            full_size(width, height),
+            &variants,
+            plan,
+            &CancellationToken::new(),
+        )
+        .expect("base")
+    };
+    let kept = develop_with(CopyPlan::KeepSource);
+    let compact = develop_with(CopyPlan::Compact);
+    assert!(bits(&kept.image) == bits(&compact.image));
+
+    let image_bytes = size_of_val(kept.image.data());
+    assert_eq!(images_bytes(&kept.local_detail), 2 * image_bytes);
+    assert_eq!(images_bytes(&compact.local_detail), image_bytes);
+    let row = |base: &DemosaicedBase, copy: usize, y| {
+        base.local_detail[copy]
+            .pixels()
+            .row(y, &mut Vec::new())
+            .to_vec()
+    };
+    for y in 0..height {
+        for copy in 0..2 {
+            for (full, half) in row(&kept, copy, y).iter().zip(row(&compact, copy, y)) {
+                assert!((full - half).abs() <= full.abs() / 2048.0);
+            }
+        }
+        // Rounding is far below what tells the copies apart.
+        assert_ne!(row(&compact, 0, y), row(&compact, 1, y));
+    }
+}
+
+#[test]
+fn a_copy_developed_with_little_memory_left_is_bit_identical() {
+    let (width, height) = (120, 900);
+    let frame = frame_of(width, height, detailed_mosaic(width, height));
     let mut recipe = recipe(true);
     recipe.false_color.steps = 1;
     recipe.capture_sharpening.enabled = true;
@@ -187,17 +315,11 @@ fn a_copy_developed_with_little_memory_left_is_bit_identical() {
     let (tight, strip_scratch, plane) = develop(image_bytes);
     assert!(strip_scratch <= image_bytes && image_bytes < whole_scratch);
     assert_eq!((whole_optics, plane), (image_bytes, image_bytes / 3));
-    let bits = |image: &rohditor_image::LinearRgbImage<f32>| -> Vec<u32> {
-        image.data().iter().map(|value| value.to_bits()).collect()
-    };
     assert!(bits(&roomy) == bits(&tight));
 }
 
-#[test]
-fn an_export_keeps_no_mask_layer_work_after_the_adjustments() {
-    let (width, height) = (60, 40);
-    let frame = frame_of(width, height, vec![400; width * height]);
-    let mut recipe = recipe(false);
+/// A mask layer with edge refinement and noise reduction of its own.
+fn refined_layer() -> MaskLayer {
     let mut layer = MaskLayer {
         refine: EdgeRefinement {
             strength: 1.0,
@@ -218,7 +340,15 @@ fn an_export_keeps_no_mask_layer_work_after_the_adjustments() {
         settings: Default::default(),
     };
     layer.settings.detail.luminance_noise = 0.4;
-    recipe.local.layers.push(layer);
+    layer
+}
+
+#[test]
+fn an_export_keeps_no_mask_layer_work_after_the_adjustments() {
+    let (width, height) = (60, 40);
+    let frame = frame_of(width, height, vec![400; width * height]);
+    let mut recipe = recipe(false);
+    recipe.local.layers.push(refined_layer());
 
     let token = CancellationToken::new();
     let mut base = prepare_base(
@@ -227,6 +357,7 @@ fn an_export_keeps_no_mask_layer_work_after_the_adjustments() {
         &recipe,
         full_size(width, height),
         &crate::local_detail_variants(&recipe),
+        LocalWorkHeld::UntilAdjusted,
         &token,
     )
     .expect("base");

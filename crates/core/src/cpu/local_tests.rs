@@ -13,6 +13,7 @@ use rohditor_mask::{MaskFrame, PreparedMask, ReferenceRow};
 use super::adjustments::apply_adjustments;
 use super::local_stage::LocalStage;
 use super::mask_overlay::{MaskOverlayPlan, render_mask_overlay_preview};
+use crate::base_render::DetailPixels;
 use crate::{CancellationToken, OutputGeometry};
 
 pub(super) const WIDTH: usize = 23;
@@ -539,15 +540,27 @@ fn the_small_overlay_matches_the_full_size_one_under_orientation_and_crop() {
     );
 }
 
-/// The stage with `copy` as the local detail image of every layer that has detail settings.
+/// The stage with `copies` as the local detail images of the layers with these ids.
 fn adjusted_with_copy(
     image: &LinearRgbImage<f32>,
     recipe: &EditRecipe,
     copies: &[(u32, LinearRgbImage<f32>)],
 ) -> LinearRgbImage<f32> {
-    let copies: Vec<(u32, Arc<LinearRgbImage<f32>>)> = copies
+    let copies = copies
         .iter()
-        .map(|(id, copy)| (*id, Arc::new(copy.clone())))
+        .map(|(id, copy)| (*id, DetailPixels::Full(copy.clone())))
+        .collect();
+    adjusted_with_pixels(image, recipe, copies)
+}
+
+fn adjusted_with_pixels(
+    image: &LinearRgbImage<f32>,
+    recipe: &EditRecipe,
+    copies: Vec<(u32, DetailPixels)>,
+) -> LinearRgbImage<f32> {
+    let copies: Vec<(u32, Arc<DetailPixels>)> = copies
+        .into_iter()
+        .map(|(id, copy)| (id, Arc::new(copy)))
         .collect();
     let stage = LocalStage::prepare(
         recipe,
@@ -633,6 +646,24 @@ fn the_detail_copy_is_blended_in_by_alpha_at_the_right_pixel_and_row() {
     assert!(partial > 0, "the gradient must also test partial alpha");
 }
 
+#[cfg(feature = "raw")]
+#[test]
+fn an_f16_detail_copy_blends_like_the_full_one() {
+    let image = varied_image();
+    // Values that 16-bit floats hold exactly, different in every row, column and channel.
+    let copy = image_of(|x, y| [x as f32 / 64.0, y as f32 / 32.0, (x + 2 * y) as f32 / 128.0]);
+    let mut recipe = neutral_recipe();
+    recipe
+        .local
+        .layers
+        .push(layer(3, linear(0.25, 0.75), detail_settings()));
+    let half = DetailPixels::Full(copy.clone()).into_f16().expect("fits");
+    assert_eq!(
+        adjusted_with_pixels(&image, &recipe, vec![(3, half)]),
+        adjusted_with_copy(&image, &recipe, &[(3, copy)])
+    );
+}
+
 #[test]
 fn later_detail_layers_blend_over_earlier_ones() {
     let image = flat_image(0.2);
@@ -714,10 +745,10 @@ fn non_finite_copy_pixels_leave_the_base_pixel_alone() {
 
 #[test]
 fn a_copy_of_another_size_is_refused() {
-    let wrong = Arc::new(
+    let wrong = Arc::new(DetailPixels::Full(
         LinearRgbImage::new(1, 1, 3, LinearRgbSpace::Rec2020D65, vec![0.0; 3])
             .expect("valid test image"),
-    );
+    ));
     let mut recipe = neutral_recipe();
     recipe
         .local

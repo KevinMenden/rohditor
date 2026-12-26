@@ -63,6 +63,35 @@ impl LocalWork {
         })
     }
 
+    /// Bytes that rendering a `width` x `height` base will hold at least, next to `raw_bytes` and
+    /// `copies_bytes` of local detail copies. Known before the base is developed, so it leaves
+    /// out the small parts that depend on the prepared masks.
+    #[cfg(feature = "raw")]
+    pub(crate) fn planned_render_bytes(
+        recipe: &EditRecipe,
+        plugins: &PluginSet,
+        (width, height): (usize, usize),
+        raw_bytes: usize,
+        copies_bytes: usize,
+    ) -> usize {
+        let plane = width
+            .saturating_mul(height)
+            .saturating_mul(size_of::<f32>());
+        let held = plane.saturating_mul(3).saturating_add(copies_bytes);
+        let layers = || recipe.local.layers.iter().filter(|layer| layer.is_active());
+        let refined = layers().filter(|layer| layer.refine.is_active()).count();
+        // One plane of offsets per presence slider that any layer sets.
+        let offsets = (0..3)
+            .filter(|&slider| layers().any(|layer| layer.settings.presence.sliders_set()[slider]))
+            .count();
+        let adjusting = raw_bytes
+            .saturating_add(held)
+            .saturating_add(plane.saturating_mul(refined + offsets))
+            .saturating_add(presence_stage_bytes(recipe, width, height))
+            .saturating_add(plugin_stage_bytes(recipe, plugins, width, height));
+        adjusting.max(held.saturating_add(refine_peak_bytes(recipe, width, height)))
+    }
+
     /// The work left for a render that starts from a kept frame before the plugins: the mask
     /// layers are already applied to it. `retained_bytes` is what the base still holds for them.
     pub(crate) fn after_per_pixel(

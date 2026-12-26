@@ -39,7 +39,6 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use rohditor_edit::{EditRecipe, LightToneLut, MaskLayer, PresenceAdjustments};
-use rohditor_image::LinearRgbImage;
 use rohditor_mask::{MaskError, MaskFrame, PreparedMask, ReferenceNeeds};
 
 use super::adjustments::apply_light_tone;
@@ -48,6 +47,7 @@ use super::range_reference::{ReferenceRows, row_bytes};
 use super::refined_masks::RefineSource;
 use super::rendition::Rendition;
 use crate::PipelineError;
+use crate::base_render::DetailPixels;
 
 #[path = "local_presence.rs"]
 mod local_presence;
@@ -83,7 +83,7 @@ struct StageLayer {
     /// `1 + saturation`: the local slider is 0 at neutral, unlike the global multiplier.
     saturation_scale: f32,
     /// The image developed with this layer's detail settings.
-    detail: Option<Arc<LinearRgbImage<f32>>>,
+    detail: Option<Arc<DetailPixels>>,
     /// Offsets on the global texture, clarity and dehaze.
     presence: PresenceAdjustments,
 }
@@ -94,6 +94,8 @@ struct StageLayer {
 pub(crate) struct RowAlphas {
     values: Vec<f32>,
     reference: ReferenceRows,
+    /// A row of a local detail copy that is not stored as `f32`.
+    copy: Vec<f32>,
 }
 
 /// Alpha-weighted sums of the scene-referred sliders at one pixel.
@@ -113,7 +115,7 @@ impl LocalStage {
         recipe: &EditRecipe,
         width: usize,
         height: usize,
-        detail_image: &dyn Fn(&MaskLayer) -> Option<Arc<LinearRgbImage<f32>>>,
+        detail_image: &dyn Fn(&MaskLayer) -> Option<Arc<DetailPixels>>,
         refine: Option<&RefineSource<'_>>,
     ) -> Result<Option<Self>, PipelineError> {
         if !recipe.local.is_active() {
@@ -136,7 +138,7 @@ impl LocalStage {
             let detail = detail_image(layer);
             if detail
                 .as_ref()
-                .is_some_and(|image| image.width() != width || image.height() != height)
+                .is_some_and(|copy| copy.dimensions() != (width, height))
             {
                 return Err(PipelineError::InvalidRecipe {
                     field: "local.layers.settings.detail",
@@ -168,8 +170,8 @@ impl LocalStage {
     }
 
     /// Bytes this stage keeps alive while rendering: prepared masks, tone tables, one row of
-    /// alpha per layer (plus the reference row) for every worker thread, and the full-frame
-    /// planes of local presence offsets.
+    /// alpha per layer (plus the reference and copy rows) for every worker thread, and the
+    /// full-frame planes of local presence offsets.
     pub(crate) fn bytes(&self) -> usize {
         let masks: usize = self
             .layers
@@ -180,12 +182,18 @@ impl LocalStage {
                     + layer.tone.as_ref().map_or(0, |_| size_of::<LightToneLut>())
             })
             .sum();
+        let copy_row = (self.layers.iter())
+            .filter_map(|layer| layer.detail.as_ref())
+            .map(|copy| copy.row_scratch_bytes())
+            .max()
+            .unwrap_or(0);
         let row_scratch = self
             .layers
             .len()
             .saturating_mul(self.width)
             .saturating_mul(size_of::<f32>())
             .saturating_add(row_bytes(self.reference, self.width))
+            .saturating_add(copy_row)
             .saturating_mul(rayon::current_num_threads());
         let presence = self
             .presence_planes()
@@ -225,13 +233,12 @@ impl LocalStage {
 
     /// Blends every layer's local detail copy into row `y` in layer order. `row` holds the
     /// frame's pixels as they enter the adjustment stage, and `alphas` was evaluated for it.
-    pub(crate) fn blend_detail(&self, y: usize, row: &mut [f32], alphas: &RowAlphas) {
+    pub(crate) fn blend_detail(&self, y: usize, row: &mut [f32], alphas: &mut RowAlphas) {
         for &index in &self.detail {
-            let Some(image) = &self.layers[index].detail else {
+            let Some(copy) = &self.layers[index].detail else {
                 continue;
             };
-            let start = y * image.row_stride();
-            let copy = &image.data()[start..start + row.len()];
+            let copy = copy.row(y, &mut alphas.copy);
             let layer_alphas = &alphas.values[index * self.width..][..self.width];
             let pixels = row.as_chunks_mut::<3>().0.iter_mut();
             for ((pixel, copy), &alpha) in pixels.zip(copy.as_chunks::<3>().0).zip(layer_alphas) {
@@ -313,7 +320,7 @@ impl StageLayer {
     fn prepare(
         layer: &MaskLayer,
         frame: MaskFrame,
-        detail: Option<Arc<LinearRgbImage<f32>>>,
+        detail: Option<Arc<DetailPixels>>,
         refine: Option<&RefineSource<'_>>,
     ) -> Result<Self, PipelineError> {
         let settings = &layer.settings;

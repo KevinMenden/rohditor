@@ -142,7 +142,14 @@ impl CpuPipeline {
         options: RenderOptions,
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
-        let base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
+        let base = prepare_base(
+            self,
+            frame,
+            recipe,
+            options,
+            LocalWorkHeld::ThroughOutput,
+            &CancellationToken::new(),
+        )?;
         let mut result = render_base(base, recipe, options, &self.assets)?;
         result.timings.total = total_started.elapsed();
         Ok(result)
@@ -174,6 +181,7 @@ impl CpuPipeline {
                 recipe,
                 options,
                 &variants,
+                LocalWorkHeld::ThroughOutput,
                 cancellation,
             );
         }
@@ -383,7 +391,14 @@ impl CpuPipeline {
         cancellation: &CancellationToken,
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
-        let mut base = prepare_base(self, frame, recipe, options, cancellation)?;
+        let mut base = prepare_base(
+            self,
+            frame,
+            recipe,
+            options,
+            LocalWorkHeld::ThroughOutput,
+            cancellation,
+        )?;
         let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let local = base.local_work(recipe, &self.assets.plugins, cancellation)?;
         let memory = memory_estimate(
@@ -458,7 +473,14 @@ impl CpuPipeline {
     ) -> Result<ExportRenderResult, PipelineError> {
         let color_space = color_space.display();
         let total_started = Instant::now();
-        let mut base = prepare_base(self, frame, recipe, options, &CancellationToken::new())?;
+        let mut base = prepare_base(
+            self,
+            frame,
+            recipe,
+            options,
+            LocalWorkHeld::UntilAdjusted,
+            &CancellationToken::new(),
+        )?;
         let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
         let (output_width, output_height) = geometry.output_dimensions();
         let target = size.resolve(output_width, output_height);
