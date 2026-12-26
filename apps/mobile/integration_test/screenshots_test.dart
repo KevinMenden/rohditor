@@ -37,17 +37,15 @@ void main() {
     );
     await screenshot('1-library');
 
+    final opened = find.descendant(
+      of: find.byType(ViewerPage),
+      matching: find.byType(RawImage),
+    );
     await tester.tap(find.byType(PhotoTile).first);
     await _waitFor(
       tester,
       'the opened photo',
-      () => find
-          .descendant(
-            of: find.byType(ViewerPage),
-            matching: find.byType(RawImage),
-          )
-          .evaluate()
-          .isNotEmpty,
+      () => opened.evaluate().isNotEmpty,
     );
     await screenshot('2-viewer');
 
@@ -57,17 +55,13 @@ void main() {
       'the sliders',
       () => find.byType(Slider).evaluate().isNotEmpty,
     );
+    final unedited = tester.widget<RawImage>(opened).image;
     await tester.drag(find.byType(Slider), const Offset(60, 0));
+    // A render that fails takes the photo away, which fails here too.
     await _waitFor(
       tester,
-      'the edit',
-      () =>
-          tester
-              .widget<IconButton>(
-                find.widgetWithIcon(IconButton, Icons.restart_alt),
-              )
-              .onPressed !=
-          null,
+      'the edited photo',
+      () => tester.widget<RawImage>(opened).image != unedited,
     );
     await screenshot('3-edit');
   });
