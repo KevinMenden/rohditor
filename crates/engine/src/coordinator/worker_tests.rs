@@ -796,8 +796,7 @@ fn opening_stops_between_its_steps_once_the_document_is_closed() {
         let (sender, _events) = mpsc::channel();
         let sink = EventSink::new(sender, crate::wake::noop());
         process_open(&job, &sink, &decoder, None);
-        let steps = steps.lock().expect("not poisoned").clone();
-        steps
+        steps.lock().expect("not poisoned").clone()
     };
     assert_eq!(steps_when_closed_at("waiting"), [""; 0]);
     assert_eq!(steps_when_closed_at("probe"), ["open", "probe"]);
