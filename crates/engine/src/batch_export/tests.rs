@@ -74,6 +74,8 @@ impl Drop for TestDirectory {
 struct FakeDecoder {
     failing: Vec<&'static str>,
     panicking: Vec<&'static str>,
+    /// What every file holds instead of [`fake_frame`] without a preview.
+    photo: Option<(RawFrame, EncodedPreview)>,
     decoded: Mutex<Vec<String>>,
     decodes: AtomicUsize,
 }
@@ -105,23 +107,30 @@ impl RawDecoder for FakeDecoder {
                 reason: "damaged fixture".to_owned(),
             });
         }
-        Ok(Box::new(FakeSession))
+        let (frame, preview) = match &self.photo {
+            Some((frame, preview)) => (frame.clone(), Some(preview.clone())),
+            None => (fake_frame(), None),
+        };
+        Ok(Box::new(FakeSession { frame, preview }))
     }
 }
 
-struct FakeSession;
+struct FakeSession {
+    frame: RawFrame,
+    preview: Option<EncodedPreview>,
+}
 
 impl RawSession for FakeSession {
     fn probe(&mut self) -> Result<RawFileInfo, RawError> {
-        Ok(fake_frame().info)
+        Ok(self.frame.info.clone())
     }
 
     fn decode(&mut self) -> Result<RawFrame, RawError> {
-        Ok(fake_frame())
+        Ok(self.frame.clone())
     }
 
     fn embedded_preview(&mut self) -> Result<Option<EncodedPreview>, RawError> {
-        Ok(None)
+        Ok(self.preview.clone())
     }
 }
 
@@ -522,6 +531,79 @@ fn a_missing_sidecar_uses_the_default_recipe_and_says_so() {
         fs::read(directory.output("edited-edited.png")).unwrap(),
         fs::read(directory.output("plain-edited.png")).unwrap()
     );
+}
+
+/// A gray ramp from black to white, and a camera JPEG of it that is brighter than a neutral
+/// rendering.
+fn ramp_with_a_bright_preview() -> (RawFrame, EncodedPreview) {
+    let (width, height) = (192_u32, 128_u32);
+    let level = |x: u32| f64::from(x) / f64::from(width - 1);
+    let mut frame = fake_frame();
+    (frame.info.width, frame.info.height) = (width as usize, height as usize);
+    frame.row_stride = width as usize;
+    frame.mosaic = (0..height)
+        .flat_map(|_| (0..width).map(|x| (level(x).powi(2) * 65_535.0) as u16))
+        .collect();
+    let image = image::RgbImage::from_fn(width, height, |x, _| {
+        image::Rgb([(level(x).powf(0.6) * 255.0) as u8; 3])
+    });
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+        .encode_image(&image)
+        .unwrap();
+    let preview = EncodedPreview {
+        width,
+        height,
+        color_type: "Rgb8".to_owned(),
+        format: rohditor_raw::EncodedPreviewFormat::Jpeg,
+        bytes: Arc::from(bytes),
+        is_original_encoding: true,
+    };
+    (frame, preview)
+}
+
+#[test]
+fn the_camera_look_is_fitted_where_the_edit_does_not_hold_one() {
+    let directory = TestDirectory::new();
+    let photos = ["plain", "edited", "fitted", "neutral"]
+        .map(|name| directory.photo(&format!("{name}.arw")));
+    let save = |photo: &Path, recipe: &EditRecipe| {
+        rohditor_sidecar::save_recipe(&rohditor_sidecar::PhotoId::original(photo), recipe).unwrap();
+    };
+    let mut recipe = rohditor_core::default_recipe(None);
+    recipe.light.exposure_ev = 0.5;
+    save(&photos[1], &recipe);
+    let own = rohditor_edit::CameraTone::static_fallback();
+    recipe.rendering.camera_tone = Some(own.clone());
+    save(&photos[2], &recipe);
+    recipe.rendering.camera_tone = None;
+    recipe.rendering.profile = rohditor_edit::RenderingProfileSelection::NEUTRAL;
+    save(&photos[3], &recipe);
+    let (frame, preview) = ramp_with_a_bright_preview();
+    let look = rohditor_core::match_camera_look(
+        &CpuPipeline::default(),
+        &frame,
+        &preview,
+        &recipe.color.camera_profile,
+        &rohditor_core::CancellationToken::new(),
+    )
+    .expect("the fixture can be fitted");
+    let decoder = Arc::new(FakeDecoder {
+        photo: Some((frame, preview)),
+        ..FakeDecoder::default()
+    });
+
+    let (_, summary) = run(&decoder, naming(CollisionPolicy::Skip), &photos);
+
+    let tones: Vec<_> = outcomes(&summary)
+        .into_iter()
+        .map(|outcome| match outcome {
+            FileOutcome::Exported { edit_recipe, .. } => edit_recipe.rendering.camera_tone.clone(),
+            other => panic!("not exported: {other:?}"),
+        })
+        .collect();
+    let fitted = Some(look.tone.tone);
+    assert_eq!(tones, [fitted.clone(), fitted, Some(own), None]);
 }
 
 #[test]

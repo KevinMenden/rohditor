@@ -1,5 +1,6 @@
 //! The embedded preview of a RAW file: found, size-checked against the decoder limits and
-//! decoded only as far as its dimensions.
+//! decoded only as far as its dimensions. Where the file's own JPEG cannot be found, `rawler`
+//! decodes the preview.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -11,68 +12,135 @@ use rawler::formats::tiff::reader::{GenericTiffReader, TiffReader};
 use rawler::rawsource::RawSource;
 use rawler::tags::ExifTag;
 
-use crate::{DecoderLimits, EncodedPreview, EncodedPreviewFormat, RawError};
+use crate::{DecoderLimits, EmbeddedPreviewInfo, EncodedPreview, EncodedPreviewFormat, RawError};
 
+use super::embedded_jpeg::embedded_jpeg;
 use super::map_rawler_error;
 
-pub(super) fn encoded_preview(
+/// The preview as it was loaded from the file.
+#[derive(Debug)]
+pub(super) enum LoadedPreview {
+    Missing,
+    /// A JPEG, normally the file's own bytes.
+    Encoded(EncodedPreview),
+    /// A picture whose own bytes cannot be handed on. It is encoded only when somebody asks for
+    /// the bytes, because that takes longer than everything else a probe does.
+    Decoded(image::DynamicImage),
+}
+
+impl LoadedPreview {
+    pub(super) fn info(&self) -> Option<EmbeddedPreviewInfo> {
+        match self {
+            Self::Missing => None,
+            Self::Encoded(preview) => Some(EmbeddedPreviewInfo {
+                width: preview.width,
+                height: preview.height,
+                color_type: preview.color_type.clone(),
+            }),
+            Self::Decoded(image) => Some(EmbeddedPreviewInfo {
+                width: image.width(),
+                height: image.height(),
+                color_type: format!("{:?}", image.color()),
+            }),
+        }
+    }
+
+    /// The preview as a JPEG, which a decoded one becomes and stays.
+    pub(super) fn encoded(
+        &mut self,
+        path: &Path,
+        limits: DecoderLimits,
+    ) -> Result<Option<EncodedPreview>, RawError> {
+        if let Self::Decoded(image) = self {
+            *self = Self::Encoded(encode(image, path, limits)?);
+        }
+        Ok(match self {
+            Self::Encoded(preview) => Some(preview.clone()),
+            Self::Missing | Self::Decoded(_) => None,
+        })
+    }
+}
+
+pub(super) fn load_preview(
     decoder: &dyn Decoder,
     source: &RawSource,
     params: &RawDecodeParams,
     format_hint: FormatHint,
     path: &Path,
     limits: DecoderLimits,
-) -> Result<Option<EncodedPreview>, RawError> {
+) -> Result<LoadedPreview, RawError> {
     if format_hint == FormatHint::ARW {
-        let Some(bytes) = sony_embedded_jpeg(source, path)? else {
-            return Ok(None);
+        return match sony_embedded_jpeg(source, path)? {
+            Some(bytes) => original_preview(bytes, path, limits).map(LoadedPreview::Encoded),
+            None => Ok(LoadedPreview::Missing),
         };
-        validate_preview_byte_count(bytes.len(), path, limits)?;
-        let decoder =
-            image::codecs::jpeg::JpegDecoder::new(Cursor::new(bytes)).map_err(|error| {
-                RawError::Corrupt {
-                    path: path.to_path_buf(),
-                    reason: format!("embedded JPEG header cannot be decoded: {error}"),
-                }
-            })?;
-        let (width, height) = decoder.dimensions();
-        validate_preview_dimensions(width as usize, height as usize, path, limits)?;
-        let color_type = format!("{:?}", decoder.color_type());
-
-        return Ok(Some(EncodedPreview {
-            width,
-            height,
-            color_type,
-            format: EncodedPreviewFormat::Jpeg,
-            bytes: Arc::from(bytes),
-            is_original_encoding: true,
-        }));
+    }
+    if let Some(bytes) = embedded_jpeg(source, format_hint) {
+        match original_preview(bytes, path, limits) {
+            // Not a JPEG after all; `rawler` may still make sense of the file.
+            Err(RawError::Corrupt { .. }) => {}
+            result => return result.map(LoadedPreview::Encoded),
+        }
     }
 
     let Some(image) = decoded_preview(decoder, source, params, format_hint, path)? else {
-        return Ok(None);
+        return Ok(LoadedPreview::Missing);
     };
-    let width = image.width();
-    let height = image.height();
+    validate_preview_dimensions(
+        image.width() as usize,
+        image.height() as usize,
+        path,
+        limits,
+    )?;
+    Ok(LoadedPreview::Decoded(image))
+}
+
+/// The file's own JPEG, decoded only as far as its header.
+fn original_preview(
+    bytes: &[u8],
+    path: &Path,
+    limits: DecoderLimits,
+) -> Result<EncodedPreview, RawError> {
+    validate_preview_byte_count(bytes.len(), path, limits)?;
+    let decoder = image::codecs::jpeg::JpegDecoder::new(Cursor::new(bytes)).map_err(|error| {
+        RawError::Corrupt {
+            path: path.to_path_buf(),
+            reason: format!("embedded JPEG header cannot be decoded: {error}"),
+        }
+    })?;
+    let (width, height) = decoder.dimensions();
     validate_preview_dimensions(width as usize, height as usize, path, limits)?;
-    let color_type = format!("{:?}", image.color());
+    Ok(EncodedPreview {
+        width,
+        height,
+        color_type: format!("{:?}", decoder.color_type()),
+        format: EncodedPreviewFormat::Jpeg,
+        bytes: Arc::from(bytes),
+        is_original_encoding: true,
+    })
+}
+
+fn encode(
+    image: &image::DynamicImage,
+    path: &Path,
+    limits: DecoderLimits,
+) -> Result<EncodedPreview, RawError> {
     let mut bytes = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
-        .encode_image(&image)
+        .encode_image(image)
         .map_err(|error| RawError::Decode {
             path: path.to_path_buf(),
             reason: format!("could not normalize the embedded preview as JPEG: {error}"),
         })?;
     validate_preview_byte_count(bytes.len(), path, limits)?;
-
-    Ok(Some(EncodedPreview {
-        width,
-        height,
-        color_type,
+    Ok(EncodedPreview {
+        width: image.width(),
+        height: image.height(),
+        color_type: format!("{:?}", image.color()),
         format: EncodedPreviewFormat::Jpeg,
         bytes: Arc::from(bytes),
         is_original_encoding: false,
-    }))
+    })
 }
 
 pub(super) fn validate_preview_byte_count(

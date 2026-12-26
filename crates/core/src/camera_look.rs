@@ -129,11 +129,13 @@ impl CameraLook {
 /// Renders the RAW with the neutral base, decodes the embedded JPEG, crops
 /// both to a common framing, and matches their luminance distributions. The
 /// result is meant to be stored in the recipe (see [`CameraLook::store_in`]) so the fit runs once per photo.
+/// `cancellation` stops the render, which takes most of the time.
 pub fn match_camera_look(
     pipeline: &CpuPipeline,
     frame: &RawFrame,
     preview: &EncodedPreview,
     camera_profile: &CameraProfileSelection,
+    cancellation: &CancellationToken,
 ) -> Result<CameraLook, CameraLookError> {
     let preview_pixels = u64::from(preview.width) * u64::from(preview.height);
     if preview_pixels < MIN_PREVIEW_PIXELS
@@ -151,13 +153,13 @@ pub fn match_camera_look(
         max_long_edge: FIT_RENDER_LONG_EDGE,
     };
     let recipe = neutral_reference_recipe(camera_profile);
-    let base = pipeline.prepare_preview_base(frame, &recipe, options, &CancellationToken::new())?;
+    let base = pipeline.prepare_preview_base(frame, &recipe, options, cancellation)?;
     let neutral = pipeline.render_preview_from_base(
         &base,
         &recipe,
         OutputPolicy::ClipToSrgb,
         &mut CpuPreviewWorkspace::default(),
-        &CancellationToken::new(),
+        cancellation,
     )?;
 
     let (neutral_crop, camera_crop) = common_aspect_crops(

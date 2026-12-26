@@ -210,31 +210,52 @@ fn interpolate(points: &[[f32; 2]], x: f32) -> f32 {
 /// The CDFs are compared only at the edges of [`ERROR_BIN_LEVELS`]-level groups.
 /// Skies, clipped areas and flat walls put several percent of all pixels into a
 /// single 8-bit level, so a per-level comparison would report that unavoidable
-/// quantisation step as fit error.
+/// quantisation step as fit error. For the same reason a neutral level is spread over
+/// the tones it stands for: moved as a whole, such a level could land on either side of a
+/// group edge, and differences too small to see would decide whether the fit is accepted.
 fn distribution_error(
     neutral: &LuminanceHistogram,
     camera: &LuminanceHistogram,
     tone: &CameraTone,
 ) -> f32 {
-    let mut mapped = [0_u64; LUMA_BINS];
-    for (level, &count) in neutral.iter().enumerate() {
-        let output = tone.evaluate(level as f32 / 255.0) * 255.0;
-        mapped[output.round().clamp(0.0, 255.0) as usize] += count;
-    }
-    let mapped_total = mapped.iter().sum::<u64>() as f64;
+    let mapped = |level: f32| tone.evaluate((level / 255.0).clamp(0.0, 1.0)) * 255.0;
+    // Each neutral level with the range of output levels it covers.
+    let spread: Vec<_> = neutral
+        .iter()
+        .enumerate()
+        .map(|(level, &count)| {
+            let level = level as f32;
+            (mapped(level - 0.5), mapped(level + 0.5), count as f64)
+        })
+        .collect();
+    let mapped_total = neutral.iter().sum::<u64>() as f64;
     let camera_total = camera.iter().sum::<u64>() as f64;
-    let (mut mapped_sum, mut camera_sum) = (0_u64, 0_u64);
+    let mut camera_sum = 0_u64;
     let mut worst = 0.0_f64;
-    for level in 0..LUMA_BINS {
-        mapped_sum += mapped[level];
-        camera_sum += camera[level];
+    for (level, &count) in camera.iter().enumerate() {
+        camera_sum += count;
         if (level + 1) % ERROR_BIN_LEVELS != 0 {
             continue;
         }
-        worst =
-            worst.max((mapped_sum as f64 / mapped_total - camera_sum as f64 / camera_total).abs());
+        let edge = level as f32 + 0.5;
+        let mapped_sum: f64 = spread
+            .iter()
+            .map(|&(low, high, count)| count * share_below(edge, low, high))
+            .sum();
+        worst = worst.max((mapped_sum / mapped_total - camera_sum as f64 / camera_total).abs());
     }
     worst as f32
+}
+
+/// How much of the range from `low` to `high` lies below `edge`, in `0..=1`.
+fn share_below(edge: f32, low: f32, high: f32) -> f64 {
+    if edge >= high {
+        1.0
+    } else if edge <= low {
+        0.0
+    } else {
+        f64::from((edge - low) / (high - low))
+    }
 }
 
 #[cfg(test)]
@@ -266,6 +287,25 @@ mod tests {
             camera[output.min(255)] += count;
         }
         camera
+    }
+
+    #[test]
+    fn the_error_does_not_jump_when_a_large_flat_area_crosses_a_group_edge() {
+        // 151 is the last level of its group, and a fifth of the picture has it.
+        let level = 151;
+        let mut histogram = neutral_histogram();
+        histogram[level] = histogram.iter().sum::<u64>() / 4;
+        let error_when_moved_by = |levels: f32| {
+            let input = level as f32 / 255.0;
+            let tone = CameraTone {
+                knots: vec![[0.0, 0.0], [input, input + levels / 255.0], [1.0, 1.0]],
+            };
+            distribution_error(&histogram, &histogram, &tone)
+        };
+        let (before, after) = (error_when_moved_by(0.49), error_when_moved_by(0.51));
+        assert!((before - after).abs() < 0.01, "{before} and {after}");
+        // The move itself still counts.
+        assert!(error_when_moved_by(4.0) > 0.15);
     }
 
     #[test]

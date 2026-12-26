@@ -50,7 +50,13 @@ pub(super) fn fit_recipe_camera_tone(
         );
         return Ok(());
     };
-    match match_camera_look(pipeline, frame, &preview, &recipe.color.camera_profile) {
+    match match_camera_look(
+        pipeline,
+        frame,
+        &preview,
+        &recipe.color.camera_profile,
+        &CancellationToken::new(),
+    ) {
         Ok(look) => {
             eprintln!(
                 "Camera tone fitted (distribution error {:.3})",
@@ -175,18 +181,23 @@ fn measure_source(
     )?;
 
     let mut tone_knots = None;
-    let (fit_outcome, distribution_error, look) =
-        match match_camera_look(pipeline, &frame, &preview, &recipe.color.camera_profile) {
-            Ok(look) => {
-                tone_knots = Some(look.tone.tone.knots.clone());
-                (
-                    "accepted".to_owned(),
-                    Some(look.tone.distribution_error),
-                    Some(look),
-                )
-            }
-            Err(error) => (error.to_string(), None, None),
-        };
+    let (fit_outcome, distribution_error, look) = match match_camera_look(
+        pipeline,
+        &frame,
+        &preview,
+        &recipe.color.camera_profile,
+        &CancellationToken::new(),
+    ) {
+        Ok(look) => {
+            tone_knots = Some(look.tone.tone.knots.clone());
+            (
+                "accepted".to_owned(),
+                Some(look.tone.distribution_error),
+                Some(look),
+            )
+        }
+        Err(error) => (error.to_string(), None, None),
+    };
 
     let mut variants = vec![
         (
