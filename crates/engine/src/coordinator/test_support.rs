@@ -7,11 +7,14 @@ use std::sync::Arc;
 use rohditor_core::{PluginFormat, PluginSet};
 use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
 use rohditor_image::{CameraColorMatrix, Orientation};
-use rohditor_plugin::PluginHost;
+use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, PluginHost};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern, PhotometricInterpretation,
     RawDecoder, RawError, RawFileInfo, RawFrame, RawSession,
 };
+
+use crate::plugins::{PluginCommand, PluginRegistry};
+use crate::settings::AppSettings;
 
 /// Serves a fixed frame per path, and fails to open any other path.
 #[derive(Debug, Default)]
@@ -74,6 +77,24 @@ pub(crate) fn fixture_export_format(id: &str) -> (PluginSet, PluginFormat) {
     let export = plugin.manifest().export(id).expect("declared format");
     let format = PluginFormat::new(&plugin.manifest().id, export);
     (PluginSet::default().with_plugin(Arc::new(plugin)), format)
+}
+
+/// A command of the command fixture, loaded afresh, so a fault stays with it.
+pub(crate) fn fixture_command(id: &str) -> PluginCommand {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures");
+    let plugins = tempfile::tempdir().expect("a temporary folder");
+    let bundle = plugins.path().join("test.command");
+    std::fs::create_dir(&bundle).expect("the plugin folder");
+    for file in [MANIFEST_FILE, COMPONENT_FILE] {
+        std::fs::copy(
+            fixtures.join("command-plugin").join(file),
+            bundle.join(file),
+        )
+        .expect("the fixture is copied");
+    }
+    PluginRegistry::discover(Some(plugins.path()), None, &AppSettings::default())
+        .command("test.command", id)
+        .expect("the fixture has the command")
 }
 
 pub(crate) fn fixture_plugin_set() -> PluginSet {

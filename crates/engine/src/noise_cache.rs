@@ -56,7 +56,7 @@ impl NoiseCache {
 
 /// The noise profile of a photo: the one in `cache`, or a new estimate, which goes into it. `None`
 /// for a frame that is too small to profile, and when the estimate fails.
-pub(crate) fn noise_profile(
+pub fn noise_profile(
     cache: Option<&NoiseCache>,
     pipeline: &CpuPipeline,
     source: &Path,
