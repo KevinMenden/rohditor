@@ -65,14 +65,19 @@ jobs:
     environment: testflight
     steps:
       - uses: actions/checkout@v4
+      # Outside the checkout: the artifact comes from the machine that ran our build, and must not
+      # replace the script that gets the key.
       - uses: actions/download-artifact@v4
         with:
           name: Runner.xcarchive
-      - run: tar xzf Runner.xcarchive.tar.gz
+          path: ${{ runner.temp }}/artifact
+      - name: Unpack the archive
+        working-directory: ${{ runner.temp }}/artifact
+        run: tar xzf Runner.xcarchive.tar.gz Runner.xcarchive
       - name: Sign and upload
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
-        run: apps/mobile/ios/upload-testflight.sh Runner.xcarchive
+        run: apps/mobile/ios/upload-testflight.sh "$RUNNER_TEMP/artifact/Runner.xcarchive"
