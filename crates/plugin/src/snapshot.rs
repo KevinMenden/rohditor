@@ -56,18 +56,22 @@ pub fn snapshot(bundle_dir: &Path, cache_dir: Option<&Path>) -> Result<BundleSna
         visit(bundle_dir, Path::new(""), Some(staging.path()), &mut hasher)?;
         let fingerprint = format!("{:x}", hasher.finalize());
         let destination = bundles.join(&fingerprint);
-        if destination.exists() {
-            if !destination.is_dir() {
-                return Err(LoadError::Io {
-                    file: destination.display().to_string(),
-                    message: "the bundle cache entry is not a directory".to_owned(),
-                });
+        if destination.exists() && !destination.is_dir() {
+            return Err(LoadError::Io {
+                file: destination.display().to_string(),
+                message: "the bundle cache entry is not a directory".to_owned(),
+            });
+        }
+        if !destination.exists() {
+            match fs::rename(staging.path(), &destination) {
+                Ok(()) => {
+                    let _ = staging.keep();
+                }
+                // Another load, maybe of another process, stored these exact bytes since the check.
+                // Its immutable entry wins.
+                Err(_) if destination.is_dir() => {}
+                Err(error) => return Err(io(&destination, error)),
             }
-            // Another load already stored these exact bytes. Its immutable entry wins.
-            drop(staging);
-        } else {
-            fs::rename(staging.path(), &destination).map_err(|error| io(&destination, error))?;
-            let _ = staging.keep();
         }
         return Ok(BundleSnapshot {
             dir: destination,
@@ -208,5 +212,35 @@ fn io(path: &Path, error: impl Display) -> LoadError {
     LoadError::Io {
         file: path.display().to_string(),
         message: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn loads_at_the_same_time_share_one_cache_entry() {
+        const LOADS: usize = 8;
+        let bundle = tempfile::tempdir().expect("a folder");
+        fs::write(bundle.path().join("plugin.toml"), "same bytes").expect("a file");
+        for _ in 0..50 {
+            let cache = tempfile::tempdir().expect("a folder");
+            let start = Barrier::new(LOADS);
+            thread::scope(|scope| {
+                for _ in 0..LOADS {
+                    scope.spawn(|| {
+                        start.wait();
+                        let loaded = snapshot(bundle.path(), Some(cache.path()));
+                        assert!(loaded.expect("a snapshot").path().is_dir());
+                    });
+                }
+            });
+            let entries = fs::read_dir(cache.path().join("bundles")).expect("the cache");
+            assert_eq!(entries.count(), 1, "no staging folder stays behind");
+        }
     }
 }
