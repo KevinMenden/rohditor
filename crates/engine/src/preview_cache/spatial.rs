@@ -17,6 +17,9 @@ use detail_images::DetailImage;
 mod demosaiced_image;
 use demosaiced_image::DemosaicedImage;
 
+#[path = "gpu_reconstruction.rs"]
+mod gpu_reconstruction;
+
 const CACHE_BUDGET: usize = 768 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,7 +200,8 @@ impl SpatialCache {
     }
 
     /// The reconstruction for `recipe`, developed on the CPU: for a CPU preview, and for a tool
-    /// that reads the developed photo (a picker, a mask overlay) while previews run on the GPU.
+    /// that reads the developed photo (a picker, a mask overlay) while previews run on the GPU,
+    /// if [`Self::read_back_reconstruction`] has nothing for it.
     /// What the GPU holds therefore stays; [`Self::release_gpu_images`] drops it.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
