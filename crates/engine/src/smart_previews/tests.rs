@@ -13,9 +13,9 @@ use rohditor_edit::EditRecipe;
 use rohditor_lut::shared_lut_path;
 use rohditor_raw::{RawDecoder, RawError, RawFrame, RawSession, SourceIdentity};
 use rohditor_sidecar::{PhotoId, create_copy, save_recipe};
-use rohditor_smartpreview::{read_smart_preview_metadata, smart_preview_path};
+use rohditor_smartpreview::{FORMAT_VERSION, read_smart_preview_metadata, smart_preview_path};
 
-use super::{SmartPreviewWriter, SmartPreviews};
+use super::{SmartPreviewWriter, SmartPreviews, outdated_in};
 use crate::coordinator::test_support::{PathDecoder, sized_frame};
 use crate::coordinator::{RenderCoordinator, WorkerEvent};
 use crate::document::PreviewTicket;
@@ -310,4 +310,108 @@ fn waiting_photos_are_checked_once_and_cancelling_drops_them() {
         let file = smart_preview_path(&photo(cancelled)).expect("path");
         assert!(!file.exists(), "{cancelled} was cancelled");
     }
+}
+
+/// Write a current smart preview of `raw_file`, and the RAW file that has to be there.
+fn write_current(raw_file: &Path) -> PathBuf {
+    std::fs::write(raw_file, "RAW").expect("write the RAW");
+    let frame = Some(Arc::new(frame()));
+    (previews().write(raw_file, frame, &CancellationToken::new())).expect("write");
+    smart_preview_path(raw_file).expect("path")
+}
+
+/// Save an edit that the smart preview of `raw_file` was not developed with.
+fn make_outdated(raw_file: &Path) {
+    let mut recipe = EditRecipe::default();
+    recipe.noise_reduction.luminance = 0.5;
+    save_recipe(&PhotoId::original(raw_file), &recipe).expect("save");
+}
+
+/// Write `version` as the format version in the header of `smart_preview`, after its magic.
+fn set_format_version(smart_preview: &Path, version: u32) {
+    let mut bytes = std::fs::read(smart_preview).expect("read");
+    let current = FORMAT_VERSION.to_le_bytes();
+    let position = (bytes.windows(4).position(|window| window == current)).expect("a version");
+    bytes[position..position + 4].copy_from_slice(&version.to_le_bytes());
+    std::fs::write(smart_preview, bytes).expect("write");
+}
+
+#[test]
+fn a_folder_lists_the_smart_previews_the_phone_cannot_use() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let photo = |name: &str| folder.path().join(name);
+    write_current(&photo("current.ARW"));
+    write_current(&photo("edited.ARW"));
+    make_outdated(&photo("edited.ARW"));
+    set_format_version(&write_current(&photo("old.ARW")), FORMAT_VERSION - 1);
+    set_format_version(&write_current(&photo("new.ARW")), FORMAT_VERSION + 1);
+    std::fs::write(write_current(&photo("damaged.ARW")), "damaged").expect("damage");
+    write_current(&photo("gone.ARW"));
+    make_outdated(&photo("gone.ARW"));
+    std::fs::remove_file(photo("gone.ARW")).expect("remove the RAW");
+    write_current(&photo("unreadable.ARW"));
+    std::fs::write(photo("unreadable.ARW.rohdit"), "damaged").expect("damage");
+    std::fs::write(photo("without.ARW"), "RAW").expect("write the RAW");
+
+    let outdated = outdated_in(folder.path()).expect("list");
+    assert_eq!(
+        outdated,
+        ["damaged.ARW", "edited.ARW", "old.ARW"].map(photo)
+    );
+
+    // The phone does not know the editor's settings, so they make nothing out of date.
+    let mut other = previews();
+    other.automatic_noise_reduction = false;
+    assert!(!other.is_current(&photo("current.ARW")).expect("no edit"));
+}
+
+#[test]
+fn a_folder_is_renewed_after_the_photos_the_user_opens() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let photo = |name: &str| folder.path().join(name);
+    for name in ["a.ARW", "b.ARW"] {
+        write_current(&photo(name));
+        make_outdated(&photo(name));
+    }
+    let (decoder, starts, release) = gated_decoder();
+    let writer = writer(decoder);
+    let started = || starts.recv_timeout(TIMEOUT).expect("a job started");
+
+    writer.renew_outdated(folder.path().to_owned(), options(), true);
+    assert_eq!(started(), photo("a.ARW"));
+    // Showing the folder again does not add its photos twice.
+    writer.renew_outdated(folder.path().to_owned(), options(), true);
+    writer.refresh(photo("opened.ARW"), None, options(), true);
+    for _ in 0..3 {
+        release.send(()).expect("release a job");
+    }
+    assert_eq!(started(), photo("opened.ARW"));
+    assert_eq!(started(), photo("b.ARW"));
+    wait_until_current(&photo("b.ARW"));
+    assert!(outdated_in(folder.path()).expect("list").is_empty());
+    assert!(starts.try_recv().is_err(), "each photo is developed once");
+}
+
+#[test]
+fn cancelling_stops_the_renewal_of_a_folder() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let photo = |name: &str| folder.path().join(name);
+    for name in ["a.ARW", "b.ARW"] {
+        write_current(&photo(name));
+        make_outdated(&photo(name));
+    }
+    let (decoder, starts, release) = gated_decoder();
+    let writer = writer(decoder);
+    writer.renew_outdated(folder.path().to_owned(), options(), true);
+    assert_eq!(starts.recv_timeout(TIMEOUT), Ok(photo("a.ARW")));
+    writer.cancel_all();
+    writer.refresh(photo("c.ARW"), None, options(), true);
+    for _ in 0..2 {
+        release.send(()).expect("release a job");
+    }
+    assert_eq!(starts.recv_timeout(TIMEOUT), Ok(photo("c.ARW")));
+    wait_until_current(&photo("c.ARW"));
+    assert!(starts.try_recv().is_err());
+    let outdated = outdated_in(folder.path()).expect("list");
+    assert_eq!(outdated, ["a.ARW", "b.ARW"].map(photo));
 }

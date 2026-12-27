@@ -8,12 +8,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use image::codecs::jpeg::JpegEncoder;
-use image::{ExtendedColorType, ImageError};
+use image::ImageError;
 use rohditor_sidecar::{PhotoId, write_transactionally};
 use rohditor_smartpreview::{read_smart_preview_metadata, smart_preview_path};
 use sha2::{Digest, Sha256};
 
+use crate::jpeg;
 use crate::library::stored_edit;
 use crate::lut;
 use crate::open_photo::{OpenPhoto, PhotoError};
@@ -68,19 +68,7 @@ fn cached_with(
 /// The JPEG of a photo or virtual copy as it is now.
 fn render(id: &PhotoId, long_edge: u32) -> Result<Vec<u8>, ThumbnailError> {
     let image = OpenPhoto::load(id)?.render_rgb(long_edge)?;
-    let rows = image.data().chunks(image.row_stride());
-    let pixels: Vec<u8> = rows
-        .flat_map(|row| &row[..image.width() * 3])
-        .copied()
-        .collect();
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode(
-        &pixels,
-        image.width() as u32,
-        image.height() as u32,
-        ExtendedColorType::Rgb8,
-    )?;
-    Ok(jpeg)
+    Ok(jpeg::encode(&image, JPEG_QUALITY)?)
 }
 
 fn file_name(id: &PhotoId, long_edge: u32) -> Result<String, ThumbnailError> {

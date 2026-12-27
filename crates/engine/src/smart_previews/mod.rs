@@ -2,7 +2,7 @@
 //!
 //! [`SmartPreviews`] checks and writes one; the command line runs it over a folder.
 //! [`SmartPreviewWriter`] runs it in the background for the photos an interactive frontend opens
-//! and edits.
+//! and edits, and renews the outdated ones of a folder.
 //!
 //! The LUTs of those photos are copied beside them too (**Shared LUTs**), because the phone has no
 //! other way to get them.
@@ -23,8 +23,8 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawFrame};
 use rohditor_sidecar::{PhotoId, SidecarError, list_copies, load_recipe};
 use rohditor_smartpreview::{
-    SmartPreview, SmartPreviewError, encode_smart_preview, read_smart_preview_metadata,
-    smart_preview_path, write_smart_preview_bytes,
+    FORMAT_VERSION, SMART_PREVIEW_SUFFIX, SmartPreview, SmartPreviewError, encode_smart_preview,
+    read_smart_preview_metadata, smart_preview_path, write_smart_preview_bytes,
 };
 use thiserror::Error;
 
@@ -173,6 +173,45 @@ impl SmartPreviews {
 /// Write the encoded smart preview of `raw_file`.
 fn store(raw_file: &Path, bytes: &[u8]) -> Result<(), RefreshError> {
     Ok(write_smart_preview_bytes(&destination(raw_file)?, bytes)?)
+}
+
+/// The RAW files in `folder` whose smart preview the phone cannot show or calls out of date, by name.
+///
+/// Unlike [`SmartPreviews::is_current`], this ignores the editor's settings: a changed demosaic
+/// alone is no reason to write a whole folder again. Left out are smart previews without their RAW,
+/// those of a newer format, and photos whose saved edit cannot be read.
+fn outdated_in(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut outdated = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let name = entry?.file_name();
+        // Hidden ones are left behind by an interrupted write.
+        let raw_name = (name.to_str())
+            .filter(|name| !name.starts_with('.'))
+            .and_then(|name| name.strip_suffix(SMART_PREVIEW_SUFFIX));
+        if let Some(raw_name) = raw_name {
+            let raw_file = folder.join(raw_name);
+            if raw_file.is_file() && is_outdated(&raw_file, &folder.join(&name)) {
+                outdated.push(raw_file);
+            }
+        }
+    }
+    outdated.sort();
+    Ok(outdated)
+}
+
+/// Whether the phone cannot show the `smart_preview` of `raw_file`, or calls it out of date.
+fn is_outdated(raw_file: &Path, smart_preview: &Path) -> bool {
+    let metadata = match read_smart_preview_metadata(smart_preview) {
+        Ok(metadata) => metadata,
+        Err(SmartPreviewError::UnsupportedVersion { found }) => return found < FORMAT_VERSION,
+        // It may be fine once it can be read.
+        Err(SmartPreviewError::Io { .. }) => return false,
+        Err(_) => return true,
+    };
+    saved_recipe(raw_file).is_ok_and(|saved| {
+        let recipe = saved.unwrap_or_else(|| unedited_recipe(metadata.starting_chroma));
+        upstream_hash(&recipe, &metadata.demosaic) != metadata.upstream_hash
+    })
 }
 
 fn destination(raw_file: &Path) -> Result<PathBuf, RefreshError> {

@@ -13,6 +13,7 @@ import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
 import 'photo_notices.dart';
 import 'photo_transform.dart';
+import 'share_photo.dart';
 import 'viewer_bars.dart';
 
 /// Long edge of the renders while the dial is dragged: small enough to follow the finger.
@@ -64,6 +65,9 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
 
   /// The adjustment that the dial changes.
   Adjustment _adjustment = Adjustment.exposure;
+
+  /// Whether the photo is being written for another app, or the share sheet is open.
+  bool _sharing = false;
 
   /// The photo as it was read last.
   late Photo _photo = widget.photo;
@@ -279,6 +283,23 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     unawaited(_renderIfNeeded());
   }
 
+  /// Hand the photo as it is edited now to another app.
+  Future<void> _share() async {
+    setState(() => _sharing = true);
+    try {
+      await sharePhoto(_open!);
+    } catch (error) {
+      debugPrint('viewer: sharing ${widget.photo.name}: $error');
+      if (_messenger.mounted) {
+        _messenger.showSnackBar(
+          SnackBar(content: Text('Could not share: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   /// Render again when the edit changed, or the photo is shown larger than its last render.
   Future<void> _renderIfNeeded() async {
     final open = _open;
@@ -349,7 +370,15 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
               children: [
                 Collapsible(
                   visible: showsBars,
-                  child: editing ? _editTopBar(edit) : _topBar(edit, sideways),
+                  child: editing
+                      ? _editTopBar(edit)
+                      : ViewerTopBar(
+                          name: widget.photo.name,
+                          // There is no room below the photo then.
+                          trailing: sideways && open != null
+                              ? _actions(edit, small: true)
+                              : null,
+                        ),
                 ),
                 Expanded(
                   child: Flex(
@@ -359,7 +388,13 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
                       if (editing)
                         SizedBox(
                           width: sideways ? 340 : null,
-                          child: _panel(edit),
+                          // At the bottom, so that the dial stays under the finger when the
+                          // rest makes room.
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            heightFactor: sideways ? null : 1,
+                            child: _panel(edit),
+                          ),
                         ),
                     ],
                   ),
@@ -367,7 +402,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
                 if (open != null && !editing)
                   Collapsible(
                     visible: showsBars,
-                    child: _bottom(open, sideways ? null : edit),
+                    child: _bottom(open, edit, sideways),
                   ),
               ],
             ),
@@ -391,12 +426,11 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     child: photo,
   );
 
-  Widget _topBar(EditState? edit, bool sideways) => ViewerTopBar(
-    name: widget.photo.name,
-    // There is no room below the photo then.
-    trailing: sideways && edit != null
-        ? EditButton(onPressed: _startEditing, small: true)
-        : null,
+  /// What can be done with the open photo: only to share it without an [edit], as when it is locked.
+  Widget _actions(EditState? edit, {bool small = false}) => ViewerActions(
+    onShare: _sharing ? null : _share,
+    onEdit: edit == null ? null : _startEditing,
+    small: small,
   );
 
   Widget _editTopBar(EditState edit) => EditTopBar(
@@ -409,8 +443,8 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     onDone: _stopEditing,
   );
 
-  /// What there is to know about the photo, and what can be done with it if [edit] is given.
-  Widget _bottom(OpenPhoto open, EditState? edit) => Column(
+  /// What there is to know about the open photo, and what can be done with it.
+  Widget _bottom(OpenPhoto open, EditState? edit, bool sideways) => Column(
     children: [
       PhotoNotices(
         photo: _photo,
@@ -421,10 +455,10 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         onUseOther: _useOtherVersion,
         onKeep: _keepThisVersion,
       ),
-      if (edit != null)
+      if (!sideways)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          child: EditButton(onPressed: _startEditing),
+          child: _actions(edit),
         ),
     ],
   );

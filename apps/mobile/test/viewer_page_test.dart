@@ -147,6 +147,81 @@ void main() {
     expect(photo.isDisposed, isTrue);
   });
 
+  group('sharing', () {
+    /// What reached the share sheet of the system, which stays open until [closeSheet] completes.
+    final shared = <Object?>[];
+    late Completer<String> closeSheet;
+
+    setUp(() {
+      shared.clear();
+      closeSheet = Completer();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(paths, (_) async => '/cache');
+      addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+      const share = MethodChannel('dev.fluttercommunity.plus/share');
+      messenger.setMockMethodCallHandler(share, (call) {
+        shared.add((call.arguments as Map)['paths']);
+        return closeSheet.future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(share, null));
+    });
+
+    bool canShare(WidgetTester tester) =>
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.share))
+            .onPressed !=
+        null;
+
+    Future<void> tapShare(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.byTooltip('Share'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
+
+    testWidgets('hands the edited photo to other apps, one sheet at a time', (
+      tester,
+    ) async {
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      final photo = rust.opened.single;
+      photo.dragAdjustment(adjustment: Adjustment.exposure, value: 1);
+
+      await tapShare(tester);
+      expect(photo.sharedExposures, [1]);
+      expect(shared, [
+        ['/cache/shared/a.jpg'],
+      ]);
+      expect(canShare(tester), isFalse);
+
+      // Closed without choosing an app.
+      await tester.runAsync(() async => closeSheet.complete(''));
+      await tester.pump();
+      expect(canShare(tester), isTrue);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('says so when the photo cannot be written', (tester) async {
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      rust.writes = false;
+      await tapShare(tester);
+      expect(shared, isEmpty);
+      expect(find.text('Could not share: The disk is full'), findsOneWidget);
+      expect(canShare(tester), isTrue);
+    });
+
+    testWidgets('works for a photo that cannot be edited', (tester) async {
+      rust.editLock = EditLock.newerVersion;
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      expect(canShare(tester), isTrue);
+    });
+  });
+
   testWidgets('drops a full render that runs out of memory on the way', (
     tester,
   ) async {
@@ -397,6 +472,21 @@ void main() {
     expect(find.byTooltip('Undo').hitTestable(), findsOneWidget);
   });
 
+  testWidgets('the dial also stays put beside the photo', (tester) async {
+    await showDial(tester);
+    tester.view.physicalSize = const Size(1688, 780);
+    await tester.pumpAndSettle();
+    final dial = tester.getRect(find.byType(Dial));
+    final finger = await tester.startGesture(dial.center);
+    await finger.moveBy(const Offset(-40, 0));
+    await finger.moveBy(const Offset(-40, 0));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Undo').hitTestable(), findsNothing);
+    expect(tester.getRect(find.byType(Dial)), dial);
+    await finger.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a screen reader moves the dial', (tester) async {
     final photo = await showDial(tester);
     final semantics = tester.ensureSemantics();
@@ -585,10 +675,10 @@ void main() {
     rust.photoNow = _changedPhoto(smartPreview: SmartPreviewStatus.outOfDate);
     await show(tester, photo: rust.photoNow);
     await waitForRender(tester, _fitted);
-    expect(find.textContaining('older than the edit'), findsOneWidget);
+    expect(find.textContaining('preview is out of date'), findsOneWidget);
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('older than the edit'), findsNothing);
+    expect(find.textContaining('preview is out of date'), findsNothing);
   });
 
   testWidgets(

@@ -9,11 +9,13 @@ class RoundButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.size = 40,
   });
 
   final Widget icon;
   final String tooltip;
   final VoidCallback? onPressed;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +25,7 @@ class RoundButton extends StatelessWidget {
       onPressed: onPressed,
       iconSize: 20,
       style: IconButton.styleFrom(
-        fixedSize: const Size.square(40),
+        fixedSize: Size.square(size),
         backgroundColor: AppColors.raised,
         disabledBackgroundColor: AppColors.raised.withValues(alpha: 0.5),
         foregroundColor: AppColors.text,

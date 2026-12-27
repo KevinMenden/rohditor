@@ -1,7 +1,7 @@
 # Phone app
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
-of a folder with their edits, and one of them to zoom into and edit lightly. It
+of a folder with their edits, and one of them to zoom into, edit lightly and share to other apps. It
 syncs them with a folder in OneDrive, on Android also while it is not open.
 
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the

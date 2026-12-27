@@ -24,7 +24,6 @@ use rohditor_image::DisplayRgbImage;
 
 use super::descriptive::DC_NAMESPACE;
 use super::exif::EmbeddedMetadata;
-use super::icc::icc_profile;
 use super::jpeg_segments::{
     self as segments, APP1, APP2, ISO_SIGNATURE, XMP_SIGNATURE, app_segment, xmp_segment,
 };
@@ -32,6 +31,7 @@ use super::{
     DescriptiveMetadata, ExportError, ExportFormat, ExportReport, ExportSettings, ExportSource,
     OutputBitDepth, configure_metadata, output_dimension,
 };
+use crate::icc::icc_profile;
 use crate::output::write_transactionally;
 
 const FORMAT: &str = "gain-map JPEG";

@@ -12,7 +12,7 @@ use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
-use crate::{cloud_folders, dart_call, library, thumbnail};
+use crate::{cloud_folders, dart_call, library, share, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -55,7 +55,7 @@ pub enum SmartPreviewStatus {
     Unreadable,
 }
 
-/// A slider of the phone app. They all change settings that apply after the smart preview.
+/// What the phone app can change. All are settings that apply after the smart preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Adjustment {
     Exposure,
@@ -67,7 +67,7 @@ pub enum Adjustment {
     Saturation,
 }
 
-/// Where a slider stands.
+/// The value of an adjustment, and the values it can have.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AdjustmentState {
     pub adjustment: Adjustment,
@@ -322,6 +322,14 @@ impl OpenPhoto {
             .map_err(|error| error.to_string())
     }
 
+    /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
+    /// path. It is named after the photo and replaces the one written before.
+    pub fn write_jpeg(&self, folder: String) -> Result<String, String> {
+        share::write(self, Path::new(&folder))
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|error| error.to_string())
+    }
+
     /// Why the photo cannot be edited, if it cannot. All changes below then do nothing.
     #[flutter_rust_bridge::frb(sync, getter)]
     pub fn edit_lock(&self) -> Option<EditLock> {
@@ -355,7 +363,7 @@ impl OpenPhoto {
         self.current_edit_state()
     }
 
-    /// Move a slider to `value` while it is dragged. [`Self::finish_drag`] ends the drag, which
+    /// Set an adjustment to `value` while the dial is dragged. [`Self::finish_drag`] ends the drag, which
     /// is one undo step.
     #[flutter_rust_bridge::frb(sync)]
     pub fn drag_adjustment(&self, adjustment: Adjustment, value: f64) {
@@ -367,13 +375,13 @@ impl OpenPhoto {
         self.change(|history, _| history.finish_drag());
     }
 
-    /// Put one slider back to where it is on an unedited photo.
+    /// Put one adjustment back to what it is on an unedited photo.
     #[flutter_rust_bridge::frb(sync)]
     pub fn reset_adjustment(&self, adjustment: Adjustment) {
         self.reset(&[adjustment]);
     }
 
-    /// Put all sliders back. Edits that the phone has no controls for stay.
+    /// Put all adjustments back. Edits that the phone has no controls for stay.
     #[flutter_rust_bridge::frb(sync)]
     pub fn reset_adjustments(&self) {
         self.reset(&Adjustment::ALL);

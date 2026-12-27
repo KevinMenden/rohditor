@@ -1,7 +1,7 @@
 //! Writes edits to recipe sidecars, debounced while editing.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -324,11 +324,23 @@ impl Session {
             settings.auto_noise_reduction(),
         );
     }
+
+    /// Have the outdated smart previews of `folder` written again if the user wants smart previews.
+    /// Called when the folder is shown and when the setting is turned on.
+    pub fn renew_smart_previews(&self, folder: PathBuf) {
+        let settings = &self.renderer.settings;
+        if settings.write_smart_previews() {
+            self.smart_previews.renew_outdated(
+                folder,
+                settings.render_options(),
+                settings.auto_noise_reduction(),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::sync::Arc;
     use std::thread;
 

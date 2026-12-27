@@ -16,12 +16,12 @@ use image::{ExtendedColorType, ImageEncoder};
 use thiserror::Error;
 
 use crate::PluginSet;
+use crate::icc::icc_profile;
 use crate::output::{WriteSeek, write_transactionally};
 
 mod descriptive;
 mod exif;
 mod gain_map_jpeg;
-mod icc;
 mod jpeg_segments;
 mod naming;
 mod plugin_format;
@@ -34,7 +34,6 @@ mod upscale;
 pub use descriptive::{DescriptiveMetadata, ExportSource};
 use exif::EmbeddedMetadata;
 pub use gain_map_jpeg::{GainMapExportImage, export_gain_map_image};
-use icc::icc_profile;
 pub use naming::*;
 pub use plugin_format::PluginFormat;
 pub use rohditor_neural::UpscaleFactor;

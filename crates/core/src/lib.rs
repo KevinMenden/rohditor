@@ -33,6 +33,7 @@ mod export_resize;
 mod geometry;
 #[cfg(feature = "raw")]
 mod highlight;
+mod icc;
 mod loaded_assets;
 #[cfg(feature = "raw")]
 mod optics;
@@ -106,6 +107,7 @@ pub use export::{
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 #[cfg(feature = "raw")]
 pub use highlight::HighlightDiagnostics;
+pub use icc::icc_profile;
 pub use loaded_assets::LutSet;
 #[cfg(feature = "raw")]
 pub use optics::{embedded_lens_profile, optics_query_from_info};

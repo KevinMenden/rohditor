@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../edit/adjustment_format.dart';
-import '../look/app_theme.dart';
 import '../look/round_button.dart';
 import '../src/rust/api.dart';
 
@@ -118,24 +117,46 @@ class EditTopBar extends StatelessWidget {
   }
 }
 
-/// The main action of the viewer.
-class EditButton extends StatelessWidget {
-  const EditButton({super.key, required this.onPressed, this.small = false});
+/// What can be done with the photo: share it, and edit it as the main action.
+class ViewerActions extends StatelessWidget {
+  const ViewerActions({
+    super.key,
+    required this.onShare,
+    required this.onEdit,
+    this.small = false,
+  });
 
-  final VoidCallback onPressed;
+  /// `null` while the photo is being shared.
+  final VoidCallback? onShare;
+
+  /// `null` for a photo that cannot be edited, which has no button for it.
+  final VoidCallback? onEdit;
 
   /// For the top bar of a phone held sideways.
   final bool small;
 
   @override
   Widget build(BuildContext context) {
-    return FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        minimumSize: small ? const Size(72, 40) : const Size(112, 48),
-        backgroundColor: AppColors.accent,
-      ),
-      child: const Text('Edit'),
+    final height = small ? 40.0 : 48.0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        RoundButton(
+          icon: Icon(Icons.adaptive.share),
+          tooltip: 'Share',
+          onPressed: onShare,
+          size: height,
+        ),
+        if (onEdit != null)
+          FilledButton(
+            onPressed: onEdit,
+            style: FilledButton.styleFrom(
+              minimumSize: Size(small ? 72 : 112, height),
+            ),
+            child: const Text('Edit'),
+          ),
+      ],
     );
   }
 }

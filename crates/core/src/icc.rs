@@ -2,8 +2,6 @@
 
 use rohditor_image::{DisplayColorSpace, RgbPrimaries};
 
-use super::exif::align_to_four;
-
 /// Colorants of one RGB space: each primary as D50-adapted XYZ, the form ICC
 /// profiles store (white point `wtpt` is D50 in every profile we write).
 struct Colorants {
@@ -29,7 +27,8 @@ const DISPLAY_P3_COLORANTS: Colorants = Colorants {
 };
 
 /// The ICC profile to embed alongside pixels in `color_space`.
-pub(super) fn icc_profile(color_space: DisplayColorSpace) -> Vec<u8> {
+#[must_use]
+pub fn icc_profile(color_space: DisplayColorSpace) -> Vec<u8> {
     // The sRGB transfer is the only one so far; Display P3 shares it.
     let colorants = match color_space.primaries {
         RgbPrimaries::Srgb => &SRGB_COLORANTS,
@@ -97,6 +96,13 @@ fn matrix_trc_profile(colorants: &Colorants) -> Vec<u8> {
     let profile_size = profile.len() as u32;
     profile[0..4].copy_from_slice(&profile_size.to_be_bytes());
     profile
+}
+
+/// ICC data and TIFF structures start at multiples of four bytes.
+pub(crate) fn align_to_four(data: &mut Vec<u8>) {
+    while !data.len().is_multiple_of(4) {
+        data.push(0);
+    }
 }
 
 fn icc_description(description: &str) -> Vec<u8> {

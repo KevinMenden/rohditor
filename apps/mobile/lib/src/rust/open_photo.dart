@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>
 abstract class OpenPhoto implements RustOpaqueInterface {
-  /// Move a slider to `value` while it is dragged. [`Self::finish_drag`] ends the drag, which
+  /// Set an adjustment to `value` while the dial is dragged. [`Self::finish_drag`] ends the drag, which
   /// is one undo step.
   void dragAdjustment({required Adjustment adjustment, required double value});
 
@@ -42,10 +42,10 @@ abstract class OpenPhoto implements RustOpaqueInterface {
   /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.
   Future<RenderedPhoto> render({required int longEdge});
 
-  /// Put one slider back to where it is on an unedited photo.
+  /// Put one adjustment back to what it is on an unedited photo.
   void resetAdjustment({required Adjustment adjustment});
 
-  /// Put all sliders back. Edits that the phone has no controls for stay.
+  /// Put all adjustments back. Edits that the phone has no controls for stay.
   void resetAdjustments();
 
   /// Write the edit to the photo's sidecar if it changed since it was last written.
@@ -55,4 +55,8 @@ abstract class OpenPhoto implements RustOpaqueInterface {
 
   /// Width of the upright, cropped photo at the largest size it can be rendered in.
   int get width;
+
+  /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
+  /// path. It is named after the photo and replaces the one written before.
+  Future<String> writeJpeg({required String folder});
 }

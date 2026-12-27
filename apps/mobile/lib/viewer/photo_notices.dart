@@ -50,8 +50,9 @@ class PhotoNotices extends StatelessWidget {
           ),
         if (photo.smartPreview == SmartPreviewStatus.outOfDate)
           const _Notice(
-            'This preview is older than the edit, so the photo may look different on the '
-            'computer. Open it there to update the preview.',
+            'This preview is out of date, so the photo may look different on the computer. To '
+            'update it, open its folder in Rohditor there, with “Write smart previews” on in '
+            'the settings.',
           ),
       ],
     );

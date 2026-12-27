@@ -1051,6 +1051,16 @@ class RustLibWire implements BaseWire {
   wire__crate__open_photo__OpenPhoto_width(int that) =>
       wasmModule.wire__crate__open_photo__OpenPhoto_width(that);
 
+  void wire__crate__open_photo__OpenPhoto_write_jpeg(
+    NativePortType port_,
+    int that,
+    String folder,
+  ) => wasmModule.wire__crate__open_photo__OpenPhoto_write_jpeg(
+    port_,
+    that,
+    folder,
+  );
+
   void wire__crate__api__list_cloud_folder(
     NativePortType port_,
     String? id,
@@ -1237,6 +1247,12 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__open_photo__OpenPhoto_width(int that);
+
+  external void wire__crate__open_photo__OpenPhoto_write_jpeg(
+    NativePortType port_,
+    int that,
+    String folder,
+  );
 
   external void wire__crate__api__list_cloud_folder(
     NativePortType port_,

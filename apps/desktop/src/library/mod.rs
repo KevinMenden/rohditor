@@ -3,8 +3,8 @@
 //!
 //! Follows the [`Session`]: opening a photo shows its folder and reveals it in
 //! the tree, saving a sidecar refreshes the photo's row in the search index and
-//! its thumbnail, and thumbnails wait while the photo needs the CPU. The session does not know
-//! about the library.
+//! its thumbnail, and thumbnails wait while the photo needs the CPU. Showing a folder has the
+//! session renew the outdated smart previews in it. The session does not know about the library.
 
 mod albums;
 mod index;
@@ -65,6 +65,9 @@ impl LibraryWorker {
 }
 
 pub struct Library {
+    session: Entity<Session>,
+    /// The setting "Write smart previews", to notice when it is turned on.
+    writes_smart_previews: bool,
     coordinator: CatalogCoordinator,
     catalog: CatalogState,
     state: LibraryState<AtlasImage>,
@@ -119,6 +122,14 @@ impl Library {
                 .document()
                 .is_some_and(|document| document.edits.gesture_active());
             library.coordinator.set_paused(session.busy() || editing);
+            let writes = session.settings().write_smart_previews();
+            if writes
+                && !library.writes_smart_previews
+                && let Some(folder) = library.folder()
+            {
+                session.renew_smart_previews(folder.to_owned());
+            }
+            library.writes_smart_previews = writes;
             if session.document().is_none() && library.state.selection.open().is_some() {
                 library.state.selection.clear_open();
                 cx.notify();
@@ -132,6 +143,8 @@ impl Library {
         album_tree.sync(albums.albums());
         let smart_collections = SmartCollectionStore::load(config.as_deref());
         Self {
+            session: session.clone(),
+            writes_smart_previews: session.read(cx).settings().write_smart_previews(),
             coordinator: worker.coordinator,
             tree: FolderTree::new(file.roots.iter().cloned()),
             albums,
@@ -188,6 +201,7 @@ impl Library {
     pub fn show_folder(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         let source = CatalogSource::Folder(folder.clone());
         let _ = self.index.scan_folder(folder.clone());
+        self.session.read(cx).renew_smart_previews(folder.clone());
         self.show(source, Shown::Folder(folder), cx);
     }
 

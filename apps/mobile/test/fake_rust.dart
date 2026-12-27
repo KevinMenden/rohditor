@@ -297,6 +297,17 @@ class FakePhoto implements OpenPhoto {
     _edit = _redo.removeLast();
   }
 
+  /// Fails like a full disk while [FakeRust.writes] is off.
+  @override
+  Future<String> writeJpeg({required String folder}) async {
+    if (!_rust.writes) throw 'The disk is full';
+    sharedExposures.add(exposure);
+    return '$folder/a.jpg';
+  }
+
+  /// The exposure of each JPEG that was written to share.
+  final sharedExposures = <double>[];
+
   @override
   Future<void> save() async {
     final edit =

@@ -82,7 +82,7 @@ Future<CloudSync> prepareCloudSync({
 Future<OpenPhoto> openPhoto({required String rawFile, int? copy}) =>
     RustLib.instance.api.crateApiOpenPhoto(rawFile: rawFile, copy: copy);
 
-/// A slider of the phone app. They all change settings that apply after the smart preview.
+/// What the phone app can change. All are settings that apply after the smart preview.
 enum Adjustment {
   exposure,
   contrast,
@@ -93,7 +93,7 @@ enum Adjustment {
   saturation,
 }
 
-/// Where a slider stands.
+/// The value of an adjustment, and the values it can have.
 class AdjustmentState {
   final Adjustment adjustment;
   final double value;
