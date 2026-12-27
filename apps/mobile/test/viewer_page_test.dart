@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rohditor_mobile/cloud/onedrive_account.dart';
@@ -145,6 +146,81 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     expect(photo.isDisposed, isTrue);
+  });
+
+  group('sharing', () {
+    /// What reached the share sheet of the system, which stays open until [closeSheet] completes.
+    final shared = <Object?>[];
+    late Completer<String> closeSheet;
+
+    setUp(() {
+      shared.clear();
+      closeSheet = Completer();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(paths, (_) async => '/cache');
+      addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+      const share = MethodChannel('dev.fluttercommunity.plus/share');
+      messenger.setMockMethodCallHandler(share, (call) {
+        shared.add((call.arguments as Map)['paths']);
+        return closeSheet.future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(share, null));
+    });
+
+    bool canShare(WidgetTester tester) =>
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.share))
+            .onPressed !=
+        null;
+
+    Future<void> tapShare(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await tester.tap(find.byTooltip('Share'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
+
+    testWidgets('hands the edited photo to other apps, one sheet at a time', (
+      tester,
+    ) async {
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      final photo = rust.opened.single;
+      photo.dragAdjustment(adjustment: Adjustment.exposure, value: 1);
+
+      await tapShare(tester);
+      expect(photo.sharedExposures, [1]);
+      expect(shared, [
+        ['/cache/shared/a.jpg'],
+      ]);
+      expect(canShare(tester), isFalse);
+
+      // Closed without choosing an app.
+      await tester.runAsync(() async => closeSheet.complete(''));
+      await tester.pump();
+      expect(canShare(tester), isTrue);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('says so when the photo cannot be written', (tester) async {
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      rust.writes = false;
+      await tapShare(tester);
+      expect(shared, isEmpty);
+      expect(find.text('Could not share: The disk is full'), findsOneWidget);
+      expect(canShare(tester), isTrue);
+    });
+
+    testWidgets('works for a photo that cannot be edited', (tester) async {
+      rust.editLock = EditLock.newerVersion;
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      expect(canShare(tester), isTrue);
+    });
   });
 
   testWidgets('drops a full render that runs out of memory on the way', (

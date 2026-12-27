@@ -250,6 +250,7 @@ mod tests {
     #[test]
     #[ignore = "needs a wgpu adapter"]
     fn corrupt_wgsl_graph_falls_back_to_onnx_runtime() {
+        let _guard = crate::preview_cache::test_support::gpu_test_guard();
         let Some(gpu) = optional_gpu_device() else {
             return;
         };
@@ -268,6 +269,7 @@ mod tests {
     #[test]
     #[ignore = "needs a wgpu adapter"]
     fn leftover_wgsl_graph_without_model_onnx_reports_missing() {
+        let _guard = crate::preview_cache::test_support::gpu_test_guard();
         let Some(gpu) = optional_gpu_device() else {
             return;
         };
@@ -287,6 +289,7 @@ mod tests {
     #[test]
     #[ignore = "needs a wgpu adapter"]
     fn mismatched_wgsl_graph_sha256_falls_back_to_onnx_runtime() {
+        let _guard = crate::preview_cache::test_support::gpu_test_guard();
         let Some(gpu) = optional_gpu_device() else {
             return;
         };
@@ -308,6 +311,7 @@ mod tests {
     #[test]
     #[ignore = "needs a wgpu adapter"]
     fn gpu_backend_loads_wgsl_graph_with_wgsl_model_id() {
+        let _guard = crate::preview_cache::test_support::gpu_test_guard();
         let Some(gpu) = optional_gpu_device() else {
             return;
         };

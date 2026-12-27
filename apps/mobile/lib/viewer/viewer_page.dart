@@ -11,6 +11,7 @@ import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
 import 'photo_notices.dart';
 import 'photo_transform.dart';
+import 'share_photo.dart';
 
 /// Long edge of the renders while a slider is dragged: small enough to follow the finger.
 const dragLongEdge = 720;
@@ -55,6 +56,9 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   int _renderedRevision = -1;
   bool _dragging = false;
   bool _showsSliders = false;
+
+  /// Whether the photo is being written for another app, or the share sheet is open.
+  bool _sharing = false;
 
   /// The photo as it was read last, and the marks as they were set last.
   late Photo _photo = widget.photo;
@@ -293,6 +297,23 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     );
   }
 
+  /// Hand the photo as it is edited now to another app.
+  Future<void> _share() async {
+    setState(() => _sharing = true);
+    try {
+      await sharePhoto(_open!);
+    } catch (error) {
+      debugPrint('viewer: sharing ${widget.photo.name}: $error');
+      if (_messenger.mounted) {
+        _messenger.showSnackBar(
+          SnackBar(content: Text('Could not share: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   /// Render again when the edit changed, or the photo is shown larger than its last render.
   Future<void> _renderIfNeeded() async {
     final open = _open;
@@ -368,6 +389,12 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
               onPressed: () => setState(() => _showsSliders = !_showsSliders),
             ),
           ],
+          if (open != null)
+            IconButton(
+              icon: Icon(Icons.adaptive.share),
+              tooltip: 'Share',
+              onPressed: _sharing ? null : _share,
+            ),
         ],
       ),
       body: SafeArea(

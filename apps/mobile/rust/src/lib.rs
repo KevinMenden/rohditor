@@ -11,10 +11,12 @@ mod dart_call;
 mod edit_history;
 #[allow(unsafe_code, clippy::all, clippy::unimplemented, clippy::unwrap_used)]
 mod frb_generated;
+mod jpeg;
 mod library;
 mod lut;
 mod marking;
 mod open_photo;
+mod share;
 #[cfg(test)]
 mod test_support;
 mod thumbnail;

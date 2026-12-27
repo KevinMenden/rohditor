@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 507408747;
+  int get rustContentHash => 202829415;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -136,6 +136,11 @@ abstract class RustLibApi extends BaseApi {
   void crateOpenPhotoOpenPhotoUndo({required OpenPhoto that});
 
   int crateOpenPhotoOpenPhotoWidth({required OpenPhoto that});
+
+  Future<String> crateOpenPhotoOpenPhotoWriteJpeg({
+    required OpenPhoto that,
+    required String folder,
+  });
 
   Future<CloudFolderContents> crateApiListCloudFolder({
     String? id,
@@ -783,6 +788,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateOpenPhotoOpenPhotoWidthConstMeta =>
       const TaskConstMeta(debugName: "OpenPhoto_width", argNames: ["that"]);
+
+  @override
+  Future<String> crateOpenPhotoOpenPhotoWriteJpeg({
+    required OpenPhoto that,
+    required String folder,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          var arg0 =
+              cst_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenPhoto(
+                that,
+              );
+          var arg1 = cst_encode_String(folder);
+          return wire.wire__crate__open_photo__OpenPhoto_write_jpeg(
+            port_,
+            arg0,
+            arg1,
+          );
+        },
+        codec: DcoCodec(
+          decodeSuccessData: dco_decode_String,
+          decodeErrorData: dco_decode_String,
+        ),
+        constMeta: kCrateOpenPhotoOpenPhotoWriteJpegConstMeta,
+        argValues: [that, folder],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoWriteJpegConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenPhoto_write_jpeg",
+        argNames: ["that", "folder"],
+      );
 
   @override
   Future<CloudFolderContents> crateApiListCloudFolder({
@@ -2830,4 +2871,9 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
   /// Width of the upright, cropped photo at the largest size it can be rendered in.
   int get width =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoWidth(that: this);
+
+  /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
+  /// path. It is named after the photo and replaces the one written before.
+  Future<String> writeJpeg({required String folder}) => RustLib.instance.api
+      .crateOpenPhotoOpenPhotoWriteJpeg(that: this, folder: folder);
 }

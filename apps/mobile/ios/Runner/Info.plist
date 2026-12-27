@@ -29,6 +29,9 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- iOS stops the app without it when "Save Image" is chosen in the share sheet. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To save the photos you share to your photo library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

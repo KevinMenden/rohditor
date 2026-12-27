@@ -1840,6 +1840,30 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__open_photo__OpenPhoto_width =
       _wire__crate__open_photo__OpenPhoto_widthPtr
           .asFunction<WireSyncRust2DartDco Function(int)>();
+
+  void wire__crate__open_photo__OpenPhoto_write_jpeg(
+    int port_,
+    int that,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> folder,
+  ) {
+    return _wire__crate__open_photo__OpenPhoto_write_jpeg(port_, that, folder);
+  }
+
+  late final _wire__crate__open_photo__OpenPhoto_write_jpegPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Void Function(
+            ffi.Int64,
+            ffi.UintPtr,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >('frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_write_jpeg');
+  late final _wire__crate__open_photo__OpenPhoto_write_jpeg =
+      _wire__crate__open_photo__OpenPhoto_write_jpegPtr
+          .asFunction<
+            void Function(int, int, ffi.Pointer<wire_cst_list_prim_u_8_strict>)
+          >();
 }
 
 typedef DartPort = ffi.Int64;
