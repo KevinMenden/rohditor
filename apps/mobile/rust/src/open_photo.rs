@@ -36,7 +36,7 @@ pub(crate) enum PhotoError {
 
 /// A decoded smart preview with the edit to show. Dart holds it as an opaque handle.
 ///
-/// Only the edit changes, behind a lock that is never held for long: a slider can be moved while
+/// Only the edit changes, behind a lock that is never held for long: the dial can be moved while
 /// the previous value still renders or is saved.
 pub struct OpenPhoto {
     id: PhotoId,
@@ -476,6 +476,7 @@ mod tests {
 
         // The sliders stand for the balance that is shown.
         let temperature = state(&photo, Adjustment::Temperature).value;
+        assert_eq!(state(&photo, Adjustment::Temperature).initial, temperature);
         assert_ne!(temperature, 6500.0);
         photo.drag(Adjustment::Temperature, temperature);
         let same = photo.render_rgba(4000).expect("render").rgba;

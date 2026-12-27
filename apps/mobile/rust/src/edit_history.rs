@@ -14,7 +14,7 @@ const MAX_STEPS: usize = 100;
 #[derive(Debug)]
 pub(crate) struct EditHistory {
     recipe: EditRecipe,
-    /// The recipe before the slider drag in progress, which is one undo step however many values
+    /// The recipe before the drag of the dial in progress, which is one undo step however many values
     /// it passes.
     before_drag: Option<EditRecipe>,
     undo: Vec<EditRecipe>,
