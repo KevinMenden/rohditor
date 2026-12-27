@@ -44,7 +44,7 @@ fn percentile(samples: &mut [f64], fraction: f64) -> f64 {
 #[test]
 #[ignore = "requires a hardware GPU adapter; prints noise-reduction slider latency at 24 MP"]
 fn noise_reduction_slider_latency_at_24_mp() {
-    let (mut cache, small, _guard) = setup();
+    let (_guard, mut cache, small) = setup();
     let frame = large_frame(small, 6000, 4000);
     let options = PreviewOptions::default();
     let mut report = |name: &str, recipe: EditRecipe, moved: &dyn Fn(&mut EditRecipe, f32)| {
@@ -120,7 +120,7 @@ fn noise_reduction_slider_latency_at_24_mp() {
 #[test]
 #[ignore = "requires a hardware GPU adapter; prints local detail slider latency at 24 MP"]
 fn local_noise_reduction_slider_latency_at_24_mp() {
-    let (mut cache, small, _guard) = setup();
+    let (_guard, mut cache, small) = setup();
     let frame = large_frame(small, 6000, 4000);
     let mut recipe = local_detail_recipe();
     recipe.local.layers.truncate(1);

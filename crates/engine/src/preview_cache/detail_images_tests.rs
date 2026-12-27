@@ -81,7 +81,7 @@ fn edit_above(recipe: &mut EditRecipe) {
 #[test]
 #[ignore = "requires a GPU adapter; which edits develop local detail copies for the fit preview"]
 fn the_fit_preview_develops_only_the_copy_that_changed() {
-    let (mut cache, frame, _guard) = setup();
+    let (_guard, mut cache, frame) = setup();
     let mut recipe = recipe();
     let uploaded = |cache: &mut SpatialCache, recipe: &EditRecipe| {
         let metrics = prepare(cache, &frame, recipe, options());
@@ -152,7 +152,7 @@ fn larger_frame(frame: &RawFrame) -> RawFrame {
 #[test]
 #[ignore = "requires a GPU adapter; local detail with and without room for the demosaiced image"]
 fn the_demosaiced_image_gives_way_when_memory_is_short() {
-    let (mut cache, frame, _guard) = setup();
+    let (_guard, mut cache, frame) = setup();
     let frame = larger_frame(&frame);
     let demosaic = frame.mosaic.len() as u64 * 2;
     let planes = frame.mosaic.len() as u64 * 12;
@@ -204,7 +204,7 @@ fn the_demosaiced_image_gives_way_when_memory_is_short() {
 #[test]
 #[ignore = "requires a GPU adapter; when the noise of the photo is measured again"]
 fn the_noise_is_kept_until_the_demosaiced_image_changes() {
-    let (mut cache, frame, _guard) = setup();
+    let (_guard, mut cache, frame) = setup();
     let mut recipe = recipe();
     prepare(&mut cache, &frame, &recipe, options());
     assert!(cache.sensor_noise.is_measured());
@@ -224,7 +224,7 @@ fn the_noise_is_kept_until_the_demosaiced_image_changes() {
 #[test]
 #[ignore = "requires a GPU adapter; which edits develop local detail copies for Source 1:1"]
 fn source_one_to_one_develops_only_the_copy_that_changed() {
-    let (mut cache, frame, _guard) = setup();
+    let (_guard, mut cache, frame) = setup();
     let full = |cache: &mut SpatialCache, recipe: &EditRecipe| {
         full(cache, &frame, recipe).map(|(_, _, metrics)| {
             assert!(metrics.sensor_gpu);
