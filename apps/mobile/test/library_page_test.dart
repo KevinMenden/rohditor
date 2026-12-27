@@ -187,6 +187,15 @@ void main() {
 
     // The title becomes a bar that the photos go under.
     final title = tester.getSize(find.text('Library')).height;
+    // A scroll keeps the tiles that stay as they are.
+    final last = find.bySemanticsLabel(RegExp(r'^20\.ARW$'));
+    PhotoTile tileOf(Finder label) => tester.widget(
+      find.ancestor(of: label, matching: find.byType(PhotoTile)),
+    );
+    final before = tileOf(last);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -50));
+    await tester.pump();
+    expect(tileOf(last), same(before));
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
     await tester.pump();
     expect(tester.getSize(find.text('Library')).height, lessThan(title * 0.7));

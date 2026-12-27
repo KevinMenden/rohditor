@@ -235,8 +235,11 @@ class _LibraryPageState extends State<LibraryPage> {
       );
     }
     if (photos.isEmpty) return _Message(_emptyText());
-    return SliverLayoutBuilder(
-      builder: (_, constraints) => _rows(photos, constraints.crossAxisExtent),
+    // Not from a SliverLayoutBuilder, which would lay out all rows again for each step of a scroll.
+    return _rows(
+      photos,
+      MediaQuery.sizeOf(context).width -
+          MediaQuery.paddingOf(context).horizontal,
     );
   }
 

@@ -476,6 +476,7 @@ mod tests {
 
         // The sliders stand for the balance that is shown.
         let temperature = state(&photo, Adjustment::Temperature).value;
+        photo.drag(Adjustment::Temperature, temperature + 500.0);
         assert_eq!(state(&photo, Adjustment::Temperature).initial, temperature);
         assert_ne!(temperature, 6500.0);
         photo.drag(Adjustment::Temperature, temperature);
