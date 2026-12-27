@@ -5,8 +5,8 @@ use rohditor_edit::{LocalDetail, MaskShape};
 use super::super::sensor_tests::{prepare, setup};
 use super::super::*;
 
-/// Uploading the mosaic of the fixture: what developing one image takes.
-const ONE_IMAGE: u64 = 13 * 9 * 2;
+/// Uploading the mosaic of the fixture: what demosaicing it takes.
+const DEMOSAIC: u64 = 13 * 9 * 2;
 
 fn layer(id: u32, detail: LocalDetail) -> MaskLayer {
     MaskLayer {
@@ -81,40 +81,130 @@ fn edit_above(recipe: &mut EditRecipe) {
 #[test]
 #[ignore = "requires a GPU adapter; which edits develop local detail copies for the fit preview"]
 fn the_fit_preview_develops_only_the_copy_that_changed() {
-    let (mut cache, frame) = setup();
+    let (_guard, mut cache, frame) = setup();
     let mut recipe = recipe();
     let uploaded = |cache: &mut SpatialCache, recipe: &EditRecipe| {
         let metrics = prepare(cache, &frame, recipe, options());
         assert!(metrics.sensor_gpu);
         metrics.uploaded_bytes
     };
-    assert_eq!(uploaded(&mut cache, &recipe), 3 * ONE_IMAGE);
+    let kept = |cache: &SpatialCache| {
+        (cache.detail_images.iter())
+            .map(|image| image.key.clone())
+            .collect::<Vec<_>>()
+    };
+    let developed = |cache: &SpatialCache, before: &[DemosaicedBaseKey]| {
+        (kept(cache).iter())
+            .filter(|key| !before.contains(key))
+            .count()
+    };
+    assert_eq!(uploaded(&mut cache, &recipe), DEMOSAIC, "once for all");
+    let mut before = kept(&cache);
+    assert_eq!(before.len(), 3);
 
     edit_above(&mut recipe);
     assert_eq!(uploaded(&mut cache, &recipe), 0);
-    recipe.local.layers[0].settings.detail.luminance_noise = 0.6;
-    assert_eq!(uploaded(&mut cache, &recipe), ONE_IMAGE);
-    recipe.local.layers[0].settings.detail.luminance_noise = 0.7;
-    assert_eq!(uploaded(&mut cache, &recipe), ONE_IMAGE);
-    assert_eq!(cache.detail_images.len(), 3, "the old copies are dropped");
+    assert_eq!(developed(&cache, &before), 0);
+    for strength in [0.6, 0.7] {
+        recipe.local.layers[0].settings.detail.luminance_noise = strength;
+        assert_eq!(uploaded(&mut cache, &recipe), 0);
+        assert_eq!(developed(&cache, &before), 1);
+        before = kept(&cache);
+        assert_eq!(before.len(), 3, "the old copies are dropped");
+    }
 
     // Local settings add to the global ones, so a global slider changes every image.
     recipe.noise_reduction.chroma = 0.4;
-    assert_eq!(uploaded(&mut cache, &recipe), 3 * ONE_IMAGE);
+    assert_eq!(uploaded(&mut cache, &recipe), 0);
+    assert_eq!(developed(&cache, &before), 3);
+    // Only the demosaiced image stays at full size, as only the last image did without it.
+    assert!(cache.demosaiced.is_kept() && cache.sensor_source.is_none());
 
-    // Defringe runs after the detail stage: the resident planes serve one image.
+    // Defringe runs after the detail stage, but on the planes that were given up.
     recipe.defringe.purple_amount = 1.0;
-    assert_eq!(uploaded(&mut cache, &recipe), 2 * ONE_IMAGE);
+    assert_eq!(uploaded(&mut cache, &recipe), 0);
+
+    // The highlights are handled before the demosaic.
+    recipe.raw.highlights.method = rohditor_edit::HighlightMethod::Off;
+    assert_eq!(uploaded(&mut cache, &recipe), DEMOSAIC);
 
     recipe.local.layers.clear();
     uploaded(&mut cache, &recipe);
-    assert!(cache.detail_images.is_empty());
+    assert!(cache.detail_images.is_empty() && !cache.demosaiced.is_kept());
+}
+
+/// A photo whose planes take most of the memory that developing it needs.
+fn larger_frame(frame: &RawFrame) -> RawFrame {
+    let (width, height) = (901, 701);
+    let mut frame = frame.clone();
+    frame.info.width = width;
+    frame.info.height = height;
+    frame.info.active_area = None;
+    frame.info.crop_area = None;
+    frame.row_stride = width;
+    frame.mosaic = (0..width * height)
+        .map(|index| (1_000 + (index * 137 + (index / width) * 503) % 50_000) as u16)
+        .collect::<Vec<_>>()
+        .into();
+    frame
+}
+
+#[test]
+#[ignore = "requires a GPU adapter; local detail with and without room for the demosaiced image"]
+fn the_demosaiced_image_gives_way_when_memory_is_short() {
+    let (_guard, mut cache, frame) = setup();
+    let frame = larger_frame(&frame);
+    let demosaic = frame.mosaic.len() as u64 * 2;
+    let planes = frame.mosaic.len() as u64 * 12;
+    let mut options = options();
+    options.render.demosaic = DemosaicAlgorithm::Bilinear;
+    options.max_long_edge = 400;
+    let mut recipe = recipe();
+    recipe.local.layers.truncate(1);
+    let mut step = |cache: &mut SpatialCache, strength: f32| {
+        recipe.local.layers[0].settings.detail.luminance_noise = strength;
+        let metrics = prepare(cache, &frame, &recipe, options);
+        assert!(metrics.sensor_gpu, "{:?}", cache.recovery);
+        assert_eq!(cache.detail_images.len(), 2);
+        metrics.uploaded_bytes
+    };
+    let reserved = || rohditor_gpu::gpu_memory_reservations().current_bytes;
+
+    // The photo has no detail settings: it is the demosaiced image that its copy starts from.
+    assert_eq!(step(&mut cache, 0.3), demosaic);
+    assert!(cache.demosaiced.is_kept());
+    let resident = reserved();
+    let sensor = |cache: &mut SpatialCache, bytes| {
+        cache.sensor.as_mut().expect("sensor").set_budget(bytes);
+    };
+    // Not enough for a second set of planes.
+    sensor(&mut cache, resident + planes * 3 / 4);
+    assert_eq!(step(&mut cache, 0.4), demosaic, "developed as without it");
+    assert!(!cache.demosaiced.is_kept());
+
+    // With room again, a step demosaics once more and the next ones do not.
+    sensor(&mut cache, u64::MAX);
+    assert_eq!(step(&mut cache, 0.5), demosaic);
+    assert_eq!(step(&mut cache, 0.6), 0);
+    assert_eq!(
+        reserved(),
+        resident,
+        "it takes no more memory than the planes of the last image did"
+    );
+
+    // The copy is developed next to the demosaiced image, but there is no room to reduce it.
+    let spatial = |cache: &mut SpatialCache, bytes| {
+        cache.gpu.as_mut().expect("spatial").set_budget(bytes);
+    };
+    spatial(&mut cache, resident + planes / 2);
+    assert_eq!(step(&mut cache, 0.7), 0);
+    assert!(!cache.demosaiced.is_kept());
 }
 
 #[test]
 #[ignore = "requires a GPU adapter; when the noise of the photo is measured again"]
 fn the_noise_is_kept_until_the_demosaiced_image_changes() {
-    let (mut cache, frame) = setup();
+    let (_guard, mut cache, frame) = setup();
     let mut recipe = recipe();
     prepare(&mut cache, &frame, &recipe, options());
     assert!(cache.sensor_noise.is_measured());
@@ -134,7 +224,7 @@ fn the_noise_is_kept_until_the_demosaiced_image_changes() {
 #[test]
 #[ignore = "requires a GPU adapter; which edits develop local detail copies for Source 1:1"]
 fn source_one_to_one_develops_only_the_copy_that_changed() {
-    let (mut cache, frame) = setup();
+    let (_guard, mut cache, frame) = setup();
     let full = |cache: &mut SpatialCache, recipe: &EditRecipe| {
         full(cache, &frame, recipe).map(|(_, _, metrics)| {
             assert!(metrics.sensor_gpu);
@@ -142,11 +232,13 @@ fn source_one_to_one_develops_only_the_copy_that_changed() {
         })
     };
     let mut recipe = recipe();
-    assert_eq!(full(&mut cache, &recipe).expect("1:1"), 3 * ONE_IMAGE);
+    assert_eq!(full(&mut cache, &recipe).expect("1:1"), DEMOSAIC);
     edit_above(&mut recipe);
     assert_eq!(full(&mut cache, &recipe).expect("1:1"), 0);
     recipe.local.layers[1].settings.detail.false_color_steps = 3;
-    assert_eq!(full(&mut cache, &recipe).expect("1:1"), ONE_IMAGE);
+    assert_eq!(full(&mut cache, &recipe).expect("1:1"), 0);
+    // The images are the planes here, so all of them stay.
+    assert!(cache.demosaiced.is_kept() && cache.detail_images.len() == 3);
 
     // The fit preview is another set of images.
     prepare(&mut cache, &frame, &recipe, options());

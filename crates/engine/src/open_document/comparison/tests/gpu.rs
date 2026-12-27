@@ -1,7 +1,7 @@
 //! The before on the GPU: rendered from the resident source of the edit, or on the CPU with a
 //! reason. These run on a software adapter too, which the app itself refuses.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::MutexGuard;
 
 use rohditor_edit::{HighlightMethod, MaskPoint, RetouchMode, RetouchSpot, WhiteBalance};
 use rohditor_gpu::GpuDisplayReadback;
@@ -11,9 +11,6 @@ use crate::coordinator::test_support::sized_frame;
 use crate::preview::{ComparisonRoute, GpuUpload, PreviewRequest, WgpuContext};
 
 const SIZE: (usize, usize) = (48, 32);
-
-/// The Vulkan loader can crash when one thread looks for adapters while another uses a device.
-static ONE_DEVICE: Mutex<()> = Mutex::new(());
 
 /// A frontend with a GPU: it shows the frames of one document.
 struct Frontend {
@@ -27,7 +24,7 @@ struct Frontend {
 
 impl Frontend {
     fn new() -> Self {
-        let one_device = ONE_DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+        let one_device = crate::preview_cache::test_support::gpu_test_guard();
         let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))

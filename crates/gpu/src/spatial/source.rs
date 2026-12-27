@@ -178,7 +178,8 @@ impl ResidentCameraPlanes {
     }
 }
 
-/// Complete camera-native GPU source after the optional capture stage.
+/// Complete camera-native GPU source after the optional capture stage. A clone shares the planes.
+#[derive(Clone)]
 pub struct GpuCapturedSource {
     pub(crate) planes: Arc<ResidentCameraPlanes>,
     pub(crate) description: SpatialCompletionDescription,

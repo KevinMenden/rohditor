@@ -344,6 +344,13 @@ impl PreviewRuntime {
                 ticket.revision,
                 "Preparing linear base for GPU preview".to_owned(),
             ));
+            // The visible frame stays, but copies that the recipe has stopped using would take
+            // the memory that keeps the worker from demosaicing again (`demosaiced_image.rs`).
+            if let Some(GpuDocumentSource::Reduced(source)) =
+                preview.gpu.as_mut().map(|resident| &mut resident.source)
+            {
+                source.drop_unused_detail_copies(&recipe);
+            }
             return match coordinator.prepare_gpu_base_with_plugins(
                 ticket,
                 frame,
