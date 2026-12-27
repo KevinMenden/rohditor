@@ -494,10 +494,10 @@ void main() {
     rust.photoNow = _changedPhoto(smartPreview: SmartPreviewStatus.outOfDate);
     await show(tester, photo: rust.photoNow);
     await waitForRender(tester, _fitted);
-    expect(find.textContaining('older than the edit'), findsOneWidget);
+    expect(find.textContaining('preview is out of date'), findsOneWidget);
     await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('older than the edit'), findsNothing);
+    expect(find.textContaining('preview is out of date'), findsNothing);
   });
 
   testWidgets(
