@@ -245,6 +245,62 @@ fn the_planned_render_is_the_memory_estimate_of_the_render_without_its_small_par
         actual_peak - planned < plan::SMALL_PARTS_BYTES,
         "{actual_peak} {planned}"
     );
+
+    // The same for an export, which releases the mask layers' work before presence.
+    let planned = LocalWork::planned_render_bytes(
+        &recipe,
+        &Default::default(),
+        (width, height),
+        raw,
+        images_bytes(&base.local_detail),
+        true,
+    );
+    let held = raw + size_of_val(base.image.data()) + local.until_adjusted_bytes();
+    let actual_peak = held.max(refine);
+    assert!(planned <= actual_peak, "{planned} > {actual_peak}");
+    assert!(
+        actual_peak - planned < plan::SMALL_PARTS_BYTES,
+        "{actual_peak} {planned}"
+    );
+}
+
+#[test]
+fn the_blend_in_place_plan_covers_what_developing_a_copy_holds() {
+    // Large enough that a plane is far more than the rows of every thread.
+    let (width, height) = (200, 200);
+    let frame = frame_of(width, height, vec![400; width * height]);
+    let mut recipe = recipe(false);
+    let mut layer = refined_layer();
+    layer.settings.presence.texture = 0.3;
+    layer.settings.presence.clarity = 0.2;
+    layer.settings.presence.dehaze = 0.1;
+    recipe.local.layers.push(layer);
+
+    let token = CancellationToken::new();
+    let base = prepare_base(
+        &CpuPipeline::default(),
+        &frame,
+        &recipe,
+        full_size(width, height),
+        &crate::local_detail_variants(&recipe),
+        LocalWorkHeld::ThroughOutput,
+        &token,
+    )
+    .expect("base");
+    let local = base
+        .local_work(&recipe, &Default::default(), &token)
+        .expect("local work");
+    let stage = local.stage.as_ref().expect("an active layer");
+
+    let plane = width * height * size_of::<f32>();
+    assert_eq!(stage.presence_offsets_bytes(), 3 * plane);
+    let image = size_of_val(base.image.data());
+    let planned = plan::planned_blend_held_bytes(image, plane).expect("planned");
+    let held = plan::blend_held_bytes(image, stage);
+    assert!(held <= planned, "{held} > {planned}");
+    // Nothing of the size of the offset planes is counted that the plan leaves out.
+    let uncounted = held - (planned - plan::SMALL_PARTS_BYTES);
+    assert!(uncounted < 3 * plane, "{uncounted}");
 }
 
 /// Edges and noise, so that every detail filter changes something.

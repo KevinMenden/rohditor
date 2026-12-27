@@ -8,7 +8,7 @@ use rohditor_raw::RawFrame;
 
 use crate::PipelineError;
 use crate::base_render::{LocalWork, dimension_overflow, validate_working_set, working_set_left};
-use crate::cpu::{preview_dimensions, refine_peak_bytes};
+use crate::cpu::{LocalStage, preview_dimensions, refine_peak_bytes};
 use crate::pipeline::detail::{MeasuredNoise, filter_scratch_bytes};
 use crate::pipeline::memory::{LocalWorkHeld, SpatialWork, highlight_scratch_bytes, live};
 use crate::pipeline::{PreviewOptions, defringe};
@@ -176,7 +176,7 @@ impl CopyPlan {
                 .filter(|layer| layer.is_active() && layer.refine.is_active())
                 .count();
             let refined_bytes = plane.checked_mul(refined_count).ok_or_else(overflow)?;
-            let held = live(&[raw, developed, refined_bytes])?;
+            let held = live(&[raw, planned_blend_held_bytes(developed, refined_bytes)?])?;
             for variant in variants {
                 peak = peak.max(live(&[
                     held,
@@ -270,6 +270,21 @@ impl CopyPlan {
         validate_working_set(peak)?;
         Ok(peak)
     }
+}
+
+/// What [`CopyPlan::BlendInPlace`] plans to hold next to the RAW while it develops a copy: the
+/// base image and the refined mask planes, with room for the stage's small parts.
+pub(super) fn planned_blend_held_bytes(
+    image_bytes: usize,
+    refined_bytes: usize,
+) -> Result<usize, PipelineError> {
+    live(&[image_bytes, refined_bytes, SMALL_PARTS_BYTES])
+}
+
+/// What [`CopyPlan::BlendInPlace`] does hold there, once `stage` is prepared. The planes of
+/// presence offsets are left out: they are only allocated when the adjustments run.
+pub(super) fn blend_held_bytes(image_bytes: usize, stage: &LocalStage) -> usize {
+    image_bytes.saturating_add(stage.bytes().saturating_sub(stage.presence_offsets_bytes()))
 }
 
 /// Peak bytes of developing the RAW up to the demosaiced image, without the RAW itself.

@@ -24,7 +24,7 @@ use crate::cpu::{LocalStage, RefineSource, RowAlphas};
 use crate::{CancellationToken, CpuPipeline, PipelineError};
 
 mod plan;
-use plan::CopyPlan;
+use plan::{CopyPlan, blend_held_bytes};
 
 impl LocalDetailImage {
     /// Wraps a base developed for `recipe.with_detail_settings(settings)`.
@@ -239,7 +239,7 @@ fn develop_blend_in_place(
         )?;
 
     // Passes 1..=N: develop one variant at a time and accumulate its weighted contribution.
-    let held = size_of_val(base.image.data()).saturating_add(stage.bytes());
+    let held = blend_held_bytes(size_of_val(base.image.data()), &stage);
     for (var_index, variant) in variants.iter().enumerate() {
         let source = demosaic_again()?;
         let captured = source
