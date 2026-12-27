@@ -7,9 +7,9 @@ use std::thread::{self, Scope, ScopedJoinHandle};
 use std::time::Instant;
 
 use rohditor_core::{
-    CPU_WORKING_SET_LIMIT_BYTES, DescriptiveMetadata, ExportError, ExportImage, ExportReport,
-    ExportSettings, ExportSource, GainMapExportImage, PluginSet, export_gain_map_image,
-    export_image_with_plugins,
+    CPU_WORKING_SET_LIMIT_BYTES, DescriptiveMetadata, ExportError, ExportFormat, ExportImage,
+    ExportReport, ExportSettings, ExportSource, GainMapExportImage, PluginSet,
+    export_gain_map_image, export_image_with_plugins,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFileInfo;
@@ -147,7 +147,7 @@ impl<'scope, 'env, 'emit> Writer<'scope, 'env, 'emit> {
     pub(super) fn start(&mut self, index: usize, source: PathBuf, photo: DevelopedPhoto) {
         debug_assert!(self.running.is_none(), "one photo is written at a time");
         let context = self.context;
-        let held_bytes = photo.image.buffer_bytes();
+        let held_bytes = write_bytes(&context.settings.format, photo.image.buffer_bytes());
         let finished = move |source, outcome| BatchEvent::FileFinished {
             index,
             report: FileReport { source, outcome },
@@ -170,7 +170,24 @@ impl<'scope, 'env, 'emit> Writer<'scope, 'env, 'emit> {
     }
 }
 
-/// Whether an image waiting to be written and the buffers of developing the next photo stay
+/// Memory of encoding and writing an image of `image_bytes`, with the image itself.
+fn write_bytes(format: &ExportFormat, image_bytes: usize) -> usize {
+    match format {
+        // What a plugin holds while it encodes is not known up front.
+        ExportFormat::Plugin(_) => usize::MAX,
+        // The file is made in memory and copied to add its metadata, and may be about as large as
+        // the image.
+        ExportFormat::Png { .. } => image_bytes.saturating_mul(3),
+        // The same, but a JPEG is far smaller: a quarter of the image is a high estimate.
+        ExportFormat::Jpeg { .. } | ExportFormat::GainMapJpeg { .. } => {
+            image_bytes.saturating_add(image_bytes / 2)
+        }
+        // Written strip by strip.
+        ExportFormat::Tiff { .. } => image_bytes,
+    }
+}
+
+/// Whether an image being written and the buffers of developing the next photo stay
 /// within the limit of one render.
 fn fits(held_bytes: usize, needed_bytes: usize) -> bool {
     held_bytes.saturating_add(needed_bytes) <= CPU_WORKING_SET_LIMIT_BYTES
@@ -179,10 +196,12 @@ fn fits(held_bytes: usize, needed_bytes: usize) -> bool {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use rohditor_core::{OutputBitDepth, PngBitDepth, TiffCompression};
     use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 
     use super::*;
     use crate::batch_export::tests::{TestDirectory, fake_frame};
+    use crate::coordinator::test_support::fixture_export_format;
 
     #[test]
     fn a_held_image_counts_towards_the_working_set_limit() {
@@ -190,6 +209,24 @@ mod tests {
         assert!(fits(held, CPU_WORKING_SET_LIMIT_BYTES - held));
         assert!(!fits(held, CPU_WORKING_SET_LIMIT_BYTES - held + 1));
         assert!(!fits(held, usize::MAX));
+    }
+
+    #[test]
+    fn encoding_counts_towards_the_memory_of_a_write() {
+        let bytes = |format| write_bytes(&format, 1000);
+        let tiff = ExportFormat::Tiff {
+            bit_depth: OutputBitDepth::Sixteen,
+            compression: TiffCompression::Deflate,
+        };
+        let png = ExportFormat::Png {
+            bit_depth: PngBitDepth::Sixteen,
+        };
+        assert_eq!(bytes(tiff), 1000);
+        assert_eq!(bytes(ExportFormat::Jpeg { quality: 90 }), 1500);
+        assert_eq!(bytes(png), 3000);
+        let (_, plugin) = fixture_export_format("dump");
+        let held = bytes(ExportFormat::Plugin(plugin));
+        assert!(!fits(held, 0), "the next photo always waits");
     }
 
     #[test]
@@ -222,7 +259,7 @@ mod tests {
         thread::scope(|scope| {
             let mut writer = Writer::new(scope, &context);
             writer.start(0, "a.arw".into(), photo);
-            writer.make_room(CPU_WORKING_SET_LIMIT_BYTES - 6);
+            writer.make_room(CPU_WORKING_SET_LIMIT_BYTES - 3 * 6);
             assert!(writer.running.is_some(), "both fit, so nothing waits");
             writer.make_room(CPU_WORKING_SET_LIMIT_BYTES);
             assert!(writer.running.is_none());
