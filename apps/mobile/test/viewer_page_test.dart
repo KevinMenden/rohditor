@@ -576,6 +576,20 @@ void main() {
     expect(find.textContaining('preview is out of date'), findsNothing);
   });
 
+  testWidgets('a copy is told that it shares the preview', (tester) async {
+    rust.photoNow = Photo(
+      rawFile: _photo.rawFile,
+      copy: 2,
+      name: 'a.ARW, Copy 2',
+      rating: 0,
+      smartPreview: SmartPreviewStatus.outOfDate,
+      otherVersions: 0,
+    );
+    await show(tester, photo: rust.photoNow);
+    await waitForRender(tester, _fitted);
+    expect(find.textContaining('whose preview it shares'), findsOneWidget);
+  });
+
   testWidgets(
     'a LUT that is not on the phone is named until a sync brings it',
     (tester) async {
