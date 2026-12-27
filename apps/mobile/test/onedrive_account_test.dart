@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rohditor_mobile/cloud/onedrive_account.dart';
@@ -41,8 +42,20 @@ void main() {
     await signedIn();
     final request = appAuth.signIns.single;
     expect(request.scopes, ['Files.ReadWrite', 'offline_access']);
-    expect(request.redirectUrl, 'io.github.kevinmenden.rohditor://auth');
   });
+
+  for (final (platform, redirectUrl) in [
+    (TargetPlatform.android, 'io.github.kevinmenden.rohditor://auth'),
+    // As Microsoft sends it back.
+    (TargetPlatform.iOS, 'io.github.kevinmenden.rohditor://auth/'),
+  ]) {
+    test('the sign-in on ${platform.name} returns to $redirectUrl', () async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await signedIn();
+      expect(appAuth.signIns.single.redirectUrl, redirectUrl);
+    });
+  }
 
   test('a token is kept until shortly before it expires', () async {
     final account = await signedIn();

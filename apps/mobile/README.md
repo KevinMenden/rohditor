@@ -125,7 +125,8 @@ The viewer logs how long each render took (`viewer: ...` in the output of `flutt
 The cloud button above the grid leads to the sign-in and the folder that holds the photos. The app
 syncs that folder. The client ID and the other settings of the app registration are in
 `lib/cloud/onedrive_config.dart`; the redirect URI's scheme is also in
-`android/app/build.gradle.kts`. The iOS side is not tried yet (#607).
+`android/app/build.gradle.kts`. The registration needs the redirect URI twice: with a slash at the end
+for iOS, and without for Android.
 
 On Android, WorkManager also syncs after the app was left, as soon as there is a connection, and
 every few hours on Wi-Fi (`lib/cloud/background_sync.dart`). To run that work at once, look up the
