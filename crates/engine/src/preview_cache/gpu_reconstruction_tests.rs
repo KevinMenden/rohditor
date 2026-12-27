@@ -2,7 +2,10 @@ use rohditor_edit::{
     HighlightMethod, LocalDetail, LocalSettings, MaskLayer, MaskPoint, RetouchMode, RetouchSpot,
 };
 
-use super::super::sensor_tests::{prepare as prepare_on_gpu, setup};
+use std::sync::MutexGuard;
+
+use super::super::super::PreviewCache;
+use super::super::sensor_tests;
 use super::*;
 
 const OPTIONS: PreviewOptions = PreviewOptions {
@@ -14,31 +17,48 @@ const OPTIONS: PreviewOptions = PreviewOptions {
     max_long_edge: 7,
 };
 
+/// Bind the guard first, see [`sensor_tests::setup`].
+fn setup() -> (MutexGuard<'static, ()>, PreviewCache, RawFrame) {
+    let (guard, spatial, frame) = sensor_tests::setup();
+    let cache = PreviewCache {
+        spatial,
+        ..PreviewCache::default()
+    };
+    (guard, cache, frame)
+}
+
+fn prepare_on_gpu(
+    cache: &mut PreviewCache,
+    frame: &RawFrame,
+    recipe: &EditRecipe,
+) -> rohditor_gpu::SpatialMetrics {
+    sensor_tests::prepare(&mut cache.spatial, frame, recipe, OPTIONS)
+}
+
 /// What a tool gets for `recipe`.
 fn tool_reads(
-    cache: &mut SpatialCache,
+    cache: &mut PreviewCache,
     frame: &RawFrame,
     recipe: &EditRecipe,
 ) -> ReconstructedPreview {
     let keys = PreviewCacheKeys::new(1, frame, recipe, OPTIONS);
     let token = CancellationToken::new();
     cache
-        .prepare(
+        .prepare_spatial(
             &CpuPipeline::default(),
             frame,
             recipe,
             OPTIONS,
             &keys,
             false,
-            0,
             &token,
         )
         .expect("reconstruction")
 }
 
 /// Whether the CPU developed the photo: it then keeps the camera source.
-fn cpu_developed(cache: &SpatialCache) -> bool {
-    cache.source.is_some()
+fn cpu_developed(cache: &PreviewCache) -> bool {
+    cache.spatial.source.is_some()
 }
 
 fn assert_like_the_cpu(actual: &ReconstructedPreview, frame: &RawFrame, recipe: &EditRecipe) {
@@ -92,11 +112,11 @@ fn a_tool_reads_what_the_gpu_developed_instead_of_developing_on_the_cpu() {
         source_offset: MaskPoint { x: 0.3, y: 0.0 },
     });
     for recipe in [plain, detail, retouched] {
-        assert!(prepare_on_gpu(&mut cache, &frame, &recipe, OPTIONS).sensor_gpu);
+        assert!(prepare_on_gpu(&mut cache, &frame, &recipe).sensor_gpu);
         let read = tool_reads(&mut cache, &frame, &recipe);
         assert!(!cpu_developed(&cache));
         assert_like_the_cpu(&read, &frame, &recipe);
-        let next = prepare_on_gpu(&mut cache, &frame, &recipe, OPTIONS);
+        let next = prepare_on_gpu(&mut cache, &frame, &recipe);
         assert_eq!(next.uploaded_bytes, 0, "the GPU keeps what it developed");
     }
 }
@@ -132,9 +152,9 @@ fn a_tool_reads_the_photo_from_the_planes_of_source_one_to_one() {
 fn the_cpu_develops_what_the_gpu_does_not_have() {
     let (_guard, mut cache, frame) = setup();
     let recipe = EditRecipe::default();
-    let gpu_photo = |cache: &mut SpatialCache| {
-        cache.clear_images();
-        prepare_on_gpu(cache, &frame, &recipe, OPTIONS);
+    let gpu_photo = |cache: &mut PreviewCache| {
+        cache.spatial.clear_images();
+        prepare_on_gpu(cache, &frame, &recipe);
         assert!(!cpu_developed(cache));
     };
 
@@ -175,7 +195,7 @@ fn the_cpu_develops_what_the_gpu_does_not_have() {
 
     // CPU previews are the reference, so they never show the GPU's pixels.
     gpu_photo(&mut cache);
-    cache.release_gpu_images();
+    cache.select_cpu();
     tool_reads(&mut cache, &frame, &recipe);
     assert!(cpu_developed(&cache), "previews moved to the CPU");
 }

@@ -107,6 +107,9 @@ pub struct PreviewCache {
     local_detail: Vec<LocalDetailEntry>,
     /// Indexed by [`PreviewLane::index`].
     lanes: [LaneLevels; 2],
+    /// Whether levels in `lanes` may come from pixels that the GPU developed, see
+    /// [`Self::select_cpu`].
+    lanes_from_gpu: bool,
     workspace: CpuPreviewWorkspace,
 }
 
@@ -233,6 +236,9 @@ impl PreviewCache {
         })
     }
 
+    /// The reconstruction for `recipe`: read back from the GPU if it developed the photo with
+    /// these settings, otherwise developed on the CPU. After [`Self::select_cpu`] it is always
+    /// the CPU's.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_spatial(
         &mut self,
@@ -245,6 +251,18 @@ impl PreviewCache {
         cancellation: &rohditor_core::CancellationToken,
     ) -> Result<ReconstructedPreview, rohditor_core::PipelineError> {
         self.workspace = CpuPreviewWorkspace::default();
+        cancellation.checkpoint()?;
+        if let Some(reconstructed) = self.spatial.read_back_reconstruction(
+            pipeline,
+            frame,
+            recipe,
+            options,
+            keys,
+            cancellation,
+        ) {
+            self.lanes_from_gpu = true;
+            return Ok(reconstructed);
+        }
         let retained = self
             .resident_bytes()
             .saturating_sub(self.spatial.resident_bytes());
@@ -318,9 +336,13 @@ impl PreviewCache {
             .render_gpu_full(pipeline, source, recipe, output_policy, cancellation)
     }
 
-    /// Previews are rendered on the CPU now: drop what the GPU holds.
+    /// Previews are rendered on the CPU now: drop what the GPU holds, and the levels made from
+    /// pixels that a tool read back from it, so that CPU previews never show GPU pixels.
     pub fn select_cpu(&mut self) {
         self.spatial.release_gpu_images();
+        if std::mem::take(&mut self.lanes_from_gpu) {
+            self.lanes = Default::default();
+        }
     }
 
     pub fn insert_reconstructed(&mut self, keys: &PreviewCacheKeys, preview: ReconstructedPreview) {

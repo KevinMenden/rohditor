@@ -618,8 +618,16 @@ fn a_white_balance_pick_keeps_what_the_gpu_developed_and_its_own_base() {
     assert!(cache.prepare(&keys, &frame).reconstructed);
     assert_eq!(pick(&mut cache, &recipe), first);
 
-    // A switch to the CPU still drops what the GPU holds.
+    // A switch to the CPU drops what the GPU holds, and what the pick read back from it.
     cache.select_cpu();
+    assert!(!cache.prepare(&keys, &frame).reconstructed);
+    pick(&mut cache, &recipe).expect("a pick on the CPU");
+    cache.select_cpu();
+    let hits = cache.prepare(&keys, &frame);
+    assert!(
+        hits.reconstructed,
+        "the CPU's own reconstruction stays for the next CPU preview"
+    );
     assert_eq!(gpu_preview(&mut cache, &recipe), 13 * 9 * 2);
 }
 

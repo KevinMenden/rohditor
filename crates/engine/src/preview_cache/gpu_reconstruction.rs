@@ -21,7 +21,7 @@ impl SpatialCache {
     ///
     /// A recipe with **Local detail** also gets `None`. Its copies are developed from the camera
     /// source that the CPU keeps when it develops the photo, and would each start over without it.
-    pub(super) fn read_back_reconstruction(
+    pub fn read_back_reconstruction(
         &self,
         cpu: &CpuPipeline,
         frame: &RawFrame,
