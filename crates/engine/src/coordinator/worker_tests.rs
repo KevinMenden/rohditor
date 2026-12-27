@@ -420,6 +420,7 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
     };
     let pipeline = CpuPipeline::default();
 
+    let _guard = crate::preview_cache::test_support::gpu_test_guard();
     let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
     let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
@@ -567,6 +568,7 @@ fn auto_white_balance_estimates_the_neutral_of_the_whole_photo() {
 #[test]
 #[ignore = "requires a GPU adapter; a picker next to GPU previews"]
 fn a_white_balance_pick_keeps_what_the_gpu_developed_and_its_own_base() {
+    let _guard = crate::preview_cache::test_support::gpu_test_guard();
     let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
     let (device, queue) =
         pollster::block_on(adapter.request_device(&Default::default())).expect("device");

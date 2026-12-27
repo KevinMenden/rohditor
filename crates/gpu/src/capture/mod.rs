@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 mod detail;
 #[cfg(test)]
 mod detail_tests;
+mod from_resident;
 mod in_place;
 #[cfg(test)]
 mod in_place_tests;
@@ -29,6 +30,8 @@ mod resources;
 mod tests;
 use resident::ResidentLoader;
 use resources::{Resources, TilePlan};
+
+const MAXIMUM_TILE_EDGE: usize = 512;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CaptureMetrics {
@@ -90,7 +93,7 @@ impl GpuCaptureProcessor {
             pipeline,
             detail,
             budget: MemoryPool::Preview.budget(),
-            maximum_tile_edge: 512,
+            maximum_tile_edge: MAXIMUM_TILE_EDGE,
         })
     }
 

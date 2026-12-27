@@ -10,10 +10,12 @@ use rohditor_raw::RawFrame;
 use super::{GpuSensorNoise, GpuSensorProcessor, normalize::invalid};
 use crate::{GpuCapturedSource, GpuPreviewError, SpatialMetrics};
 
+/// Camera planes developed from a RAW, up to the detail stage. A clone shares the planes.
+#[derive(Clone)]
 pub struct GpuDevelopedSource {
-    captured: GpuCapturedSource,
-    metadata: SensorCameraMetadata,
-    diagnostics: HighlightDiagnostics,
+    pub(super) captured: GpuCapturedSource,
+    pub(super) metadata: SensorCameraMetadata,
+    pub(super) diagnostics: HighlightDiagnostics,
 }
 
 impl GpuDevelopedSource {
@@ -65,18 +67,12 @@ impl GpuSensorProcessor {
             )
     }
 
-    /// Develop `frame` up to the detail stage of `recipe`. `noise` saves measuring the noise
-    /// again when the same photo is developed with other detail settings.
-    pub fn develop(
-        &self,
-        cpu: &CpuPipeline,
+    /// What `recipe` develops `frame` with, or why the GPU cannot.
+    pub(super) fn supported_metadata(
         frame: &RawFrame,
         recipe: &EditRecipe,
         options: PreviewOptions,
-        noise: &mut GpuSensorNoise,
-        cancellation: &CancellationToken,
-    ) -> Result<(GpuDevelopedSource, SpatialMetrics), GpuPreviewError> {
-        super::normalize::check_cancel(cancellation)?;
+    ) -> Result<SensorCameraMetadata, GpuPreviewError> {
         if let Some(reason) = rohditor_core::cpu_only_stage_reason(recipe) {
             return Err(GpuPreviewError::UnsupportedEdits {
                 reason: reason.to_owned(),
@@ -98,6 +94,22 @@ impl GpuSensorProcessor {
                 },
             });
         }
+        Ok(metadata)
+    }
+
+    /// Develop `frame` up to the detail stage of `recipe`. `noise` saves measuring the noise
+    /// again when the same photo is developed with other detail settings.
+    pub fn develop(
+        &self,
+        cpu: &CpuPipeline,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+        noise: &mut GpuSensorNoise,
+        cancellation: &CancellationToken,
+    ) -> Result<(GpuDevelopedSource, SpatialMetrics), GpuPreviewError> {
+        super::normalize::check_cancel(cancellation)?;
+        let metadata = Self::supported_metadata(frame, recipe, options)?;
         let contract = metadata.detail_contract().map_err(pipeline_error)?;
         let (normalized, normalization) = self.normalize(
             frame,
@@ -161,7 +173,7 @@ impl GpuSensorProcessor {
     }
 }
 
-fn pipeline_error(error: rohditor_core::PipelineError) -> GpuPreviewError {
+pub(super) fn pipeline_error(error: rohditor_core::PipelineError) -> GpuPreviewError {
     if matches!(error, rohditor_core::PipelineError::Cancelled) {
         GpuPreviewError::Cancelled
     } else {

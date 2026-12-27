@@ -76,6 +76,24 @@ impl TilePlan {
         Ok(plan)
     }
 
+    /// Tiles read from resident planes that stay, or `OverBudget` unless they can have their full
+    /// size: with smaller ones the halos would cost more than keeping the input saves.
+    pub(crate) fn new_from_resident(
+        width: usize,
+        height: usize,
+        contract: &DetailContract,
+        budget: u64,
+        limits: &wgpu::Limits,
+        maximum: usize,
+    ) -> Result<Self, GpuPreviewError> {
+        let plan = |budget| Self::new_generated(width, height, contract, budget, limits, maximum);
+        let (full, fitting) = (plan(u64::MAX)?, plan(budget)?);
+        if fitting.edge < full.edge {
+            return Err(over_budget());
+        }
+        Ok(fitting)
+    }
+
     /// `gpu_bytes_per_pixel` excludes the scratch planes, which depend on
     /// the contract.
     #[allow(clippy::too_many_arguments)]

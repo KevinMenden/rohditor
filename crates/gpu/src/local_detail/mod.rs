@@ -99,6 +99,16 @@ impl GpuPreviewSource {
         self.detail_copies.clear();
     }
 
+    /// Free the copies that `recipe` does not blend in. The source then only serves recipes with
+    /// the detail settings of the others.
+    pub fn drop_unused_detail_copies(&mut self, recipe: &EditRecipe) {
+        let needed = local_detail_variants(recipe);
+        self.detail_copies.retain(|copy| {
+            let work = copy.description.detail();
+            (needed.iter()).any(|settings| DetailProvenance::for_settings(*settings) == work)
+        });
+    }
+
     /// Whether the source holds every copy that `recipe` blends in.
     pub(crate) fn has_detail_copies(&self, recipe: &EditRecipe) -> bool {
         copies_for_recipe(&self.detail_copies, recipe, |copy| {

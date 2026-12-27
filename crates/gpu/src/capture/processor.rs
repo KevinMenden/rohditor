@@ -42,7 +42,7 @@ impl GpuCaptureProcessor {
     /// Share the exact capture passes between CPU uploads and GPU-generated
     /// tiles. The producer fills just one halo-expanded input buffer.
     #[allow(clippy::too_many_arguments)]
-    fn process_resident_tiles(
+    pub(super) fn process_resident_tiles(
         &self,
         dimensions: (usize, usize),
         contract: &DetailContract,
