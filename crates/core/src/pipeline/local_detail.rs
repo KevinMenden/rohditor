@@ -19,7 +19,9 @@ use super::camera_source::{complete_camera_source, prepare_camera_source};
 use super::memory::LocalWorkHeld;
 use super::prepare::{DemosaicedBase, prepare_demosaiced_preview_owned};
 use super::types::PreviewOptions;
-use crate::base_render::{LocalDetailImage, images_bytes, local_detail_variant_index};
+use crate::base_render::{
+    LocalDetailImage, images_bytes, local_detail_variant_index, local_detail_variants,
+};
 use crate::cpu::{LocalStage, RefineSource, RowAlphas};
 use crate::{CancellationToken, CpuPipeline, PipelineError};
 
@@ -46,10 +48,7 @@ pub(super) fn prepare_base(
     cancellation: &CancellationToken,
 ) -> Result<DemosaicedBase, PipelineError> {
     recipe.validate()?;
-    let variants: Vec<EditRecipe> = variants
-        .iter()
-        .map(|settings| recipe.with_detail_settings(*settings))
-        .collect();
+    let variants = variant_recipes(recipe, variants);
     let (plan, peak) = CopyPlan::choose(
         frame,
         recipe,
@@ -73,6 +72,31 @@ pub(super) fn prepare_base(
     };
     base.preparation_peak_bytes = base.preparation_peak_bytes.max(peak);
     Ok(base)
+}
+
+/// The highest live total of developing `frame` for an export and running its adjustments, known
+/// before anything is allocated. The output step is not in it.
+pub(super) fn planned_export_peak(
+    pipeline: &CpuPipeline,
+    frame: &RawFrame,
+    recipe: &EditRecipe,
+    options: PreviewOptions,
+) -> Result<usize, PipelineError> {
+    let plugins = &pipeline.assets.plugins;
+    let variants = variant_recipes(recipe, &local_detail_variants(recipe));
+    if variants.is_empty() {
+        return CopyPlan::peak_without_copies(frame, recipe, options, plugins);
+    }
+    let held = LocalWorkHeld::UntilAdjusted;
+    CopyPlan::choose(frame, recipe, options, &variants, plugins, held).map(|(_, peak)| peak)
+}
+
+/// The recipe every copy of `variants` is developed with.
+fn variant_recipes(recipe: &EditRecipe, variants: &[DetailSettings]) -> Vec<EditRecipe> {
+    variants
+        .iter()
+        .map(|settings| recipe.with_detail_settings(*settings))
+        .collect()
 }
 
 /// Develops the copies, then the base, which can so consume the camera source in place. They

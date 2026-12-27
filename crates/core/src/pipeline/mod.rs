@@ -6,6 +6,7 @@ mod camera_source;
 mod defringe;
 mod detail;
 mod detail_contract;
+mod export_memory;
 mod extended_export;
 mod gain_map_export;
 mod headroom_overlay;

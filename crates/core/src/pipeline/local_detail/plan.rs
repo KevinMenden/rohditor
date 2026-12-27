@@ -102,6 +102,26 @@ impl CopyPlan {
         peak(last.0, last.1)
     }
 
+    /// The highest live total of developing a photo without copies and running its adjustments, for
+    /// an export.
+    pub(super) fn peak_without_copies(
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+        plugins: &PluginSet,
+    ) -> Result<usize, PipelineError> {
+        // The one plan that counts the demosaic itself. The others count a kept source for it.
+        Self::Compact.peak(
+            frame,
+            recipe,
+            options,
+            &[],
+            plugins,
+            SMALL_PARTS_BYTES,
+            true,
+        )
+    }
+
     /// The highest live total of all steps, including the render of the base and `render_room` next
     /// to it. Every copy is developed next to the RAW and the finished copies, the base next to the
     /// RAW and all copies. The stages choose their scratch by the memory left then.

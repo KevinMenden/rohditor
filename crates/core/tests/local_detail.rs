@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use rohditor_core::{
     CPU_WORKING_SET_LIMIT_BYTES, CpuPipeline, DitherMode, ExportColorSpace, ExportImage,
-    OutputBitDepth, OutputSize, PipelineError, PreviewOptions, RenderOptions,
-    local_detail_variants,
+    ExportSettings, OutputBitDepth, OutputMedium, OutputSharpening, OutputSharpeningStrength,
+    OutputSize, PipelineError, PreviewOptions, RenderOptions, local_detail_variants,
 };
 use rohditor_edit::{
     EditRecipe, LinearGradient, LocalDetail, LocalSettings, MaskComponent, MaskLayer, MaskMode,
@@ -583,5 +583,67 @@ fn a_detail_slider_does_not_measure_the_noise_again() -> Result<(), Box<dyn Erro
         pipeline.complete_camera_source(source.capture_cpu(&token)?, &token)
     };
     assert_eq!(develop(moved)?.image(), develop(fresh)?.image());
+    Ok(())
+}
+
+/// What `render_export` finds it held, against what is planned before it starts.
+#[test]
+fn the_planned_memory_of_an_export_covers_the_export() -> Result<(), Box<dyn Error>> {
+    // Large enough that the fixed room for small parts does not hide the images.
+    let frame = frame_of(1600, 1200);
+    let plain = EditRecipe::default();
+    let mut denoised = plain.clone();
+    denoised.noise_reduction.chroma = 0.5;
+    denoised.noise_reduction.luminance = 0.5;
+    let mut defringed = plain.clone();
+    defringed.defringe.purple_amount = 0.5;
+    let mut clarity = plain.clone();
+    clarity.presence.clarity = 0.5;
+    let local = LocalDetail {
+        luminance_noise: 0.5,
+        ..LocalDetail::default()
+    };
+    let masked = with_layer(plain.clone(), local);
+
+    let sharpened = ExportSettings {
+        sharpening: Some(OutputSharpening {
+            medium: OutputMedium::Screen,
+            strength: OutputSharpeningStrength::Standard,
+        }),
+        ..ExportSettings::default()
+    };
+    let small = ExportSettings {
+        size: OutputSize::LongEdge { pixels: 1000 },
+        ..ExportSettings::default()
+    };
+    let original = ExportSettings::default();
+    let cases = [
+        ("plain", &plain, &original),
+        ("sharpened", &plain, &sharpened),
+        ("resized", &plain, &small),
+        ("denoised", &denoised, &original),
+        ("defringed", &defringed, &original),
+        ("clarity", &clarity, &original),
+        ("local noise reduction", &masked, &original),
+    ];
+    let pipeline = CpuPipeline::default();
+    for (name, recipe, settings) in cases {
+        let options = RenderOptions::default();
+        let planned = pipeline.export_working_set_bytes(&frame, recipe, options, settings)?;
+        let result = pipeline.render_export(
+            &frame,
+            recipe,
+            options,
+            settings.format.bit_depth(),
+            settings.dithering,
+            settings.size,
+            settings.sharpening,
+            settings.color_space,
+        )?;
+        let held = result.memory.estimated_peak_bytes;
+        println!("{name}: planned {planned}, held {held}");
+        assert!(planned >= held, "{name}: planned {planned}, held {held}");
+        assert!(planned < held * 2, "{name}: planned {planned}, held {held}");
+    }
     Ok(())
 }

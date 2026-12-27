@@ -4,10 +4,15 @@
 //! [`BatchExport`] and polls its [`BatchEvent`]s (it is woken through the same
 //! [`WakeFn`] as the other workers).
 //!
-//! * Photos are processed strictly in order on one background thread, which
+//! * Photos are developed strictly in order on one background thread, which
 //!   keeps a single [`rohditor_gpu::FallbackExporter`] for the whole batch so
-//!   the GPU device and its buffers are reused. Only the photo being exported
-//!   is held in memory.
+//!   the GPU device and its buffers are reused.
+//! * A developed photo is encoded and written on a second thread while the
+//!   next one develops. So at most one developed image is held next to the
+//!   photo being developed, and only when both fit within
+//!   [`rohditor_core::CPU_WORKING_SET_LIMIT_BYTES`]; otherwise the next photo
+//!   waits for the file. The events still come in photo order: those of a
+//!   photo wait until the one before it is finished.
 //! * Output paths are planned up front with [`rohditor_core::BatchPlanner`], so
 //!   a photo's sequence number depends only on its position and two photos
 //!   never write the same file. A file that someone else creates after the
@@ -15,17 +20,21 @@
 //!   photo fails with "already exists" and the batch carries on.
 //! * A photo that fails (corrupt RAW, unreadable sidecar, write error, even a
 //!   panic) is reported and the batch carries on.
-//! * [`BatchExport::cancel`] stops before the next stage of the current photo;
-//!   the output is only written at the very end, transactionally, so no
-//!   partial file is left behind.
+//! * [`BatchExport::cancel`] stops before the next stage of the current photo.
+//!   A file that is already being written is finished (unless a plugin encodes
+//!   it), and the photo developed next to it is dropped. The output is only
+//!   written at the very end, transactionally, so no partial file is left
+//!   behind.
 //!
 //! The batch runs on its own thread, not the single-photo export worker, so a
 //! long batch never blocks an interactive export or the previews.
 
 mod naming;
+mod reporter;
 mod runner;
 #[cfg(test)]
 mod tests;
+mod writer;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -143,6 +152,8 @@ pub enum FileOutcome {
         /// The exact recipe used, so frontends can explain unavailable plugin edits.
         edit_recipe: Box<rohditor_edit::EditRecipe>,
         processor: Processor,
+        /// From the start of the photo to its finished file. Photos overlap, so these add up to
+        /// more than the time of the batch.
         elapsed: Duration,
         /// Set when the photo was exported without the LUT of its recipe.
         lut_warning: Option<LutWarning>,

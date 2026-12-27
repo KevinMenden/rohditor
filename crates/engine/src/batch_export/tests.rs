@@ -29,10 +29,10 @@ static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 /// A scratch folder holding stand-ins for RAW files. The fake decoder never
 /// reads them; they only need to exist so the sidecar lives next to them.
-struct TestDirectory(PathBuf);
+pub(super) struct TestDirectory(PathBuf);
 
 impl TestDirectory {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let id = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("rohditor-batch-export-{}-{id}", std::process::id()));
@@ -46,7 +46,7 @@ impl TestDirectory {
         path
     }
 
-    fn output(&self, name: &str) -> PathBuf {
+    pub(super) fn output(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 
@@ -76,6 +76,8 @@ struct FakeDecoder {
     panicking: Vec<&'static str>,
     /// What every file holds instead of [`fake_frame`] without a preview.
     photo: Option<(RawFrame, EncodedPreview)>,
+    /// Opening this file waits until the flag is set.
+    waiting: Option<(&'static str, Arc<AtomicBool>)>,
     decoded: Mutex<Vec<String>>,
     decodes: AtomicUsize,
 }
@@ -98,6 +100,9 @@ impl RawDecoder for FakeDecoder {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         self.decoded.lock().unwrap().push(name.clone());
         self.decodes.fetch_add(1, Ordering::Relaxed);
+        if let Some((_, open)) = (self.waiting.as_ref()).filter(|(waiting, _)| *waiting == name) {
+            wait_until(|| open.load(Ordering::Relaxed));
+        }
         if self.panicking.contains(&name.as_str()) {
             panic!("decoder bug on {name}");
         }
@@ -112,6 +117,14 @@ impl RawDecoder for FakeDecoder {
             None => (fake_frame(), None),
         };
         Ok(Box::new(FakeSession { frame, preview }))
+    }
+}
+
+fn wait_until(condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !condition() {
+        assert!(Instant::now() < deadline, "nothing happened for a minute");
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -134,7 +147,7 @@ impl RawSession for FakeSession {
     }
 }
 
-fn fake_frame() -> RawFrame {
+pub(super) fn fake_frame() -> RawFrame {
     let (width, height) = (4, 4);
     // Asymmetric, so a wrong layout would show.
     let mosaic: Vec<u16> = (0..width * height)
@@ -207,7 +220,7 @@ fn run_with(
     naming: ExportNaming,
     photos: &[PathBuf],
     cancel: &AtomicBool,
-    on_event: impl FnMut(&BatchEvent),
+    on_event: impl FnMut(&BatchEvent) + Send,
 ) -> (Vec<BatchEvent>, BatchSummary) {
     run_with_settings(
         decoder,
@@ -225,7 +238,7 @@ fn run_with_settings(
     naming: ExportNaming,
     photos: &[PathBuf],
     cancel: &AtomicBool,
-    mut on_event: impl FnMut(&BatchEvent),
+    mut on_event: impl FnMut(&BatchEvent) + Send,
 ) -> (Vec<BatchEvent>, BatchSummary) {
     let request = BatchRequest {
         photos: photos
@@ -762,7 +775,8 @@ fn cancelling_between_photos_leaves_the_rest_untouched() {
     assert_eq!(summary.files.len(), 1);
     assert_eq!(summary.exported(), 1);
     assert_eq!(summary.not_exported_after_cancel(), 2);
-    assert_eq!(decoder.decoded(), ["a.arw"], "later photos are not opened");
+    // The next photo may be in work already when the first one is finished, but nothing comes of it.
+    assert!(!decoder.decoded().contains(&"c.arw".to_owned()));
     assert_eq!(directory.files_with_extension("png"), ["a-edited.png"]);
 }
 
@@ -807,6 +821,48 @@ fn cancelling_inside_a_photo_leaves_no_output_for_it() {
 }
 
 #[test]
+fn a_write_can_fail_while_the_next_photo_is_developing() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw"].map(|name| directory.photo(name));
+    let first_failed = Arc::new(AtomicBool::new(false));
+    // The second photo is only opened to the end once the failure of the first is reported.
+    let decoder = Arc::new(FakeDecoder {
+        waiting: Some(("b.arw", Arc::clone(&first_failed))),
+        ..FakeDecoder::default()
+    });
+    let taken = directory.output("a-edited.png");
+
+    let (events, summary) = run_with(
+        &decoder,
+        naming(CollisionPolicy::Skip),
+        &photos,
+        &AtomicBool::new(false),
+        |event| match event {
+            // Taken by someone else after the planning.
+            BatchEvent::FileStarted { index: 0, .. } => {
+                fs::write(&taken, b"written meanwhile").unwrap();
+            }
+            BatchEvent::FileFinished { index: 0, .. } => {
+                first_failed.store(true, Ordering::Relaxed);
+            }
+            _ => {}
+        },
+    );
+
+    assert!(matches!(
+        outcomes(&summary)[0],
+        FileOutcome::Failed { reason } if reason.contains("already exists")
+    ));
+    assert!(exported(outcomes(&summary)[1]));
+    assert!(!summary.cancelled);
+    assert_eq!(fs::read(&taken).unwrap(), b"written meanwhile");
+    let position = |wanted: fn(&BatchEvent) -> bool| events.iter().position(wanted).unwrap();
+    let finished = position(|event| matches!(event, BatchEvent::FileFinished { index: 0, .. }));
+    let started = position(|event| matches!(event, BatchEvent::FileStarted { index: 1, .. }));
+    assert!(finished < started, "events come in photo order");
+}
+
+#[test]
 fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
     let pipeline = || CpuPipeline::default();
     let decoder: Arc<dyn RawDecoder> = Arc::new(FakeDecoder::default());
@@ -848,6 +904,15 @@ fn a_batch_without_photos_or_with_a_bad_subfolder_does_not_start() {
     assert!(matches!(bad, Err(BatchError::Naming(_))));
 }
 
+fn wait_until_finished(batch: &BatchExport, events: &mut Vec<BatchEvent>) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !matches!(events.last(), Some(BatchEvent::Finished(_))) {
+        events.extend(batch.try_events());
+        assert!(Instant::now() < deadline, "the batch did not finish");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn a_started_batch_reports_events_and_wakes_the_frontend() {
     let directory = TestDirectory::new();
@@ -884,13 +949,8 @@ fn a_started_batch_reports_events_and_wakes_the_frontend() {
     )
     .unwrap();
     // Keep every event, not just the last one.
-    let deadline = Instant::now() + Duration::from_secs(60);
     let mut events = Vec::new();
-    while !matches!(events.last(), Some(BatchEvent::Finished(_))) {
-        events.extend(batch.try_events());
-        assert!(Instant::now() < deadline, "the batch did not finish");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_until_finished(&batch, &mut events);
     let Some(BatchEvent::Finished(summary)) = events.last().cloned() else {
         unreachable!("the loop ends on Finished");
     };
@@ -1520,6 +1580,40 @@ fn cancelling_a_batch_interrupts_a_plugin_that_is_encoding() {
     assert_eq!(summary.files.len(), 1);
     assert_eq!(summary.files[0].outcome, FileOutcome::Cancelled);
     assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 2);
+}
+
+#[test]
+fn cancelling_while_a_photo_is_written_drops_the_one_developed_next_to_it() {
+    let directory = TestDirectory::new();
+    let photos = ["a.arw", "b.arw", "c.arw"].map(|name| directory.photo(name));
+    // Encoding with this format only ends when it is cancelled.
+    let (plugins, format) = fixture_export_format("spin");
+    let decoder = Arc::new(FakeDecoder::default());
+    let batch = BatchExport::start(
+        plugin_format_request(format, &photos),
+        CpuPipeline::default().with_plugins(plugins),
+        decoder.clone(),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    wait_until(|| decoder.decoded().contains(&"b.arw".to_owned()));
+    batch.cancel();
+
+    let mut events = Vec::new();
+    wait_until_finished(&batch, &mut events);
+    let Some(BatchEvent::Finished(summary)) = events.last() else {
+        unreachable!("the wait ends on Finished");
+    };
+    assert!(summary.cancelled);
+    assert_eq!(outcomes(summary), [&FileOutcome::Cancelled]);
+    assert_eq!(summary.not_exported_after_cancel(), 3);
+    assert!(
+        !(events.iter()).any(|event| matches!(event, BatchEvent::FileStarted { index: 1, .. })),
+        "the second photo is not reported"
+    );
+    assert!(!decoder.decoded().contains(&"c.arw".to_owned()));
+    // Only the three photos: neither an output nor a temporary file.
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 3);
 }
 
 #[test]
