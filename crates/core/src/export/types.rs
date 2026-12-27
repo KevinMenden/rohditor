@@ -427,6 +427,15 @@ impl ExportImage {
         }
     }
 
+    /// Bytes of the samples.
+    #[must_use]
+    pub fn buffer_bytes(&self) -> usize {
+        match self {
+            Self::Rgb8(image) => size_of_val(image.data()),
+            Self::Rgb16(image) => size_of_val(image.data()),
+        }
+    }
+
     #[must_use]
     pub const fn bit_depth(&self) -> OutputBitDepth {
         match self {

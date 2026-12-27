@@ -6,13 +6,14 @@ use std::error::Error;
 use std::sync::Arc;
 
 use rohditor_core::{
-    CPU_WORKING_SET_LIMIT_BYTES, CpuPipeline, DitherMode, ExportColorSpace, ExportImage,
-    OutputBitDepth, OutputSize, PipelineError, PreviewOptions, RenderOptions,
-    local_detail_variants,
+    CPU_WORKING_SET_LIMIT_BYTES, CpuPipeline, DitherMode, ExportColorSpace, ExportFormat,
+    ExportImage, ExportSettings, OutputBitDepth, OutputMedium, OutputSharpening,
+    OutputSharpeningStrength, OutputSize, PipelineError, PreviewOptions, RenderOptions,
+    TiffCompression, local_detail_variants,
 };
 use rohditor_edit::{
     EditRecipe, LinearGradient, LocalDetail, LocalSettings, MaskComponent, MaskLayer, MaskMode,
-    MaskPoint, MaskShape,
+    MaskPoint, MaskShape, NormalizedCropRect,
 };
 use rohditor_image::{CameraColorMatrix, CameraMatrixOrigin, DisplayRgbImage, Orientation};
 use rohditor_raw::{
@@ -583,5 +584,111 @@ fn a_detail_slider_does_not_measure_the_noise_again() -> Result<(), Box<dyn Erro
         pipeline.complete_camera_source(source.capture_cpu(&token)?, &token)
     };
     assert_eq!(develop(moved)?.image(), develop(fresh)?.image());
+    Ok(())
+}
+
+/// What `render_export` finds it held, against what is planned before it starts.
+#[test]
+fn the_planned_memory_of_an_export_covers_the_export() -> Result<(), Box<dyn Error>> {
+    // Large enough that the fixed room for small parts does not hide the images.
+    let frame = frame_of(1600, 1200);
+    let plain = EditRecipe::default();
+    let mut denoised = plain.clone();
+    denoised.noise_reduction.chroma = 0.5;
+    denoised.noise_reduction.luminance = 0.5;
+    let mut defringed = plain.clone();
+    defringed.defringe.purple_amount = 0.5;
+    let mut clarity = plain.clone();
+    clarity.presence.clarity = 0.5;
+    let local = LocalDetail {
+        luminance_noise: 0.5,
+        ..LocalDetail::default()
+    };
+    let masked = with_layer(plain.clone(), local);
+
+    let sharpened = ExportSettings {
+        sharpening: Some(OutputSharpening {
+            medium: OutputMedium::Screen,
+            strength: OutputSharpeningStrength::Standard,
+        }),
+        ..ExportSettings::default()
+    };
+    let small = ExportSettings {
+        size: OutputSize::LongEdge { pixels: 1000 },
+        ..ExportSettings::default()
+    };
+    let original = ExportSettings::default();
+    let sixteen_bit = ExportSettings {
+        format: ExportFormat::Tiff {
+            bit_depth: OutputBitDepth::Sixteen,
+            compression: TiffCompression::None,
+        },
+        ..ExportSettings::default()
+    };
+    // Turned and cut off-center, so that mixed up sides would show in the resize.
+    let mut cropped = plain.clone();
+    cropped.geometry.orientation_override = Some(Orientation::Rotate90);
+    cropped.geometry.crop = Some(NormalizedCropRect {
+        left: 0.1,
+        top: 0.0,
+        right: 0.9,
+        bottom: 0.7,
+    });
+    let gain_map = ExportSettings {
+        format: ExportFormat::GainMapJpeg {
+            quality: 90,
+            headroom_stops: 2,
+        },
+        ..ExportSettings::default()
+    };
+    let cases = [
+        ("16 bit", &plain, &sixteen_bit),
+        ("cropped and resized", &cropped, &small),
+        ("gain map", &plain, &gain_map),
+        ("denoised gain map", &denoised, &gain_map),
+        ("plain", &plain, &original),
+        ("sharpened", &plain, &sharpened),
+        ("resized", &plain, &small),
+        ("denoised", &denoised, &original),
+        ("defringed", &defringed, &original),
+        ("clarity", &clarity, &original),
+        ("local noise reduction", &masked, &original),
+    ];
+    let pipeline = CpuPipeline::default();
+    for (name, recipe, settings) in cases {
+        let options = RenderOptions::default();
+        let planned = pipeline.export_working_set_bytes(&frame, recipe, options, settings)?;
+        let memory = if let ExportFormat::GainMapJpeg { headroom_stops, .. } = settings.format {
+            let headroom = f32::from(headroom_stops);
+            pipeline
+                .render_gain_map_export(
+                    &frame,
+                    recipe,
+                    options,
+                    settings.dithering,
+                    settings.size,
+                    settings.color_space,
+                    headroom,
+                )?
+                .memory
+        } else {
+            pipeline
+                .render_export(
+                    &frame,
+                    recipe,
+                    options,
+                    settings.format.bit_depth(),
+                    settings.dithering,
+                    settings.size,
+                    settings.sharpening,
+                    settings.color_space,
+                )?
+                .memory
+        };
+        let held = memory.estimated_peak_bytes;
+        println!("{name}: planned {planned}, held {held}");
+        assert!(planned >= held, "{name}: planned {planned}, held {held}");
+        assert!(planned < held * 2, "{name}: planned {planned}, held {held}");
+    }
     Ok(())
 }

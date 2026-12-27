@@ -145,6 +145,20 @@ pub(super) fn validate_base_working_set(
     highlight_method: HighlightMethod,
     optics_enabled: bool,
 ) -> Result<(), PipelineError> {
+    validate_working_set(base_working_set_bytes(
+        frame,
+        highlight_method,
+        optics_enabled,
+    )?)
+}
+
+/// Peak bytes of developing the full-resolution base when no detail filter or defringe runs, so
+/// optics makes a whole second image.
+pub(super) fn base_working_set_bytes(
+    frame: &RawFrame,
+    highlight_method: HighlightMethod,
+    optics_enabled: bool,
+) -> Result<usize, PipelineError> {
     let full_pixels = frame
         .info
         .width
@@ -183,10 +197,9 @@ pub(super) fn validate_base_working_set(
         .checked_add(linear_bytes)
         .and_then(|bytes| bytes.checked_add(optics_scratch_bytes))
         .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
-    let working_bytes = decoded_raw_bytes
+    decoded_raw_bytes
         .checked_add(image_peak.max(highlight_peak).max(optics_peak))
-        .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))?;
-    validate_working_set(working_bytes)
+        .ok_or_else(|| dimension_overflow(frame.info.width, frame.info.height))
 }
 
 pub(super) fn validate_preview_working_set(
@@ -367,22 +380,22 @@ impl DevelopmentBuffers {
 
 /// Buffers of the output step, from the adjusted linear image to the display samples, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct OutputBuffers {
+pub(super) struct OutputBuffers {
     /// The adjusted linear image.
-    linear: usize,
+    pub(super) linear: usize,
     /// What a resize needs next to `linear`; 0 without one.
-    resize: usize,
-    output_dimensions: (usize, usize),
+    pub(super) resize: usize,
+    pub(super) output_dimensions: (usize, usize),
     /// The output samples.
-    display: usize,
+    pub(super) display: usize,
     /// Output sharpening, which needs the output as encoded floats first.
-    sharpening: bool,
+    pub(super) sharpening: bool,
 }
 
 impl OutputBuffers {
     /// The highest live total of the steps, each of which frees what the next one does not need:
     /// the resize frees the linear image, and encoding for sharpening frees its source.
-    fn peak(&self) -> Result<usize, PipelineError> {
+    pub(super) fn peak(&self) -> Result<usize, PipelineError> {
         let (width, height) = self.output_dimensions;
         let overflow = || dimension_overflow(width, height);
         let output_floats = width
