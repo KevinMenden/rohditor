@@ -150,18 +150,24 @@ pub(crate) fn apply_adjustments_with_local(
 ) -> Result<(), PipelineError> {
     let local_presence =
         apply_per_pixel_adjustments(image, recipe, local, rendition, assets, cancellation)?;
+    apply_post_per_pixel_adjustments(image, recipe, local_presence.as_ref(), assets, cancellation)
+}
+
+/// Plugin edits and presence (texture, clarity, dehaze), which follow the per-pixel chain.
+pub(crate) fn apply_post_per_pixel_adjustments(
+    image: &mut LinearRgbImage<f32>,
+    recipe: &EditRecipe,
+    local_presence: Option<&PresenceOffsets>,
+    assets: &LoadedAssets,
+    cancellation: &CancellationToken,
+) -> Result<(), PipelineError> {
     // Plugin adjustments see the rendered values of the whole frame, so they follow the
     // per-pixel chain too. The local presence offsets were measured before it and stay.
     apply_plugin_edits(image, recipe, &assets.plugins, cancellation)?;
     cancellation.checkpoint()?;
     // Texture, clarity and dehaze look at neighbourhoods, so they follow the per-pixel
     // chain (local adjustments included) rather than being part of it.
-    crate::cpu::presence::apply_recipe_presence(
-        image,
-        recipe,
-        local_presence.as_ref(),
-        cancellation,
-    )
+    crate::cpu::presence::apply_recipe_presence(image, recipe, local_presence, cancellation)
 }
 
 /// [`apply_adjustments_with_local`] for a preview that keeps the work up to the plugins in
@@ -193,7 +199,7 @@ pub(crate) fn apply_adjustments_cached(
 
 /// The adjustment stage up to the plugins. Returns the presence offsets of the mask layers, which
 /// are measured on the frame as it enters the stage.
-fn apply_per_pixel_adjustments(
+pub(crate) fn apply_per_pixel_adjustments(
     image: &mut LinearRgbImage<f32>,
     recipe: &EditRecipe,
     local: Option<&LocalStage>,

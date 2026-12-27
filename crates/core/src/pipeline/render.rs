@@ -14,8 +14,8 @@ use crate::base_render::{
     LocalWork, dimension_overflow, output_geometry, render_output, validate_working_set,
 };
 use crate::cpu::{
-    DisplayOutput, PresenceOffsets, Rendition, apply_adjustments_with_local, apply_effects,
-    render_display, render_sharpened_export,
+    DisplayOutput, PresenceOffsets, Rendition, apply_effects, apply_per_pixel_adjustments,
+    apply_post_per_pixel_adjustments, render_display, render_sharpened_export,
 };
 use crate::export_resize::resize_for_export;
 use crate::loaded_assets::{LoadedAssets, LutSet};
@@ -491,25 +491,34 @@ impl CpuPipeline {
             geometry,
             target,
             sharpening.is_some(),
-            local.bytes(),
+            local.until_adjusted_bytes(),
             LocalWorkHeld::UntilAdjusted,
         )?;
         let adjustments_started = Instant::now();
-        apply_adjustments_with_local(
+        let cancellation = CancellationToken::new();
+        let local_presence = apply_per_pixel_adjustments(
             &mut base.image,
             recipe,
             local.stage.as_ref(),
             Rendition::Sdr,
             &self.assets,
-            &CancellationToken::new(),
+            &cancellation,
         )?;
-        base.timings.adjustments = adjustments_started.elapsed();
         base.release_local_work(local);
+        apply_post_per_pixel_adjustments(
+            &mut base.image,
+            recipe,
+            local_presence.as_ref(),
+            &self.assets,
+            &cancellation,
+        )?;
+        drop(local_presence);
+        base.timings.adjustments = adjustments_started.elapsed();
         let output_started = Instant::now();
         let highlight_stats = base.highlight_stats();
         // Resizes in linear light. Takes the image, so it is freed as soon as it is not needed.
         let (mut source, mut geometry) =
-            resize_for_export(base.image, geometry, target, &CancellationToken::new())?;
+            resize_for_export(base.image, geometry, target, &cancellation)?;
         // Effects follow the output, so they run on the resized image.
         apply_effects(
             &mut source,

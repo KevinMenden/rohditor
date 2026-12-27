@@ -11,7 +11,8 @@ use super::timings::StageTimings;
 use super::types::RenderOptions;
 use crate::base_render::output_geometry;
 use crate::cpu::{
-    Rendition, apply_adjustments_with_local, apply_effects, render_extended_linear_with_geometry,
+    Rendition, apply_effects, apply_per_pixel_adjustments, apply_post_per_pixel_adjustments,
+    render_extended_linear_with_geometry,
 };
 use crate::export_resize::resize_for_export;
 use crate::highlight::HighlightDiagnostics;
@@ -78,11 +79,11 @@ impl CpuPipeline {
             geometry,
             target,
             false,
-            local.bytes(),
+            local.until_adjusted_bytes(),
             LocalWorkHeld::UntilAdjusted,
         )?;
         let adjustments_started = Instant::now();
-        apply_adjustments_with_local(
+        let local_presence = apply_per_pixel_adjustments(
             &mut base.image,
             recipe,
             local.stage.as_ref(),
@@ -90,8 +91,16 @@ impl CpuPipeline {
             &self.assets,
             &cancellation,
         )?;
-        base.timings.adjustments = adjustments_started.elapsed();
         base.release_local_work(local);
+        apply_post_per_pixel_adjustments(
+            &mut base.image,
+            recipe,
+            local_presence.as_ref(),
+            &self.assets,
+            &cancellation,
+        )?;
+        drop(local_presence);
+        base.timings.adjustments = adjustments_started.elapsed();
 
         let output_started = Instant::now();
         let (mut source, mut geometry) =
