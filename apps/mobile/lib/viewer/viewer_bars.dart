@@ -1,0 +1,141 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../edit/adjustment_format.dart';
+import '../look/app_theme.dart';
+import '../look/round_button.dart';
+import '../src/rust/api.dart';
+
+const _barHeight = 52.0;
+
+/// Above the photo: the way back and the photo's name, and [trailing] at the end.
+class ViewerTopBar extends StatelessWidget {
+  const ViewerTopBar({super.key, required this.name, this.trailing});
+
+  final String name;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: _barHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: NavigationToolbar(
+        leading: Center(
+          widthFactor: 1,
+          child: RoundButton(
+            icon: const Icon(Icons.arrow_back_ios_new),
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ),
+        middle: Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        trailing: trailing == null
+            ? null
+            : Center(widthFactor: 1, child: trailing),
+      ),
+    );
+  }
+}
+
+/// Above the photo while it is edited.
+class EditTopBar extends StatelessWidget {
+  const EditTopBar({
+    super.key,
+    required this.edit,
+    required this.chosen,
+    required this.onUndo,
+    required this.onRedo,
+    required this.onReset,
+    required this.onResetAll,
+    required this.onDone,
+  });
+
+  final EditState edit;
+  final Adjustment chosen;
+  final VoidCallback onUndo;
+  final VoidCallback onRedo;
+
+  /// Resets the [chosen] adjustment.
+  final VoidCallback onReset;
+  final VoidCallback onResetAll;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = edit.adjustments.firstWhere(
+      (state) => state.adjustment == chosen,
+    );
+    final anyChanged = edit.adjustments.any((state) => state.changed);
+    return Container(
+      height: _barHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          RoundButton(
+            icon: const Icon(Icons.undo_rounded),
+            tooltip: 'Undo',
+            onPressed: edit.canUndo ? onUndo : null,
+          ),
+          const SizedBox(width: 8),
+          RoundButton(
+            icon: const Icon(Icons.redo_rounded),
+            tooltip: 'Redo',
+            onPressed: edit.canRedo ? onRedo : null,
+          ),
+          const Spacer(),
+          PopupMenuButton<VoidCallback>(
+            icon: const Icon(Icons.more_horiz),
+            tooltip: 'More',
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: onReset,
+                enabled: state.changed,
+                child: Text('Reset ${state.name}'),
+              ),
+              PopupMenuItem(
+                value: onResetAll,
+                enabled: anyChanged,
+                child: const Text('Reset all'),
+              ),
+            ],
+          ),
+          TextButton(
+            onPressed: onDone,
+            child: const Text(
+              'Done',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The main action of the viewer.
+class EditButton extends StatelessWidget {
+  const EditButton({super.key, required this.onPressed, this.small = false});
+
+  final VoidCallback onPressed;
+
+  /// For the top bar of a phone held sideways.
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        minimumSize: small ? const Size(72, 40) : const Size(112, 48),
+        backgroundColor: AppColors.accent,
+      ),
+      child: const Text('Edit'),
+    );
+  }
+}

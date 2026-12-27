@@ -70,6 +70,7 @@ pub(crate) fn states(recipe: &EditRecipe, defaults: &EditRecipe) -> Vec<Adjustme
                 minimum: range.minimum.into(),
                 maximum: range.maximum.into(),
                 neutral: range.neutral.into(),
+                initial: parameter.get(defaults, defaults).into(),
                 changed: is_changed(parameter, recipe, defaults),
             }
         })

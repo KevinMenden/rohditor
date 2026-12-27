@@ -98,10 +98,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock dco_decode_box_autoadd_edit_lock(dynamic raw);
 
   @protected
-  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+  double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
-  PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw);
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -161,19 +161,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock? dco_decode_opt_box_autoadd_edit_lock(dynamic raw);
 
   @protected
-  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
-  PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw);
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   Photo dco_decode_photo(dynamic raw);
-
-  @protected
-  PhotoLabel dco_decode_photo_label(dynamic raw);
 
   @protected
   RenderedPhoto dco_decode_rendered_photo(dynamic raw);
@@ -271,10 +268,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock sse_decode_box_autoadd_edit_lock(SseDeserializer deserializer);
 
   @protected
-  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer);
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -342,21 +339,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock? sse_decode_opt_box_autoadd_edit_lock(SseDeserializer deserializer);
 
   @protected
-  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
-    SseDeserializer deserializer,
-  );
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   Photo sse_decode_photo(SseDeserializer deserializer);
-
-  @protected
-  PhotoLabel sse_decode_photo_label(SseDeserializer deserializer);
 
   @protected
   RenderedPhoto sse_decode_rendered_photo(SseDeserializer deserializer);
@@ -414,6 +406,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_f_64(raw.minimum),
       cst_encode_f_64(raw.maximum),
       cst_encode_f_64(raw.neutral),
+      cst_encode_f_64(raw.initial),
       cst_encode_bool(raw.changed),
     ].jsify()!;
   }
@@ -431,15 +424,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  JSAny cst_encode_box_autoadd_i_64(PlatformInt64 raw) {
+  double cst_encode_box_autoadd_f_64(double raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return cst_encode_i_64(raw);
+    return cst_encode_f_64(raw);
   }
 
   @protected
-  int cst_encode_box_autoadd_photo_label(PhotoLabel raw) {
+  JSAny cst_encode_box_autoadd_i_64(PlatformInt64 raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return cst_encode_photo_label(raw);
+    return cst_encode_i_64(raw);
   }
 
   @protected
@@ -554,15 +547,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  JSAny? cst_encode_opt_box_autoadd_i_64(PlatformInt64? raw) {
+  double? cst_encode_opt_box_autoadd_f_64(double? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return raw == null ? null : cst_encode_box_autoadd_i_64(raw);
+    return raw == null ? null : cst_encode_box_autoadd_f_64(raw);
   }
 
   @protected
-  int? cst_encode_opt_box_autoadd_photo_label(PhotoLabel? raw) {
+  JSAny? cst_encode_opt_box_autoadd_i_64(PlatformInt64? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return raw == null ? null : cst_encode_box_autoadd_photo_label(raw);
+    return raw == null ? null : cst_encode_box_autoadd_i_64(raw);
   }
 
   @protected
@@ -578,8 +571,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_String(raw.rawFile),
       cst_encode_opt_box_autoadd_u_32(raw.copy),
       cst_encode_String(raw.name),
-      cst_encode_u_8(raw.rating),
-      cst_encode_opt_box_autoadd_photo_label(raw.label),
+      cst_encode_opt_box_autoadd_f_64(raw.aspectRatio),
       cst_encode_smart_preview_status(raw.smartPreview),
       cst_encode_u_32(raw.otherVersions),
     ].jsify()!;
@@ -696,9 +688,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int cst_encode_i_32(int raw);
 
   @protected
-  int cst_encode_photo_label(PhotoLabel raw);
-
-  @protected
   int cst_encode_smart_preview_status(SmartPreviewStatus raw);
 
   @protected
@@ -801,14 +790,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_i_64(
-    PlatformInt64 self,
-    SseSerializer serializer,
-  );
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_photo_label(
-    PhotoLabel self,
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
     SseSerializer serializer,
   );
 
@@ -891,14 +877,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_i_64(
-    PlatformInt64? self,
-    SseSerializer serializer,
-  );
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_photo_label(
-    PhotoLabel? self,
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
     SseSerializer serializer,
   );
 
@@ -907,9 +890,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_photo(Photo self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_photo_label(PhotoLabel self, SseSerializer serializer);
 
   @protected
   void sse_encode_rendered_photo(RenderedPhoto self, SseSerializer serializer);
@@ -1109,20 +1089,6 @@ class RustLibWire implements BaseWire {
     int? copy,
   ) => wasmModule.wire__crate__api__read_photo(port_, raw_file, copy);
 
-  void wire__crate__api__set_label(
-    NativePortType port_,
-    String raw_file,
-    int? copy,
-    int? label,
-  ) => wasmModule.wire__crate__api__set_label(port_, raw_file, copy, label);
-
-  void wire__crate__api__set_rating(
-    NativePortType port_,
-    String raw_file,
-    int? copy,
-    int rating,
-  ) => wasmModule.wire__crate__api__set_rating(port_, raw_file, copy, rating);
-
   void wire__crate__api__thumbnail(
     NativePortType port_,
     String raw_file,
@@ -1300,20 +1266,6 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
     NativePortType port_,
     String raw_file,
     int? copy,
-  );
-
-  external void wire__crate__api__set_label(
-    NativePortType port_,
-    String raw_file,
-    int? copy,
-    int? label,
-  );
-
-  external void wire__crate__api__set_rating(
-    NativePortType port_,
-    String raw_file,
-    int? copy,
-    int rating,
   );
 
   external void wire__crate__api__thumbnail(

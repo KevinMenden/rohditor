@@ -12,7 +12,7 @@ use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
-use crate::{cloud_folders, dart_call, library, marking, thumbnail};
+use crate::{cloud_folders, dart_call, library, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -29,22 +29,11 @@ pub struct Photo {
     pub copy: Option<u32>,
     /// The file name to show, with the copy number.
     pub name: String,
-    /// Zero to five stars.
-    pub rating: u8,
-    pub label: Option<PhotoLabel>,
+    /// Width by height as the edit crops and turns it. `None` without a usable smart preview here.
+    pub aspect_ratio: Option<f64>,
     pub smart_preview: SmartPreviewStatus,
     /// How many other versions there are, from edits on two devices that could not be merged.
     pub other_versions: u32,
-}
-
-/// The color label of a photo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhotoLabel {
-    Red,
-    Yellow,
-    Green,
-    Blue,
-    Purple,
 }
 
 /// Whether a photo can be shown.
@@ -87,6 +76,8 @@ pub struct AdjustmentState {
     pub maximum: f64,
     /// The value without an effect, from which the shown percentages count.
     pub neutral: f64,
+    /// The value that a reset gives, such as the camera's temperature.
+    pub initial: f64,
     /// Whether the value is another one than a reset gives.
     pub changed: bool,
 }
@@ -100,7 +91,7 @@ pub struct EditState {
     pub can_redo: bool,
 }
 
-/// Why a photo can be shown but not edited, rated or labelled.
+/// Why a photo can be shown but not edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditLock {
     /// A newer version wrote its sidecar, which this one would damage.
@@ -247,21 +238,6 @@ pub fn thumbnail(
     thumbnail::cached(&id, long_edge, Path::new(&cache_folder))
         .map(|path| path.to_string_lossy().into_owned())
         .map_err(|error| error.to_string())
-}
-
-/// Give a photo zero to five stars.
-pub fn set_rating(raw_file: String, copy: Option<u32>, rating: u8) -> Result<(), String> {
-    marking::set_rating(&library::photo_id(raw_file, copy), rating)
-        .map_err(|error| error.to_string())
-}
-
-/// Set the color label of a photo, or take it away.
-pub fn set_label(
-    raw_file: String,
-    copy: Option<u32>,
-    label: Option<PhotoLabel>,
-) -> Result<(), String> {
-    marking::set_label(&library::photo_id(raw_file, copy), label).map_err(|error| error.to_string())
 }
 
 /// List a folder of the user's OneDrive, or the top folder without an id.

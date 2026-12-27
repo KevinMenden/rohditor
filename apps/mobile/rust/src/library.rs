@@ -9,10 +9,10 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rohditor_core::{unedited_recipe, upstream_hash};
+use rohditor_core::{smart_preview_aspect_ratio, unedited_recipe, upstream_hash};
 use rohditor_edit::EditRecipe;
 use rohditor_sidecar::{
-    PhotoId, SIDECAR_SUFFIX, list_conflict_copies, load_edit, load_marks, parse_conflict_copy_name,
+    PhotoId, SIDECAR_SUFFIX, list_conflict_copies, load_edit, parse_conflict_copy_name,
     parse_copy_sidecar_name,
 };
 use rohditor_smartpreview::{
@@ -83,8 +83,7 @@ fn raw_name(name: &OsStr) -> Option<String> {
 }
 
 fn describe(id: &PhotoId, other_versions: u32) -> Photo {
-    // Like on the desktop, a sidecar that cannot be read shows its photo unmarked.
-    let marks = load_marks(id).unwrap_or_default();
+    let (smart_preview, aspect_ratio) = smart_preview_status(id);
     let file_name = id.path().file_name().unwrap_or_default().to_string_lossy();
     Photo {
         raw_file: id.path().to_string_lossy().into_owned(),
@@ -93,32 +92,34 @@ fn describe(id: &PhotoId, other_versions: u32) -> Photo {
             Some(copy) => format!("{file_name}, {copy}"),
             None => file_name.into_owned(),
         },
-        rating: marks.rating,
-        label: marks.label.map(Into::into),
-        smart_preview: smart_preview_status(id),
+        aspect_ratio,
+        smart_preview,
         other_versions,
     }
 }
 
-fn smart_preview_status(id: &PhotoId) -> SmartPreviewStatus {
+/// Whether the photo can be shown, and if so its width by height.
+fn smart_preview_status(id: &PhotoId) -> (SmartPreviewStatus, Option<f64>) {
     let Some(path) = smart_preview_path(id.path()).filter(|path| path.exists()) else {
-        return SmartPreviewStatus::Missing;
+        return (SmartPreviewStatus::Missing, None);
     };
     let metadata = match read_smart_preview_metadata(&path) {
         Ok(metadata) => metadata,
         Err(SmartPreviewError::UnsupportedVersion { found }) if found < FORMAT_VERSION => {
-            return SmartPreviewStatus::TooOld;
+            return (SmartPreviewStatus::TooOld, None);
         }
-        Err(SmartPreviewError::UnsupportedVersion { .. }) => return SmartPreviewStatus::TooNew,
-        Err(_) => return SmartPreviewStatus::Unreadable,
+        Err(SmartPreviewError::UnsupportedVersion { .. }) => {
+            return (SmartPreviewStatus::TooNew, None);
+        }
+        Err(_) => return (SmartPreviewStatus::Unreadable, None),
     };
-    if upstream_hash(&stored_edit(id, &metadata).recipe, &metadata.demosaic)
-        == metadata.upstream_hash
-    {
+    let recipe = stored_edit(id, &metadata).recipe;
+    let status = if upstream_hash(&recipe, &metadata.demosaic) == metadata.upstream_hash {
         SmartPreviewStatus::Current
     } else {
         SmartPreviewStatus::OutOfDate
-    }
+    };
+    (status, smart_preview_aspect_ratio(&metadata, &recipe).ok())
 }
 
 /// The edit to show for a photo or virtual copy.
@@ -149,26 +150,27 @@ pub(crate) fn stored_edit(id: &PhotoId, metadata: &SmartPreviewMetadata) -> Stor
 
 #[cfg(test)]
 mod tests {
-    use rohditor_sidecar::marks::{ColorLabel, MarksChange, PhotoMarks};
-    use rohditor_sidecar::{create_copy, save_recipe, sidecar_path, update_marks};
+    use rohditor_edit::NormalizedCropRect;
+    use rohditor_sidecar::{create_copy, save_recipe, sidecar_path};
 
     use super::*;
-    use crate::api::PhotoLabel;
-    use crate::test_support::{write_smart_preview, write_unedited_smart_preview};
+    use crate::test_support::{HEIGHT, WIDTH, write_smart_preview, write_unedited_smart_preview};
 
     #[test]
-    fn a_folder_lists_photos_and_copies_with_their_marks() {
+    fn a_folder_lists_photos_and_copies_with_their_shape() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let photo = PhotoId::original(folder.path().join("b.ARW"));
         write_smart_preview(&photo);
-        update_marks(&photo, |_| PhotoMarks {
-            rating: 4,
-            label: Some(ColorLabel::Green),
-            ..PhotoMarks::default()
-        })
-        .expect("mark");
+        save_recipe(&photo, &EditRecipe::default()).expect("save");
         let copy = create_copy(&photo).expect("copy");
-        update_marks(&copy, |marks| marks.with(MarksChange::Rating(1))).expect("rate the copy");
+        let mut cropped = EditRecipe::default();
+        cropped.geometry.crop = Some(NormalizedCropRect {
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 0.5,
+        });
+        save_recipe(&copy, &cropped).expect("crop the copy");
         let without = PhotoId::original(folder.path().join("a.ARW"));
         save_recipe(&without, &EditRecipe::default()).expect("save");
         for other in [
@@ -186,15 +188,17 @@ mod tests {
         let photos = list(folder.path(), &in_cloud.map(str::to_owned)).expect("list");
         let seen: Vec<_> = photos
             .iter()
-            .map(|photo| (photo.name.as_str(), photo.rating, photo.label))
+            .map(|photo| (photo.name.as_str(), photo.aspect_ratio))
             .collect();
+        // The test photo is turned by 90 degrees.
+        let aspect = HEIGHT as f64 / WIDTH as f64;
         assert_eq!(
             seen,
             [
-                ("a.ARW", 0, None),
-                ("b.ARW", 4, Some(PhotoLabel::Green)),
-                ("b.ARW, Copy 2", 1, Some(PhotoLabel::Green)),
-                ("z.ARW", 0, None),
+                ("a.ARW", None),
+                ("b.ARW", Some(aspect)),
+                ("b.ARW, Copy 2", Some(aspect * 2.0)),
+                ("z.ARW", None),
             ]
         );
         let statuses: Vec<_> = photos.iter().map(|photo| photo.smart_preview).collect();
@@ -216,15 +220,15 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_smart_preview(&id);
-        assert_eq!(smart_preview_status(&id), SmartPreviewStatus::Current);
+        assert_eq!(smart_preview_status(&id).0, SmartPreviewStatus::Current);
 
         let mut recipe = EditRecipe::default();
         recipe.light.exposure_ev = 1.0;
         save_recipe(&id, &recipe).expect("save");
-        assert_eq!(smart_preview_status(&id), SmartPreviewStatus::Current);
+        assert_eq!(smart_preview_status(&id).0, SmartPreviewStatus::Current);
         recipe.noise_reduction.luminance = 0.5;
         save_recipe(&id, &recipe).expect("save");
-        assert_eq!(smart_preview_status(&id), SmartPreviewStatus::OutOfDate);
+        assert_eq!(smart_preview_status(&id).0, SmartPreviewStatus::OutOfDate);
 
         let path = smart_preview_path(id.path()).expect("path");
         // The version comes after the eight bytes that mark the format.
@@ -235,10 +239,10 @@ mod tests {
         ] {
             bytes[8..12].copy_from_slice(&version.to_le_bytes());
             fs::write(&path, &bytes).expect("write");
-            assert_eq!(smart_preview_status(&id), status);
+            assert_eq!(smart_preview_status(&id).0, status);
         }
         fs::write(path, "not a smart preview").expect("damage");
-        assert_eq!(smart_preview_status(&id), SmartPreviewStatus::Unreadable);
+        assert_eq!(smart_preview_status(&id).0, SmartPreviewStatus::Unreadable);
     }
 
     #[test]
@@ -254,6 +258,5 @@ mod tests {
             lock: Some(EditLock::Unreadable),
         };
         assert_eq!(stored_edit(&id, &metadata), shown);
-        assert_eq!(list(folder.path(), &[]).expect("list")[0].rating, 0);
     }
 }

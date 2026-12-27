@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 507408747;
+  int get rustContentHash => -773067115;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -155,18 +155,6 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<Photo> crateApiReadPhoto({required String rawFile, int? copy});
-
-  Future<void> crateApiSetLabel({
-    required String rawFile,
-    int? copy,
-    PhotoLabel? label,
-  });
-
-  Future<void> crateApiSetRating({
-    required String rawFile,
-    int? copy,
-    required int rating,
-  });
 
   Future<String> crateApiThumbnail({
     required String rawFile,
@@ -927,66 +915,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  Future<void> crateApiSetLabel({
-    required String rawFile,
-    int? copy,
-    PhotoLabel? label,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          var arg0 = cst_encode_String(rawFile);
-          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
-          var arg2 = cst_encode_opt_box_autoadd_photo_label(label);
-          return wire.wire__crate__api__set_label(port_, arg0, arg1, arg2);
-        },
-        codec: DcoCodec(
-          decodeSuccessData: dco_decode_unit,
-          decodeErrorData: dco_decode_String,
-        ),
-        constMeta: kCrateApiSetLabelConstMeta,
-        argValues: [rawFile, copy, label],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiSetLabelConstMeta => const TaskConstMeta(
-    debugName: "set_label",
-    argNames: ["rawFile", "copy", "label"],
-  );
-
-  @override
-  Future<void> crateApiSetRating({
-    required String rawFile,
-    int? copy,
-    required int rating,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          var arg0 = cst_encode_String(rawFile);
-          var arg1 = cst_encode_opt_box_autoadd_u_32(copy);
-          var arg2 = cst_encode_u_8(rating);
-          return wire.wire__crate__api__set_rating(port_, arg0, arg1, arg2);
-        },
-        codec: DcoCodec(
-          decodeSuccessData: dco_decode_unit,
-          decodeErrorData: dco_decode_String,
-        ),
-        constMeta: kCrateApiSetRatingConstMeta,
-        argValues: [rawFile, copy, rating],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiSetRatingConstMeta => const TaskConstMeta(
-    debugName: "set_rating",
-    argNames: ["rawFile", "copy", "rating"],
-  );
-
-  @override
   Future<String> crateApiThumbnail({
     required String rawFile,
     int? copy,
@@ -1218,15 +1146,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AdjustmentState dco_decode_adjustment_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return AdjustmentState(
       adjustment: dco_decode_adjustment(arr[0]),
       value: dco_decode_f_64(arr[1]),
       minimum: dco_decode_f_64(arr[2]),
       maximum: dco_decode_f_64(arr[3]),
       neutral: dco_decode_f_64(arr[4]),
-      changed: dco_decode_bool(arr[5]),
+      initial: dco_decode_f_64(arr[5]),
+      changed: dco_decode_bool(arr[6]),
     );
   }
 
@@ -1249,15 +1178,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
+  double dco_decode_box_autoadd_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_i_64(raw);
+    return raw as double;
   }
 
   @protected
-  PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw) {
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_photo_label(raw);
+    return dco_decode_i_64(raw);
   }
 
   @protected
@@ -1408,15 +1337,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
+    return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
   }
 
   @protected
-  PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw) {
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_photo_label(raw);
+    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
   }
 
   @protected
@@ -1429,23 +1358,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Photo dco_decode_photo(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return Photo(
       rawFile: dco_decode_String(arr[0]),
       copy: dco_decode_opt_box_autoadd_u_32(arr[1]),
       name: dco_decode_String(arr[2]),
-      rating: dco_decode_u_8(arr[3]),
-      label: dco_decode_opt_box_autoadd_photo_label(arr[4]),
-      smartPreview: dco_decode_smart_preview_status(arr[5]),
-      otherVersions: dco_decode_u_32(arr[6]),
+      aspectRatio: dco_decode_opt_box_autoadd_f_64(arr[3]),
+      smartPreview: dco_decode_smart_preview_status(arr[4]),
+      otherVersions: dco_decode_u_32(arr[5]),
     );
-  }
-
-  @protected
-  PhotoLabel dco_decode_photo_label(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return PhotoLabel.values[raw as int];
   }
 
   @protected
@@ -1655,6 +1577,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_minimum = sse_decode_f_64(deserializer);
     var var_maximum = sse_decode_f_64(deserializer);
     var var_neutral = sse_decode_f_64(deserializer);
+    var var_initial = sse_decode_f_64(deserializer);
     var var_changed = sse_decode_bool(deserializer);
     return AdjustmentState(
       adjustment: var_adjustment,
@@ -1662,6 +1585,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       minimum: var_minimum,
       maximum: var_maximum,
       neutral: var_neutral,
+      initial: var_initial,
       changed: var_changed,
     );
   }
@@ -1687,15 +1611,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_i_64(deserializer));
+    return (sse_decode_f_64(deserializer));
   }
 
   @protected
-  PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer) {
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_photo_label(deserializer));
+    return (sse_decode_i_64(deserializer));
   }
 
   @protected
@@ -1885,24 +1809,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_i_64(deserializer));
+      return (sse_decode_box_autoadd_f_64(deserializer));
     } else {
       return null;
     }
   }
 
   @protected
-  PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
-    SseDeserializer deserializer,
-  ) {
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_photo_label(deserializer));
+      return (sse_decode_box_autoadd_i_64(deserializer));
     } else {
       return null;
     }
@@ -1925,26 +1847,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_rawFile = sse_decode_String(deserializer);
     var var_copy = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_name = sse_decode_String(deserializer);
-    var var_rating = sse_decode_u_8(deserializer);
-    var var_label = sse_decode_opt_box_autoadd_photo_label(deserializer);
+    var var_aspectRatio = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_smartPreview = sse_decode_smart_preview_status(deserializer);
     var var_otherVersions = sse_decode_u_32(deserializer);
     return Photo(
       rawFile: var_rawFile,
       copy: var_copy,
       name: var_name,
-      rating: var_rating,
-      label: var_label,
+      aspectRatio: var_aspectRatio,
       smartPreview: var_smartPreview,
       otherVersions: var_otherVersions,
     );
-  }
-
-  @protected
-  PhotoLabel sse_decode_photo_label(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return PhotoLabel.values[inner];
   }
 
   @protected
@@ -2163,12 +2076,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  int cst_encode_photo_label(PhotoLabel raw) {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    return cst_encode_i_32(raw.index);
-  }
-
-  @protected
   int cst_encode_smart_preview_status(SmartPreviewStatus raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_i_32(raw.index);
@@ -2341,6 +2248,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_64(self.minimum, serializer);
     sse_encode_f_64(self.maximum, serializer);
     sse_encode_f_64(self.neutral, serializer);
+    sse_encode_f_64(self.initial, serializer);
     sse_encode_bool(self.changed, serializer);
   }
 
@@ -2369,21 +2277,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_photo_label(
-    PhotoLabel self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_photo_label(self, serializer);
   }
 
   @protected
@@ -2554,6 +2459,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_f_64(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -2563,19 +2478,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_i_64(self, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_opt_box_autoadd_photo_label(
-    PhotoLabel? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_photo_label(self, serializer);
     }
   }
 
@@ -2595,16 +2497,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.rawFile, serializer);
     sse_encode_opt_box_autoadd_u_32(self.copy, serializer);
     sse_encode_String(self.name, serializer);
-    sse_encode_u_8(self.rating, serializer);
-    sse_encode_opt_box_autoadd_photo_label(self.label, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.aspectRatio, serializer);
     sse_encode_smart_preview_status(self.smartPreview, serializer);
     sse_encode_u_32(self.otherVersions, serializer);
-  }
-
-  @protected
-  void sse_encode_photo_label(PhotoLabel self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

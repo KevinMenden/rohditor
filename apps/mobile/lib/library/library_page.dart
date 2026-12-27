@@ -1,22 +1,35 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../about/licenses.dart';
 import '../cloud/onedrive_account.dart';
 import '../cloud/onedrive_page.dart';
 import '../cloud/photo_sync.dart';
 import '../cloud/sync_text.dart';
+import '../look/app_theme.dart';
 import '../src/rust/api.dart';
 import '../viewer/viewer_page.dart';
+import 'library_header.dart';
+import 'photo_rows.dart';
 import 'photo_tile.dart';
+import 'thumbnail_cache.dart';
 import 'thumbnail_queue.dart';
 
 /// How often to look for new photos while a sync runs, since a first one can take long.
 const _rereadInterval = Duration(seconds: 3);
 
-/// The grid of the photos on the phone. They are synced when the app opens or comes back, after a
-/// photo was changed, and when the grid is pulled down.
+/// The space between photos, in a row and between rows.
+const _gap = 3.0;
+
+/// About how high the rows are.
+const _rowHeight = 130.0;
+
+/// For a photo whose shape is not known yet, because its smart preview is not here.
+const _usualAspectRatio = 3 / 2;
+
+/// The photos on the phone, whole and side by side in rows. They are synced when the app opens or comes back, after a
+/// photo was changed, and when the library is pulled down.
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     super.key,
@@ -35,11 +48,12 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   final _queue = ThumbnailQueue();
+  final _thumbnails = ThumbnailCache();
   List<Photo>? _photos;
   String? _error;
 
-  /// Counts the times the folder was read. It is part of the tiles' keys, so that a changed edit
-  /// gets a new thumbnail.
+  /// Counts the times the folder was read. It is part of the versions of the tiles, so that a
+  /// changed edit gets a new thumbnail.
   int _generation = 0;
 
   /// Counts the reads, to drop the answer of one that a later one has overtaken.
@@ -49,7 +63,7 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _reading = false;
 
   /// Counts the changes to single photos in the viewer, for the same reason.
-  final _changes = <(String, int?), int>{};
+  final _changes = <PhotoId, int>{};
 
   /// The folder and version of the photos that were read last.
   (String?, int)? _shown;
@@ -77,7 +91,7 @@ class _LibraryPageState extends State<LibraryPage> {
   void _syncChanged() {
     final sync = widget.sync;
     if (!sync.syncing) {
-      // The sync does not say what it removed, and the text of an empty grid is about its end.
+      // The sync does not say what it removed, and the text of an empty library is about its end.
       if (_rereads != null) unawaited(_read(all: false));
       _rereads?.cancel();
       _rereads = null;
@@ -168,79 +182,118 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: ListenableBuilder(
-          listenable: widget.sync,
-          builder: (context, _) => _title(context),
+    return AnnotatedRegion(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: RefreshIndicator.adaptive(
+          onRefresh: _refresh,
+          edgeOffset: libraryHeaderHeight(context),
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              ListenableBuilder(
+                listenable: Listenable.merge([widget.sync, widget.account]),
+                builder: (context, _) => LibraryHeader(
+                  status: _status(context),
+                  cloudIcon: _cloudIcon(),
+                  onOpenCloud: _openOneDrive,
+                ),
+              ),
+              SliverSafeArea(top: false, sliver: _body()),
+            ],
+          ),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.cloud_outlined),
-            tooltip: 'OneDrive',
-            onPressed: _openOneDrive,
-          ),
-          IconButton(
-            icon: const Icon(Icons.info_outline),
-            tooltip: 'Licenses',
-            onPressed: () => openLicenses(context),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: RefreshIndicator(onRefresh: _refresh, child: _body()),
       ),
     );
   }
 
-  /// The name of the app, and below it how the sync is going.
-  Widget _title(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Rohditor'),
-        if (widget.account.folder != null)
-          Text(
-            syncText(context, widget.sync),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-      ],
-    );
+  /// How many photos there are, and how the sync is going.
+  String _status(BuildContext context) {
+    final count = _photos?.length ?? 0;
+    return [
+      if (count > 0) count == 1 ? '1 photo' : '$count photos',
+      if (widget.account.folder != null) syncText(context, widget.sync),
+    ].join('  ·  ');
+  }
+
+  IconData _cloudIcon() {
+    final sync = widget.sync;
+    if (widget.account.folder == null) return Icons.cloud_outlined;
+    if (sync.syncing) return Icons.cloud_sync_outlined;
+    if (sync.error != null) return Icons.cloud_off_outlined;
+    return Icons.cloud_done_outlined;
   }
 
   Widget _body() {
     final photos = _photos;
     final error = _error;
     if (error != null) return _Message(error);
-    if (photos == null) return const Center(child: CircularProgressIndicator());
-    if (photos.isEmpty) {
-      return _Message(_emptyText());
+    if (photos == null) {
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: CircularProgressIndicator.adaptive()),
+      );
     }
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(4),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 160,
-        mainAxisSpacing: 4,
-        crossAxisSpacing: 4,
-      ),
-      itemCount: photos.length,
+    if (photos.isEmpty) return _Message(_emptyText());
+    return SliverLayoutBuilder(
+      builder: (_, constraints) => _rows(photos, constraints.crossAxisExtent),
+    );
+  }
+
+  Widget _rows(List<Photo> photos, double width) {
+    final rows = photoRows(
+      aspectRatios: [
+        for (final photo in photos) photo.aspectRatio ?? _usualAspectRatio,
+      ],
+      width: width,
+      targetHeight: _rowHeight,
+      gap: _gap,
+    );
+    return SliverVariedExtentList.builder(
+      itemCount: rows.length,
+      // Known before the row is built, so that only the visible ones are.
+      itemExtentBuilder: (index, _) =>
+          index < rows.length ? rows[index].height + _gap : null,
       itemBuilder: (_, index) {
-        final photo = photos[index];
-        return PhotoTile(
-          key: ValueKey((
-            _generation,
-            _id(photo),
-            _changes[_id(photo)],
-            // It may be downloaded while the grid is shown.
-            photo.smartPreview,
-          )),
-          photo: photo,
-          queue: _queue,
-          thumbnailFolder: widget.thumbnailFolder,
-          onOpen: () => _open(photo),
+        final row = rows[index];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: _gap),
+          child: Row(
+            spacing: _gap,
+            children: [
+              for (final (place, width) in row.widths.indexed)
+                // By its share of the row, since rounding may make them a hair too wide together.
+                Flexible(
+                  flex: (width * 100).round(),
+                  child: SizedBox(
+                    width: width,
+                    height: row.height,
+                    child: _tile(photos[row.first + place]),
+                  ),
+                ),
+            ],
+          ),
         );
       },
+    );
+  }
+
+  Widget _tile(Photo photo) {
+    final id = _id(photo);
+    final version = (
+      _generation,
+      _changes[id],
+      // It may be downloaded while the library is shown.
+      photo.smartPreview,
+    );
+    return PhotoTile(
+      key: ValueKey((id, version)),
+      photo: photo,
+      version: version,
+      queue: _queue,
+      thumbnails: _thumbnails,
+      thumbnailFolder: widget.thumbnailFolder,
+      onOpen: () => _open(photo),
     );
   }
 
@@ -258,9 +311,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 }
 
-(String, int?) _id(Photo photo) => (photo.rawFile, photo.copy);
+PhotoId _id(Photo photo) => (photo.rawFile, photo.copy);
 
-/// A text in place of the grid. It scrolls, so that it can still be pulled down.
+/// A text in place of the photos.
 class _Message extends StatelessWidget {
   const _Message(this.text);
 
@@ -268,9 +321,31 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(32),
-      children: [Text(text, textAlign: TextAlign.center)],
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.photo_library_outlined,
+              size: 48,
+              color: AppColors.secondaryText,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 15,
+                height: 1.4,
+                color: AppColors.secondaryText,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

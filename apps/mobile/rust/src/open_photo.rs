@@ -204,8 +204,10 @@ mod tests {
         WhiteBalance,
     };
     use rohditor_lut::{content_hash, shared_lut_path};
+    use rohditor_sidecar::marks::{ColorLabel, PhotoMarks, PickFlag};
     use rohditor_sidecar::{
-        CHANGED_EDIT_NAME, load_edit, load_recipe, load_snapshots, save_recipe, sidecar_path,
+        CHANGED_EDIT_NAME, load_edit, load_marks, load_recipe, load_snapshots, save_recipe,
+        sidecar_path, update_marks,
     };
 
     use super::*;
@@ -336,6 +338,13 @@ mod tests {
         write_smart_preview(&id);
         let desktop = desktop_edit();
         save_recipe(&id, &desktop).expect("save");
+        // The phone does not show them.
+        let marks = PhotoMarks {
+            rating: 4,
+            label: Some(ColorLabel::Green),
+            flag: PickFlag::Picked,
+        };
+        update_marks(&id, |_| marks).expect("mark");
 
         let photo = OpenPhoto::load(&id).expect("open");
         assert_eq!(state(&photo, Adjustment::Exposure).value, -0.5);
@@ -367,6 +376,7 @@ mod tests {
         };
         expected.color.saturation = 1.5;
         assert_eq!(load_recipe(&id).expect("load"), Some(expected));
+        assert_eq!(load_marks(&id).expect("load"), marks);
         assert!(load_edit(&id).expect("load").modified.is_some());
         let reopened = OpenPhoto::load(&id).expect("open");
         for (adjustment, value) in values {

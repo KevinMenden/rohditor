@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../look/app_theme.dart';
 import '../src/rust/api.dart';
 
 /// What the user should know about the open photo, below it; nothing for most photos.
@@ -90,9 +91,18 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Text(text, textAlign: TextAlign.center),
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.page,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
+      ),
     );
   }
 }

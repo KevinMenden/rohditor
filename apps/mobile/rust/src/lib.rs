@@ -13,7 +13,6 @@ mod edit_history;
 mod frb_generated;
 mod library;
 mod lut;
-mod marking;
 mod open_photo;
 #[cfg(test)]
 mod test_support;

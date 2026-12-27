@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rohditor_mobile/cloud/onedrive_account.dart';
 import 'package:rohditor_mobile/cloud/photo_sync.dart';
 import 'package:rohditor_mobile/edit/adjustment_format.dart';
+import 'package:rohditor_mobile/edit/dial.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
 import 'package:rohditor_mobile/viewer/viewer_page.dart';
@@ -14,19 +17,16 @@ import 'fake_rust.dart';
 const _photo = Photo(
   rawFile: '/photos/a.ARW',
   name: 'a.ARW',
-  rating: 0,
   smartPreview: SmartPreviewStatus.current,
   otherVersions: 0,
 );
 
 Photo _changedPhoto({
-  int rating = 0,
   int otherVersions = 0,
   SmartPreviewStatus smartPreview = SmartPreviewStatus.current,
 }) => Photo(
   rawFile: _photo.rawFile,
   name: _photo.name,
-  rating: rating,
   smartPreview: smartPreview,
   otherVersions: otherVersions,
 );
@@ -230,11 +230,11 @@ void main() {
     expect(find.text('The smart preview is damaged'), findsOneWidget);
   });
 
-  /// Open the viewer with its sliders.
-  Future<FakePhoto> showSliders(WidgetTester tester) async {
+  /// Open the viewer with its dial.
+  Future<FakePhoto> showDial(WidgetTester tester) async {
     await show(tester);
     await waitForRender(tester, _fitted);
-    await tester.tap(find.byTooltip('Edit'));
+    await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     return rust.opened.single;
   }
@@ -248,20 +248,20 @@ void main() {
       )
       .onPressed;
 
-  testWidgets('a slider renders small while it moves and is saved at its end', (
+  testWidgets('the dial renders small while it moves and is saved at its end', (
     tester,
   ) async {
-    final photo = await showSliders(tester);
+    final photo = await showDial(tester);
     // A denser screen, on which the photo is larger than the renders of a drag.
     tester.view.devicePixelRatio = 4;
     tester.view.physicalSize = const Size(1600, 3200);
     await waitForRender(tester, 1600);
     photo.rendered.clear();
 
-    final slider = tester.getCenter(find.byType(Slider));
-    final finger = await tester.startGesture(slider);
-    await finger.moveBy(const Offset(40, 0));
-    await finger.moveBy(const Offset(40, 0));
+    final dial = tester.getCenter(find.byType(Dial));
+    final finger = await tester.startGesture(dial);
+    await finger.moveBy(const Offset(-40, 0));
+    await finger.moveBy(const Offset(-40, 0));
     await waitForRender(tester, dragLongEdge);
     expect(photo.exposure, greaterThan(0));
     expect(photo.rendered.toSet(), {dragLongEdge});
@@ -271,7 +271,8 @@ void main() {
     await waitForRender(tester, 1600);
     final exposure = photo.exposure.toStringAsFixed(1);
     expect(rust.written, ['exposure $exposure, contrast 0.0']);
-    expect(find.textContaining('+'), findsOneWidget);
+    // With its button, and large above the dial.
+    expect(find.textContaining('+'), findsNWidgets(2));
 
     // The whole drag is one step.
     await tester.tap(find.byTooltip('Undo'));
@@ -289,54 +290,145 @@ void main() {
     expect(photo.isDisposed, isTrue);
   });
 
-  testWidgets('one slider or all are reset', (tester) async {
-    final photo = await showSliders(tester);
-    expect(pressed(tester, 'Reset Exposure'), isNull);
+  Future<void> chooseInMenu(WidgetTester tester, String text) async {
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(text));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('one adjustment or all are reset', (tester) async {
+    final photo = await showDial(tester);
     Future<void> drag() async {
-      await tester.drag(find.byType(Slider), const Offset(60, 0));
+      await tester.drag(find.byType(Dial), const Offset(-60, 0));
       await tester.pumpAndSettle();
     }
 
+    Future<void> doubleTap() async {
+      await tester.tap(find.byType(Dial));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byType(Dial));
+      await tester.pumpAndSettle();
+    }
+
+    await doubleTap();
+    expect(rust.written, isEmpty, reason: 'there is nothing to reset');
     await drag();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Contrast'));
+    await tester.tap(find.bySemanticsLabel('Contrast').first);
     await tester.pumpAndSettle();
     await drag();
     expect(photo.exposure, greaterThan(0));
     expect(photo.contrast, greaterThan(0));
 
-    await tester.tap(find.byTooltip('Reset Contrast'));
-    await tester.pumpAndSettle();
+    await doubleTap();
     expect(photo.contrast, 0);
     expect(photo.exposure, greaterThan(0));
-    await tester.tap(find.text('Reset all'));
+    await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
+    expect(photo.contrast, greaterThan(0));
+
+    await chooseInMenu(tester, 'Reset Contrast');
+    expect(photo.contrast, 0);
+    await chooseInMenu(tester, 'Reset all');
     expect(photo.exposure, 0);
     expect(rust.written.last, 'exposure 0.0, contrast 0.0');
   });
 
-  testWidgets('stars and labels are set, and taken away by a second tap', (
+  testWidgets('the dial catches where a reset leads', (tester) async {
+    final photo = await showDial(tester);
+    final haptics = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          haptics.add(call.arguments);
+        }
+        return null;
+      },
+    );
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byType(Dial)),
+    );
+    await finger.moveBy(const Offset(-20, 0));
+    Future<void> move(double dx) async {
+      await finger.moveBy(Offset(dx, 0));
+      await tester.pump();
+    }
+
+    // Ten points are a tenth of a stop, and the first eight only leave the catch.
+    await move(-18);
+    expect(photo.exposure, closeTo(0.1, 1e-9));
+    await move(-10);
+    expect(photo.exposure, closeTo(0.2, 1e-9));
+    expect(haptics, everyElement('HapticFeedbackType.selectionClick'));
+    haptics.clear();
+    await move(25);
+    expect(photo.exposure, 0);
+    expect(haptics, ['HapticFeedbackType.mediumImpact']);
+    await move(5);
+    expect(photo.exposure, 0);
+    await move(16);
+    expect(photo.exposure, closeTo(-0.1, 1e-9));
+    await move(5000);
+    expect(photo.exposure, -5);
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(rust.written, ['exposure -5.0, contrast 0.0']);
+  });
+
+  testWidgets('the photo gets the room of the controls while the dial moves', (
     tester,
   ) async {
-    await show(tester);
-    await waitForRender(tester, _fitted);
+    await showDial(tester);
+    final before = tester.getRect(find.byType(InteractiveViewer));
+    final dial = tester.getRect(find.byType(Dial));
+    final finger = await tester.startGesture(dial.center);
+    await finger.moveBy(const Offset(-40, 0));
+    await finger.moveBy(const Offset(-40, 0));
+    await tester.pumpAndSettle();
+    final during = tester.getRect(find.byType(InteractiveViewer));
+    expect(during.height, greaterThan(before.height + 100));
+    expect(tester.getRect(find.byType(Dial)), dial, reason: 'it stays put');
+    expect(find.byTooltip('Undo').hitTestable(), findsNothing);
+
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(InteractiveViewer)), before);
+    expect(find.byTooltip('Undo').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a screen reader moves the dial', (tester) async {
+    final photo = await showDial(tester);
     final semantics = tester.ensureSemantics();
-    for (final mark in ['4 stars', '2 stars', '2 stars']) {
-      await tester.tap(find.bySemanticsLabel(mark));
-      await tester.pumpAndSettle();
-    }
-    for (final mark in ['green label', 'red label', 'red label']) {
-      await tester.tap(find.bySemanticsLabel(mark));
-      await tester.pumpAndSettle();
-    }
+    await tester.pumpAndSettle();
+    final dial = find.semantics.byFlag(SemanticsFlag.isSlider);
+    expect(dial.evaluate().single.value, '0.00 EV');
+    tester.semantics.increase(dial);
+    await tester.pumpAndSettle();
+    expect(photo.exposure, closeTo(0.1, 1e-9));
+    expect(rust.written, hasLength(1));
     semantics.dispose();
-    expect(rust.written, [
-      '4 stars',
-      '2 stars',
-      '0 stars',
-      'green label',
-      'red label',
-      'null label',
-    ]);
+  });
+
+  testWidgets('a tap on the photo hides the bars, and back ends the editing', (
+    tester,
+  ) async {
+    await showDial(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(Dial), findsNothing);
+    expect(find.text('Edit').hitTestable(), findsOneWidget);
+
+    final viewer = find.byType(InteractiveViewer);
+    final before = tester.getSize(viewer).height;
+    await tester.tap(viewer);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit').hitTestable(), findsNothing);
+    expect(tester.getSize(viewer).height, greaterThan(before));
+    await tester.tap(viewer);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit').hitTestable(), findsOneWidget);
+    expect(rust.opened.single.rendered, [_fitted], reason: 'it only moved');
   });
 
   testWidgets('a photo that must not be changed has no controls and says why', (
@@ -346,8 +438,7 @@ void main() {
     await show(tester);
     await waitForRender(tester, _fitted);
     expect(find.textContaining('newer Rohditor'), findsOneWidget);
-    expect(find.byTooltip('Edit'), findsNothing);
-    expect(find.byIcon(Icons.star_border), findsNothing);
+    expect(find.text('Edit'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     expect(changes, 0);
   });
@@ -433,11 +524,11 @@ void main() {
   testWidgets('a photo that a sync changed is shown anew', (tester) async {
     await show(tester);
     await waitForRender(tester, _fitted);
-    rust.photoNow = _changedPhoto(rating: 3);
+    rust.photoNow = _changedPhoto(otherVersions: 1);
     sync.bringPhotos();
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.star), findsNWidgets(3));
-    expect(rust.opened, hasLength(1), reason: 'only its rating changed');
+    expect(find.text('Keep this version'), findsOneWidget);
+    expect(rust.opened, hasLength(1), reason: 'its edit is the same');
 
     rust.outdated = true;
     sync.bringPhotos();
@@ -468,14 +559,14 @@ void main() {
     expect(find.text('Keep this version'), findsOneWidget);
   });
 
-  testWidgets('a sync does not take the value of a slider that is held still', (
+  testWidgets('a sync does not take the value of a dial that is held still', (
     tester,
   ) async {
-    final photo = await showSliders(tester);
-    final slider = tester.getCenter(find.byType(Slider));
-    final finger = await tester.startGesture(slider);
-    await finger.moveBy(const Offset(40, 0));
-    await finger.moveBy(const Offset(40, 0));
+    final photo = await showDial(tester);
+    final dial = tester.getCenter(find.byType(Dial));
+    final finger = await tester.startGesture(dial);
+    await finger.moveBy(const Offset(-40, 0));
+    await finger.moveBy(const Offset(-40, 0));
     await tester.pumpAndSettle();
 
     rust.outdated = true;
@@ -495,7 +586,7 @@ void main() {
     await show(tester, photo: rust.photoNow);
     await waitForRender(tester, _fitted);
     expect(find.textContaining('older than the edit'), findsOneWidget);
-    await tester.tap(find.byTooltip('Edit'));
+    await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     expect(find.textContaining('older than the edit'), findsNothing);
   });
@@ -523,7 +614,9 @@ void main() {
     await show(tester);
     await waitForRender(tester, _fitted);
     rust.writes = false;
-    await tester.tap(find.byIcon(Icons.star_border).first);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Dial), const Offset(-60, 0));
     await tester.pumpAndSettle();
     expect(find.text('Could not save: The disk is full'), findsOneWidget);
   });
@@ -531,14 +624,14 @@ void main() {
   testWidgets('the controls fit beside the photo and on a small phone', (
     tester,
   ) async {
-    await showSliders(tester);
+    await showDial(tester);
     for (final size in [const Size(1280, 720), const Size(640, 1136)]) {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final photo = tester.getRect(find.byType(InteractiveViewer));
-      final slider = tester.getRect(find.byType(Slider));
-      expect(photo.overlaps(slider), isFalse);
+      final dial = tester.getRect(find.byType(Dial));
+      expect(photo.overlaps(dial), isFalse);
       expect(photo.shortestSide, greaterThan(150));
     }
   });
@@ -551,6 +644,7 @@ void main() {
           minimum: 2000,
           maximum: 25000,
           neutral: neutral,
+          initial: neutral,
           changed: true,
         ).text;
     expect(text(Adjustment.exposure, 0.351), '+0.35 EV');
@@ -567,12 +661,16 @@ void main() {
       minimum: 2000,
       maximum: 25000,
       neutral: 6500,
+      initial: 5000,
       changed: true,
     );
-    expect(state.valueAt(0), closeTo(2000, 0.01));
-    expect(state.valueAt(1), closeTo(25000, 0.01));
-    expect(state.valueAt(state.position), closeTo(5200, 0.01));
-    // 270 mireds, half way between 500 and 40.
-    expect(state.valueAt(0.5), closeTo(1e6 / 270, 0.01));
+    expect(state.valueAt(0), closeTo(5000, 0.01));
+    expect(state.valueAt(state.ticksOf(5200)), closeTo(5200, 0.01));
+    // A tick is 5 mireds: 195 instead of 200.
+    expect(state.valueAt(1), closeTo(1e6 / 195, 0.01));
+    expect(state.valueAt(-1000), 2000);
+    expect(state.valueAt(1000), closeTo(25000, 0.01));
+    // The lowest temperature is 300 mireds away, the highest only 160.
+    expect(state.distance, closeTo((200 - 1e6 / 5200) / 300, 1e-6));
   });
 }
