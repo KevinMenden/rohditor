@@ -169,6 +169,14 @@ impl LocalStage {
         self.width == width && self.height == height
     }
 
+    /// Bytes of the full-frame planes of local presence offsets.
+    pub(crate) fn presence_offsets_bytes(&self) -> usize {
+        self.presence_planes()
+            .saturating_mul(self.width)
+            .saturating_mul(self.height)
+            .saturating_mul(size_of::<f32>())
+    }
+
     /// Bytes this stage keeps alive while rendering: prepared masks, tone tables, one row of
     /// alpha per layer (plus the reference and copy rows) for every worker thread, and the
     /// full-frame planes of local presence offsets.
@@ -195,12 +203,9 @@ impl LocalStage {
             .saturating_add(row_bytes(self.reference, self.width))
             .saturating_add(copy_row)
             .saturating_mul(rayon::current_num_threads());
-        let presence = self
-            .presence_planes()
-            .saturating_mul(self.width)
-            .saturating_mul(self.height)
-            .saturating_mul(size_of::<f32>());
-        masks.saturating_add(row_scratch).saturating_add(presence)
+        masks
+            .saturating_add(row_scratch)
+            .saturating_add(self.presence_offsets_bytes())
     }
 
     /// Fills `alphas` with every layer's alpha for row `y`.
@@ -229,6 +234,13 @@ impl LocalStage {
         {
             layer.mask.evaluate_row(y, 0..self.width, reference, out);
         }
+    }
+
+    /// Alpha of layer `index` at column `x` in the row last evaluated into `alphas`.
+    #[cfg(feature = "raw")]
+    #[inline]
+    pub(crate) fn alpha_at(&self, alphas: &RowAlphas, index: usize, x: usize) -> f32 {
+        alphas.values[index * self.width + x]
     }
 
     /// Blends every layer's local detail copy into row `y` in layer order. `row` holds the

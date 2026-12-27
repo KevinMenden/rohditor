@@ -45,12 +45,11 @@ impl Presence {
 }
 
 /// Scratch bytes [`apply_presence`] needs beyond the image itself. The peak is in texture and
-/// clarity: the encoded luma plane plus the blur's four buffers (copy, scratch, transposed and
-/// restored) is five planes; one more is headroom. Dehaze works on a reduced image and needs
-/// less. `None` on overflow.
+/// clarity: the encoded luma plane plus the blur's two reused buffers is three planes. Dehaze
+/// works on a reduced image and needs less. `None` on overflow.
 #[must_use]
 pub fn presence_scratch_bytes(width: usize, height: usize) -> Option<usize> {
-    width.checked_mul(height)?.checked_mul(6 * size_of::<f32>())
+    width.checked_mul(height)?.checked_mul(3 * size_of::<f32>())
 }
 
 /// Apply `presence` to `image` in place, in the order dehaze, clarity, texture (coarse to
@@ -66,7 +65,7 @@ pub fn apply_presence(
 ) -> Result<(), DetailError> {
     presence.validate()?;
     // The image type guarantees non-zero dimensions. Checking the byte count once here lets the
-    // stages size their planes (at most six per pixel) with plain arithmetic.
+    // stages size their planes (at most three per pixel) with plain arithmetic.
     let (width, height) = (image.width(), image.height());
     if presence_scratch_bytes(width, height).is_none() {
         return Err(DetailError::InvalidDimensions { width, height });

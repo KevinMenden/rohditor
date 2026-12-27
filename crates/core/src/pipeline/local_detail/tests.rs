@@ -132,6 +132,7 @@ fn full_size_copies_of_large_photos_fit_the_working_set() {
         (mp_48, 3, CopyPlan::Compact),
         (mp_61, 1, CopyPlan::KeepSource),
         (mp_61, 2, CopyPlan::Compact),
+        (mp_61, 3, CopyPlan::BlendInPlace),
     ] {
         for (optics, defringe) in [(false, false), (true, false), (false, true), (true, true)] {
             let chosen = choose(size, optics, defringe, copies);
@@ -143,11 +144,36 @@ fn full_size_copies_of_large_photos_fit_the_working_set() {
             );
         }
     }
-    // The three copies leave no room for the demosaic of the base.
-    assert!(matches!(
-        choose(mp_61, false, false, 3),
-        Err(PipelineError::WorkingSetLimit { .. })
-    ));
+}
+
+#[test]
+fn large_photos_with_local_detail_and_presence_fit_the_working_set() {
+    let choose = |(width, height): (usize, usize), copies, local_work| {
+        let frame = frame_of(width, height, vec![0; width * height]);
+        let mut recipe = recipe(false);
+        recipe.presence.texture = 0.4;
+        recipe.presence.clarity = 0.5;
+        recipe.presence.dehaze = 0.3;
+        let variants = variants(&recipe, copies);
+        CopyPlan::choose(
+            &frame,
+            &recipe,
+            full_size(width, height),
+            &variants,
+            &Default::default(),
+            local_work,
+        )
+    };
+    let (mp_48, mp_61) = ((8_000, 6_000), (9_600, 6_376));
+    for (size, copies) in [(mp_48, 3), (mp_61, 2), (mp_61, 3)] {
+        let chosen = choose(size, copies, LocalWorkHeld::UntilAdjusted);
+        assert!(
+            chosen
+                .as_ref()
+                .is_ok_and(|(_, peak)| *peak <= CPU_WORKING_SET_LIMIT_BYTES),
+            "{size:?}, {copies} copies with presence: {chosen:?}"
+        );
+    }
 }
 
 #[test]
@@ -168,13 +194,13 @@ fn the_plan_leaves_room_for_the_render_after_it() {
         .0
     };
     use LocalWorkHeld::{ThroughOutput, UntilAdjusted};
-    let (mp_42, mp_45) = ((7_968, 5_320), (8_256, 5_504));
-    // Clarity needs several planes next to the image and its copy.
+    let (mp_45, mp_55) = ((8_256, 5_504), (9_100, 6_067));
+    // An export releases its copy before presence runs, so clarity keeps the source even at 55 MP.
     assert_eq!(plan(mp_45, 0.0, UntilAdjusted), CopyPlan::KeepSource);
-    assert_eq!(plan(mp_45, 0.5, UntilAdjusted), CopyPlan::Compact);
-    // An export drops the copies before it makes its output, a 1:1 view does not.
-    assert_eq!(plan(mp_42, 0.5, UntilAdjusted), CopyPlan::KeepSource);
-    assert_eq!(plan(mp_42, 0.5, ThroughOutput), CopyPlan::Compact);
+    assert_eq!(plan(mp_45, 0.5, UntilAdjusted), CopyPlan::KeepSource);
+    assert_eq!(plan(mp_55, 0.5, UntilAdjusted), CopyPlan::KeepSource);
+    // A 1:1 view holds the copy through output and presence, so clarity pushes 55 MP to compact.
+    assert_eq!(plan(mp_55, 0.5, ThroughOutput), CopyPlan::Compact);
 }
 
 #[test]
@@ -202,15 +228,23 @@ fn the_planned_render_is_the_memory_estimate_of_the_render_without_its_small_par
         .expect("local work");
     let raw = size_of_val(&*frame.mosaic);
     let held = raw + size_of_val(base.image.data()) + local.bytes();
+    let refine = size_of_val(base.image.data())
+        + images_bytes(&base.local_detail)
+        + crate::cpu::refine_peak_bytes(&recipe, width, height);
     let planned = LocalWork::planned_render_bytes(
         &recipe,
         &Default::default(),
         (width, height),
         raw,
         images_bytes(&base.local_detail),
+        false,
     );
-    assert!(planned <= held, "{planned} > {held}");
-    assert!(held - planned < plan::SMALL_PARTS_BYTES, "{held} {planned}");
+    let actual_peak = held.max(refine);
+    assert!(planned <= actual_peak, "{planned} > {actual_peak}");
+    assert!(
+        actual_peak - planned < plan::SMALL_PARTS_BYTES,
+        "{actual_peak} {planned}"
+    );
 }
 
 /// Edges and noise, so that every detail filter changes something.
@@ -369,4 +403,120 @@ fn an_export_keeps_no_mask_layer_work_after_the_adjustments() {
     assert_eq!(base.buffer_bytes(), 7 * plane);
     base.release_local_work(local);
     assert_eq!(base.buffer_bytes(), 3 * plane);
+}
+
+#[test]
+fn blend_in_place_matches_keep_source_within_rounding() {
+    let (width, height) = (127, 83);
+    let frame = frame_of(width, height, detailed_mosaic(width, height));
+    let mut recipe = recipe(true);
+    recipe.presence.texture = 0.25;
+    recipe.presence.clarity = 0.3;
+    recipe.presence.dehaze = 0.2;
+
+    let make_layer = |id, x0, x1, opacity, luminance_noise, refine, exposure, clarity| {
+        let mut layer = MaskLayer {
+            id,
+            name: String::new(),
+            enabled: true,
+            opacity,
+            components: vec![MaskComponent {
+                mode: MaskMode::Add,
+                invert: false,
+                shape: MaskShape::Linear(LinearGradient {
+                    start: MaskPoint { x: x0, y: 0.2 },
+                    end: MaskPoint { x: x1, y: 0.8 },
+                }),
+            }],
+            refine: if refine {
+                EdgeRefinement {
+                    strength: 0.7,
+                    ..EdgeRefinement::default()
+                }
+            } else {
+                EdgeRefinement::default()
+            },
+            settings: Default::default(),
+        };
+        layer.settings.detail.luminance_noise = luminance_noise;
+        layer.settings.exposure_ev = exposure;
+        layer.settings.presence.clarity = clarity;
+        layer
+    };
+    // Overlapping layers in order A, B, A to verify sequential blending weights.
+    recipe.local.layers = vec![
+        make_layer(1, 0.1, 0.9, 0.8, 0.6, true, 0.2, 0.15),
+        make_layer(2, 0.2, 0.8, 0.5, 0.9, false, -0.1, 0.0),
+        make_layer(3, 0.4, 1.0, 0.6, 0.6, true, 0.0, -0.1),
+    ];
+
+    let options = full_size(width, height);
+    let variant_settings = crate::local_detail_variants(&recipe);
+    assert_eq!(variant_settings.len(), 2);
+    let variant_recipes: Vec<EditRecipe> = variant_settings
+        .iter()
+        .map(|settings| recipe.with_detail_settings(*settings))
+        .collect();
+    let pipeline = CpuPipeline::default();
+    let token = CancellationToken::new();
+
+    let render = |plan| {
+        let mut base = if plan == CopyPlan::BlendInPlace {
+            develop_blend_in_place(
+                &pipeline,
+                &frame,
+                &recipe,
+                options,
+                &variant_recipes,
+                &token,
+            )
+            .expect("blend in place")
+        } else {
+            develop(
+                &pipeline,
+                &frame,
+                &recipe,
+                options,
+                &variant_recipes,
+                plan,
+                &token,
+            )
+            .expect("keep source")
+        };
+        let local = base
+            .local_work(&recipe, &Default::default(), &token)
+            .expect("local work");
+        let local_presence = crate::cpu::apply_per_pixel_adjustments(
+            &mut base.image,
+            &recipe,
+            local.stage.as_ref(),
+            crate::cpu::Rendition::Sdr,
+            &pipeline.assets,
+            &token,
+        )
+        .expect("per-pixel");
+        base.release_local_work(local);
+        crate::cpu::apply_post_per_pixel_adjustments(
+            &mut base.image,
+            &recipe,
+            local_presence.as_ref(),
+            &pipeline.assets,
+            &token,
+        )
+        .expect("post-per-pixel");
+        base.image
+    };
+
+    let kept = render(CopyPlan::KeepSource);
+    let blended = render(CopyPlan::BlendInPlace);
+    let max_diff = kept
+        .data()
+        .iter()
+        .zip(blended.data())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(
+        max_diff <= 1.0e-5,
+        "BlendInPlace diverged from KeepSource by {max_diff}"
+    );
 }

@@ -70,13 +70,13 @@ fn separable_box_blur(
     cancellation: &dyn CancellationCheck,
 ) -> Result<Plane, DetailError> {
     let (width, height) = (plane.width(), plane.height());
-    let mut data = plane.data().to_vec();
-    let mut scratch = vec![0.0_f32; data.len()];
-    blur_rows(&mut data, &mut scratch, width, radii, cancellation)?;
-    let mut transposed = transpose(&data, width, height, cancellation)?;
-    blur_rows(&mut transposed, &mut scratch, height, radii, cancellation)?;
-    let restored = transpose(&transposed, height, width, cancellation)?;
-    Plane::new(width, height, restored)
+    let mut a = plane.data().to_vec();
+    let mut b = vec![0.0_f32; a.len()];
+    blur_rows(&mut a, &mut b, width, radii, cancellation)?;
+    transpose_into(&a, &mut b, width, height, cancellation)?;
+    blur_rows(&mut b, &mut a, height, radii, cancellation)?;
+    transpose_into(&b, &mut a, height, width, cancellation)?;
+    Plane::new(width, height, a)
 }
 
 /// Blur each `width`-sample row of `data` once per radius, using `scratch` as the other buffer.
@@ -113,20 +113,19 @@ fn box_blur_line(line: &[f32], out: &mut [f32], radius: usize) {
     }
 }
 
-/// `data` is `width` x `height`; the result is `height` x `width`.
-fn transpose(
+/// Transpose `data` (`width` x `height`) into `out` (`height` x `width`).
+fn transpose_into(
     data: &[f32],
+    out: &mut [f32],
     width: usize,
     height: usize,
     cancellation: &dyn CancellationCheck,
-) -> Result<Vec<f32>, DetailError> {
-    let mut out = vec![0.0_f32; data.len()];
-    for_each_row(&mut out, height, cancellation, |x, row| {
+) -> Result<(), DetailError> {
+    for_each_row(out, height, cancellation, |x, row| {
         for (y, out) in row.iter_mut().enumerate() {
             *out = data[y * width + x];
         }
-    })?;
-    Ok(out)
+    })
 }
 
 #[cfg(test)]

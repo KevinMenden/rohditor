@@ -39,7 +39,7 @@ impl LocalWork {
         let (width, height) = (image.width(), image.height());
         // Refining a layer allocates several full-frame planes: refuse before the first one.
         let refine_peak = refine_peak_bytes(recipe, width, height);
-        if refine_peak > 0 {
+        if refine_peak > 0 && refined_masks.needs_refinement(recipe, width, height) {
             let held = size_of_val(image.data())
                 .saturating_add(local_detail::images_bytes(local_detail))
                 .saturating_add(refined_masks.bytes());
@@ -73,6 +73,7 @@ impl LocalWork {
         (width, height): (usize, usize),
         raw_bytes: usize,
         copies_bytes: usize,
+        release_after_per_pixel: bool,
     ) -> usize {
         let plane = width
             .saturating_mul(height)
@@ -84,11 +85,23 @@ impl LocalWork {
         let offsets = (0..3)
             .filter(|&slider| layers().any(|layer| layer.settings.presence.sliders_set()[slider]))
             .count();
-        let adjusting = raw_bytes
-            .saturating_add(held)
-            .saturating_add(plane.saturating_mul(refined + offsets))
-            .saturating_add(presence_stage_bytes(recipe, width, height))
-            .saturating_add(plugin_stage_bytes(recipe, plugins, width, height));
+        let post_scratch = presence_stage_bytes(recipe, width, height)
+            .max(plugin_stage_bytes(recipe, plugins, width, height));
+        let adjusting = if release_after_per_pixel {
+            let per_pixel = raw_bytes
+                .saturating_add(held)
+                .saturating_add(plane.saturating_mul(refined + offsets));
+            let post_per_pixel = raw_bytes
+                .saturating_add(plane.saturating_mul(3))
+                .saturating_add(plane.saturating_mul(offsets))
+                .saturating_add(post_scratch);
+            per_pixel.max(post_per_pixel)
+        } else {
+            raw_bytes
+                .saturating_add(held)
+                .saturating_add(plane.saturating_mul(refined + offsets))
+                .saturating_add(post_scratch)
+        };
         adjusting.max(held.saturating_add(refine_peak_bytes(recipe, width, height)))
     }
 
@@ -109,13 +122,27 @@ impl LocalWork {
         }
     }
 
+    /// Peak bytes held beyond the image buffers when local detail copies and mask planes are
+    /// released right after the per-pixel chain, before plugins and presence run.
+    #[cfg(feature = "raw")]
+    pub(crate) fn until_adjusted_bytes(&self) -> usize {
+        let stage_bytes = self.stage.as_ref().map_or(0, LocalStage::bytes);
+        let presence_offsets = self
+            .stage
+            .as_ref()
+            .map_or(0, LocalStage::presence_offsets_bytes);
+        let per_pixel = stage_bytes.saturating_add(self.detail_bytes);
+        let post_per_pixel =
+            presence_offsets.saturating_add(self.presence_bytes.max(self.plugin_bytes));
+        per_pixel.max(post_per_pixel)
+    }
+
     /// Bytes held beyond the image buffers while this work renders.
     pub(crate) fn bytes(&self) -> usize {
         self.stage
             .as_ref()
             .map_or(0, LocalStage::bytes)
             .saturating_add(self.detail_bytes)
-            .saturating_add(self.presence_bytes)
-            .saturating_add(self.plugin_bytes)
+            .saturating_add(self.presence_bytes.max(self.plugin_bytes))
     }
 }

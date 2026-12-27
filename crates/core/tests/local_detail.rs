@@ -396,7 +396,7 @@ fn working_set_counts_the_copies() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn an_export_that_cannot_hold_its_copies_fails_before_allocating_them() {
-    // 61 MP with three copies: too much for the 2 GiB limit, even with compact copies.
+    // 61 MP with three copies and a range mask cannot use BlendInPlace and exceeds the 2 GiB limit.
     let frame = frame_of(9_600, 6_376);
     let mut recipe = with_layer(
         EditRecipe::default(),
@@ -405,6 +405,13 @@ fn an_export_that_cannot_hold_its_copies_fails_before_allocating_them() {
             ..LocalDetail::default()
         },
     );
+    recipe.local.layers[0]
+        .components
+        .push(rohditor_edit::MaskComponent {
+            mode: rohditor_edit::MaskMode::Intersect,
+            invert: false,
+            shape: rohditor_edit::MaskShape::Luminance(rohditor_edit::LuminanceRange::default()),
+        });
     for (id, luminance_noise) in [(1, 0.25), (2, 0.75)] {
         recipe.local.layers.push(layer(
             id,

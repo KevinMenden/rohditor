@@ -83,6 +83,39 @@ impl RefinedMaskCache {
             .map(|(_, plane)| std::mem::size_of_val(&**plane))
             .sum()
     }
+
+    /// Whether preparing `recipe` at `width` x `height` will need to compute any refined mask
+    /// plane not already held in this cache. Layers with range components are never cached.
+    pub(crate) fn needs_refinement(
+        &self,
+        recipe: &EditRecipe,
+        width: usize,
+        height: usize,
+    ) -> bool {
+        let planes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        recipe
+            .local
+            .layers
+            .iter()
+            .filter(|layer| layer.is_active() && layer.refine.is_active())
+            .any(|layer| {
+                if layer.components.iter().any(|component| {
+                    matches!(
+                        component.shape,
+                        rohditor_edit::MaskShape::Luminance(_) | rohditor_edit::MaskShape::Color(_)
+                    )
+                }) {
+                    return true;
+                }
+                let key = RefineKey {
+                    width,
+                    height,
+                    components: layer.components.clone(),
+                    refine: layer.refine,
+                };
+                !planes.iter().any(|(cached, _)| cached == &key)
+            })
+    }
 }
 
 /// The image and cache one preparation of the adjustment stage refines its layers against.
