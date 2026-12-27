@@ -196,6 +196,36 @@ fn a_smart_preview_is_written_for_the_open_photo_and_again_when_its_edit_needs_i
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
+fn showing_a_folder_or_turning_smart_previews_on_renews_the_outdated_ones() {
+    let folder = std::env::temp_dir().join("rohditor-desktop-renewed-smart-previews");
+    drop(std::fs::remove_dir_all(&folder));
+    let trip = folder.join("Trip");
+    std::fs::create_dir_all(trip.join("Day")).expect("scratch folders");
+    let damaged = |photo: PathBuf| {
+        super::headroom::write_ramp_dng(&photo, 256, 192, 1.0);
+        let file = photo.with_extension("dng.rohsmart");
+        std::fs::write(&file, "damaged").expect("scratch file");
+        file
+    };
+    let (first, second) = (damaged(trip.join("A.dng")), damaged(trip.join("Day/B.dng")));
+    let renewed = |file: &Path| std::fs::read(file).is_ok_and(|bytes| bytes != b"damaged");
+
+    let mut harness = Harness::new();
+    harness.open_folder(&trip);
+    harness.with_session(|session, cx| {
+        session.change_settings(|settings| settings.set_write_smart_previews(true), cx);
+    });
+    harness.wait_until("the shown folder", |_| renewed(&first));
+    assert!(!renewed(&second), "its folder was not shown yet");
+
+    let library = harness.library.clone();
+    let day = trip.join("Day");
+    (harness.cx).update(|cx| library.update(cx, |library, cx| library.show_folder(day, cx)));
+    harness.wait_until("the other folder", |_| renewed(&second));
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter"]
 fn the_first_open_with_smart_previews_on_measures_the_noise_once() {
     let folder = std::env::temp_dir().join("rohditor-desktop-smart-preview-noise");
     drop(std::fs::remove_dir_all(&folder));

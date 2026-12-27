@@ -12,7 +12,7 @@ use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 use rohditor_smartpreview::encode_smart_preview;
 
-use super::{RefreshError, SmartPreviews, store};
+use super::{RefreshError, SmartPreviews, outdated_in, store};
 use crate::luts::LutLibrary;
 use crate::noise_cache::NoiseCache;
 use crate::pipeline::session_pipeline;
@@ -27,12 +27,44 @@ struct Request {
     automatic_noise_reduction: bool,
 }
 
+/// A folder whose outdated smart previews are to be renewed, with the editor's settings.
+struct FolderRequest {
+    folder: PathBuf,
+    render_options: RenderOptions,
+    automatic_noise_reduction: bool,
+}
+
+enum Job {
+    Photo(Request),
+    Folder(FolderRequest),
+}
+
 #[derive(Default)]
 struct Queue {
+    /// Photos the user opened or edited. They go first.
     waiting: VecDeque<Request>,
+    /// Folders still to be looked through.
+    folders: VecDeque<FolderRequest>,
+    /// What was found in the folders.
+    outdated: VecDeque<Request>,
     /// Cancels the photo being developed.
     active: Option<CancellationToken>,
     stopped: bool,
+}
+
+impl Queue {
+    fn pop(&mut self) -> Option<Job> {
+        let opened = self.waiting.pop_front().map(Job::Photo);
+        opened
+            .or_else(|| self.folders.pop_front().map(Job::Folder))
+            .or_else(|| self.outdated.pop_front().map(Job::Photo))
+    }
+
+    fn clear(&mut self) {
+        self.waiting.clear();
+        self.folders.clear();
+        self.outdated.clear();
+    }
 }
 
 #[derive(Default)]
@@ -60,19 +92,33 @@ impl Shared {
 
     /// Wait for the next photo; `None` once the writer is gone.
     fn next(&self) -> Option<(Request, CancellationToken)> {
-        let mut queue = self
-            .changed
-            .wait_while(self.lock(), |queue| {
-                !queue.stopped && queue.waiting.is_empty()
-            })
-            .unwrap_or_else(PoisonError::into_inner);
-        if queue.stopped {
-            return None;
+        let mut queue = self.lock();
+        loop {
+            if queue.stopped {
+                return None;
+            }
+            let Some(job) = queue.pop() else {
+                queue = (self.changed.wait(queue)).unwrap_or_else(PoisonError::into_inner);
+                continue;
+            };
+            let cancellation = CancellationToken::new();
+            queue.active = Some(cancellation.clone());
+            match job {
+                Job::Photo(request) => return Some((request, cancellation)),
+                Job::Folder(request) => {
+                    drop(queue);
+                    let found = find_outdated(&request);
+                    queue = self.lock();
+                    queue.active = None;
+                    if cancellation.checkpoint().is_ok() {
+                        // Shown again before all of it was renewed.
+                        let folder = Some(request.folder.as_path());
+                        (queue.outdated).retain(|photo| photo.raw_file.parent() != folder);
+                        queue.outdated.extend(found);
+                    }
+                }
+            }
         }
-        let request = queue.waiting.pop_front()?;
-        let cancellation = CancellationToken::new();
-        queue.active = Some(cancellation.clone());
-        Some((request, cancellation))
     }
 }
 
@@ -140,10 +186,31 @@ impl SmartPreviewWriter {
         self.shared.changed.notify_one();
     }
 
-    /// Forget the waiting photos and stop the one being developed.
+    /// Renew the smart previews in `folder` that the phone calls out of date or cannot read, after
+    /// the photos given to [`Self::refresh`]. An update of Rohditor can leave a whole folder of
+    /// them. Photos without a smart preview get none. Call it when the folder is shown. The last two
+    /// are the editor's settings.
+    pub fn renew_outdated(
+        &self,
+        folder: PathBuf,
+        render_options: RenderOptions,
+        automatic_noise_reduction: bool,
+    ) {
+        let mut queue = self.shared.lock();
+        queue.folders.retain(|waiting| waiting.folder != folder);
+        queue.folders.push_back(FolderRequest {
+            folder,
+            render_options,
+            automatic_noise_reduction,
+        });
+        drop(queue);
+        self.shared.changed.notify_one();
+    }
+
+    /// Forget the waiting photos and folders, and stop the one being developed.
     pub fn cancel_all(&self) {
         let mut queue = self.shared.lock();
-        queue.waiting.clear();
+        queue.clear();
         if let Some(active) = &queue.active {
             active.cancel();
         }
@@ -163,6 +230,22 @@ impl Drop for SmartPreviewWriter {
     fn drop(&mut self) {
         self.shut_down();
     }
+}
+
+fn find_outdated(request: &FolderRequest) -> Vec<Request> {
+    let found = outdated_in(&request.folder).unwrap_or_else(|error| {
+        let folder = request.folder.display();
+        tracing::warn!(%folder, %error, "could not look for outdated smart previews");
+        Vec::new()
+    });
+    (found.into_iter())
+        .map(|raw_file| Request {
+            raw_file,
+            frame: Weak::new(),
+            render_options: request.render_options,
+            automatic_noise_reduction: request.automatic_noise_reduction,
+        })
+        .collect()
 }
 
 /// A quarter of the processor, so that developing a full-size photo here leaves the rest to the

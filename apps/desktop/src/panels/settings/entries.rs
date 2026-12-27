@@ -346,8 +346,8 @@ impl Setting {
             }
             Self::WriteSmartPreviews => {
                 "Keep a small copy of each photo you open or edit beside the RAW (.rohsmart), for \
-                 the phone app to edit instead of the RAW. Each takes about 10 to 20 MB. They are \
-                 written in the background."
+                 the phone app to edit instead of the RAW. Each takes about 1 to 3 MB. Outdated ones \
+                 are renewed when you open their folder. They are written in the background."
             }
             Self::DefaultCreator => {
                 "Written into exported files as who took the photo, unless the photo names \
