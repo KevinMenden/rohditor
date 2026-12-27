@@ -99,6 +99,10 @@ impl OpenPhoto {
         })
     }
 
+    pub(crate) const fn id(&self) -> &PhotoId {
+        &self.id
+    }
+
     pub(crate) const fn dimensions(&self) -> (u32, u32) {
         self.dimensions
     }

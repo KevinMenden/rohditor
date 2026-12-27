@@ -55,4 +55,8 @@ abstract class OpenPhoto implements RustOpaqueInterface {
 
   /// Width of the upright, cropped photo at the largest size it can be rendered in.
   int get width;
+
+  /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
+  /// path. It is named after the photo and replaces the one written before.
+  Future<String> writeJpeg({required String folder});
 }

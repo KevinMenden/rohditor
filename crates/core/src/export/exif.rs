@@ -3,17 +3,13 @@
 
 use rohditor_raw::{RationalValue, RawFileInfo};
 
+use crate::icc::align_to_four;
+
 use super::{DescriptiveMetadata, ExportMetadataPolicy, ExportSettings, ExportSource};
 
 /// The longest text an EXIF tag gets, in characters. EXIF in a JPEG has 64 KB for everything;
 /// XMP holds the whole text.
 const MAX_EXIF_TEXT: usize = 2000;
-
-pub(super) fn align_to_four(data: &mut Vec<u8>) {
-    while !data.len().is_multiple_of(4) {
-        data.push(0);
-    }
-}
 
 /// The metadata fields of an export, independent of how they are serialized: a standalone EXIF
 /// blob for JPEG and PNG, or entries of the main and Exif directories for TIFF.

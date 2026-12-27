@@ -12,7 +12,7 @@ use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
-use crate::{cloud_folders, dart_call, library, marking, thumbnail};
+use crate::{cloud_folders, dart_call, library, marking, share, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -343,6 +343,14 @@ impl OpenPhoto {
     /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.
     pub fn render(&self, long_edge: u32) -> Result<RenderedPhoto, String> {
         self.render_rgba(long_edge)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
+    /// path. It is named after the photo and replaces the one written before.
+    pub fn write_jpeg(&self, folder: String) -> Result<String, String> {
+        share::write(self, Path::new(&folder))
+            .map(|path| path.to_string_lossy().into_owned())
             .map_err(|error| error.to_string())
     }
 
