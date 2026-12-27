@@ -2,7 +2,8 @@
 //! blend in, each developed with its own detail settings.
 //!
 //! All of them stay on the GPU between previews, so that a mask or color edit develops nothing
-//! and a local detail slider develops only its own copy.
+//! and a local detail slider develops only its own copy, from the demosaiced image kept in
+//! `demosaiced_image.rs`.
 use rohditor_core::{CancellationToken, CpuPipeline, PreviewOptions, local_detail_variants};
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{GpuPreviewError, SpatialMetrics, full_resolution_detail_variants};
@@ -46,6 +47,7 @@ impl SpatialCache {
         };
         if variants.is_empty() {
             self.detail_images.clear();
+            self.demosaiced.set_enabled(false);
             return self.prepare_gpu_inner(
                 cpu,
                 frame,
@@ -56,6 +58,9 @@ impl SpatialCache {
                 full_resolution,
             );
         }
+        // Retouched images at full resolution need the room of the planes they are made from.
+        self.demosaiced
+            .set_enabled(!(full_resolution && recipe.retouch.is_active()));
         let requests: Vec<Request> = std::iter::once(recipe.detail_settings())
             .chain(variants)
             .map(|settings| {
@@ -80,6 +85,10 @@ impl SpatialCache {
             cancellation,
             full_resolution,
         )?;
+        if !full_resolution && self.demosaiced.is_kept() {
+            // The image is reduced, and the kept one can make these planes again.
+            self.sensor_source = None;
+        }
         let mut images = requests.iter().map(|request| {
             self.detail_images
                 .iter()

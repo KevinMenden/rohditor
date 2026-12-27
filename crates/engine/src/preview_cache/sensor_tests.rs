@@ -1,6 +1,10 @@
+use std::sync::MutexGuard;
+
 use super::*;
 
-pub(super) fn setup() -> (SpatialCache, RawFrame) {
+/// Bind the guard first: bindings drop in reverse order, so it then outlives the cache and its device.
+pub(super) fn setup() -> (MutexGuard<'static, ()>, SpatialCache, RawFrame) {
+    let guard = crate::preview_cache::test_support::gpu_test_guard();
     let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
     eprintln!("Editor sensor adapter: {:?}", adapter.get_info());
     let (device, queue) =
@@ -8,7 +12,7 @@ pub(super) fn setup() -> (SpatialCache, RawFrame) {
     let mut cache = SpatialCache::default();
     cache.configure(adapter, device, queue, wgpu::TextureFormat::Rgba8Unorm);
     let frame = crate::preview_cache::test_support::developable_frame();
-    (cache, frame)
+    (guard, cache, frame)
 }
 
 pub(super) fn prepare(
@@ -34,7 +38,7 @@ pub(super) fn prepare(
 #[test]
 #[ignore = "requires a GPU adapter; exercises the editor sensor cache"]
 fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencies() {
-    let (mut cache, mut frame) = setup();
+    let (_guard, mut cache, mut frame) = setup();
     let mut recipe = EditRecipe::default();
     recipe.raw.highlights.method = rohditor_edit::HighlightMethod::Clip;
     let mut options = PreviewOptions {
@@ -174,7 +178,7 @@ fn editor_sensor_cache_reuses_camera_pixels_and_invalidates_upstream_dependencie
 #[test]
 #[ignore = "requires a GPU adapter; RCD fit and Source 1:1 share cached camera pixels"]
 fn rcd_fit_and_source_one_to_one_reuse_camera_pixels() {
-    let (mut cache, mut frame) = setup();
+    let (_guard, mut cache, mut frame) = setup();
     frame.info.width = 29;
     frame.info.height = 31;
     frame.info.crop_area = None;
@@ -260,7 +264,7 @@ fn rcd_fit_and_source_one_to_one_reuse_camera_pixels() {
 #[test]
 #[ignore = "requires a GPU adapter; GPU resource rejection restarts from immutable RAW"]
 fn editor_sensor_budget_failure_recovers_on_cpu_and_reports_mixed_backend() {
-    let (mut cache, frame) = setup();
+    let (_guard, mut cache, frame) = setup();
     let mut recipe = EditRecipe::default();
     let options = PreviewOptions::default();
     assert!(prepare(&mut cache, &frame, &recipe, options).sensor_gpu);
@@ -308,7 +312,7 @@ fn editor_sensor_budget_failure_recovers_on_cpu_and_reports_mixed_backend() {
 #[test]
 #[ignore = "requires a GPU adapter; Source 1:1 edits reuse the retouched source"]
 fn source_one_to_one_retouches_once_and_reuses_it_until_the_base_changes() {
-    let (mut cache, frame) = setup();
+    let (_guard, mut cache, frame) = setup();
     let mut recipe = EditRecipe::default();
     let spot = |x: f32| rohditor_edit::RetouchSpot {
         mode: rohditor_edit::RetouchMode::Heal,

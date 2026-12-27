@@ -44,7 +44,7 @@ fn percentile(samples: &mut [f64], fraction: f64) -> f64 {
 #[test]
 #[ignore = "requires a hardware GPU adapter; prints noise-reduction slider latency at 24 MP"]
 fn noise_reduction_slider_latency_at_24_mp() {
-    let (mut cache, small) = setup();
+    let (_guard, mut cache, small) = setup();
     let frame = large_frame(small, 6000, 4000);
     let options = PreviewOptions::default();
     let mut report = |name: &str, recipe: EditRecipe, moved: &dyn Fn(&mut EditRecipe, f32)| {
@@ -120,7 +120,7 @@ fn noise_reduction_slider_latency_at_24_mp() {
 #[test]
 #[ignore = "requires a hardware GPU adapter; prints local detail slider latency at 24 MP"]
 fn local_noise_reduction_slider_latency_at_24_mp() {
-    let (mut cache, small) = setup();
+    let (_guard, mut cache, small) = setup();
     let frame = large_frame(small, 6000, 4000);
     let mut recipe = local_detail_recipe();
     recipe.local.layers.truncate(1);
@@ -132,8 +132,11 @@ fn local_noise_reduction_slider_latency_at_24_mp() {
         let started = Instant::now();
         let metrics = prepare(&mut cache, &frame, &recipe, PreviewOptions::default());
         assert!(metrics.sensor_gpu, "left the GPU sensor path");
+        assert_eq!(metrics.uploaded_bytes, 0, "demosaiced again");
         eprintln!("fit, slider moved: {:.0?}", started.elapsed());
     }
+    let peak = rohditor_gpu::gpu_memory_reservations().peak_bytes;
+    eprintln!("fit, most memory reserved: {} MiB", peak >> 20);
     let mut shown = None;
     for step in 0..4 {
         if step == 3 {

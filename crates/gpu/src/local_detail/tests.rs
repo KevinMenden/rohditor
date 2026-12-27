@@ -361,7 +361,7 @@ fn a_source_serves_the_recipes_whose_copies_it_holds() {
     let frame = noisy_frame(FIXTURE.0, FIXTURE.1, Orientation::Normal);
     let recipe = recipe_with(overlapping_layers());
     let options = PreviewOptions::default();
-    let source = gpu.fit_source(&frame, &recipe, options);
+    let mut source = gpu.fit_source(&frame, &recipe, options);
 
     // Without the layer of the first copy, and with the layers in another order, the shader's
     // copy indices differ from the order the source holds them in.
@@ -369,7 +369,7 @@ fn a_source_serves_the_recipes_whose_copies_it_holds() {
     last_only.local.layers.drain(..2);
     let mut reversed = recipe.clone();
     reversed.local.layers.reverse();
-    for (name, recipe) in [("last only", last_only), ("reversed", reversed)] {
+    for (name, recipe) in [("last only", last_only.clone()), ("reversed", reversed)] {
         assert!(source.matches_recipe(&recipe), "{name}");
         let expected = CpuPipeline::default()
             .render_preview(&frame, &recipe, options)
@@ -378,7 +378,7 @@ fn a_source_serves_the_recipes_whose_copies_it_holds() {
             .assert_within(name, &DISPLAY);
     }
 
-    let mut other = recipe;
+    let mut other = recipe.clone();
     other.local.layers[0].settings.detail.luminance_noise = 0.3;
     assert!(!source.matches_recipe(&other));
     let error = (gpu.preview)
@@ -388,6 +388,9 @@ fn a_source_serves_the_recipes_whose_copies_it_holds() {
         matches!(error, GpuPreviewError::BaseMismatch { .. }),
         "{error}"
     );
+
+    source.drop_unused_detail_copies(&last_only);
+    assert!(source.matches_recipe(&last_only) && !source.matches_recipe(&recipe));
 }
 
 #[test]

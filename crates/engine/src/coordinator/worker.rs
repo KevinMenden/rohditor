@@ -1907,7 +1907,8 @@ fn process_gpu_base(
             return PreviewCompletion::Failed;
         }
     };
-    cache_hits.reconstructed = metrics.uploaded_bytes == 0;
+    // A detail slider can start from the demosaiced image and then uploads nothing either.
+    cache_hits.reconstructed = metrics.uploaded_bytes == 0 && metrics.capture.total.is_zero();
     let description = spatial.description();
     let (width, height) = spatial.dimensions();
     let mut timings = description.preparation_timings();

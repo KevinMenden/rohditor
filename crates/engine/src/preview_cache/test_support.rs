@@ -1,12 +1,20 @@
 //! Fixtures shared by the preview cache's test modules.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
 use rohditor_image::{BayerPattern, CameraColorMatrix, CameraMatrixOrigin, Orientation};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, LevelPattern, PhotometricInterpretation, RawFileInfo, RawFrame,
 };
+
+/// Every test that opens a GPU adapter holds this until its end. The tests share one memory budget,
+/// and on lavapipe the Vulkan loader can crash when one test enumerates adapters while another
+/// uses its device.
+pub(crate) fn gpu_test_guard() -> MutexGuard<'static, ()> {
+    static ONE_DEVICE: Mutex<()> = Mutex::new(());
+    ONE_DEVICE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// A 2x2 RGGB frame with distinctive as-shot white balance, for key and cache tests.
 pub(crate) fn frame() -> RawFrame {

@@ -87,8 +87,8 @@ impl LocalDetail {
     }
 }
 
-/// The settings of the source-resolution detail stage.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The settings of the source-resolution detail stage. By default it leaves every pixel alone.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DetailSettings {
     pub false_color: FalseColorSuppression,
     pub noise_reduction: NoiseReduction,

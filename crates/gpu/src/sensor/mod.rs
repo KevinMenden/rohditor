@@ -10,6 +10,9 @@ mod amaze;
 #[cfg(test)]
 mod amaze_tests;
 mod demosaic;
+mod detail_step;
+#[cfg(test)]
+mod detail_step_tests;
 mod develop;
 pub use develop::GpuDevelopedSource;
 #[cfg(test)]

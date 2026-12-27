@@ -13,6 +13,10 @@ use rohditor_neural::ModelId;
 mod detail_images;
 use detail_images::DetailImage;
 
+#[path = "demosaiced_image.rs"]
+mod demosaiced_image;
+use demosaiced_image::DemosaicedImage;
+
 const CACHE_BUDGET: usize = 768 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +105,8 @@ pub(super) struct SpatialCache {
     sensor_source: Option<(CaptureKey, rohditor_gpu::GpuDevelopedSource)>,
     /// Outlives `sensor_source`, which every step of a detail slider replaces.
     sensor_noise: GpuSensorNoise,
+    /// What the images of a recipe with local detail are developed from.
+    demosaiced: DemosaicedImage,
     /// Never kept next to `gpu_captured` or `sensor_source`: see [`Self::retouch_full`].
     retouched: Option<RetouchedSource>,
     /// Only filled for a recipe with local detail.
@@ -143,6 +149,7 @@ impl SpatialCache {
         self.gpu_captured = None;
         self.sensor_source = None;
         self.sensor_noise = GpuSensorNoise::default();
+        self.demosaiced.drop_image();
         self.retouched = None;
         self.detail_images.clear();
         self.recovery = None;
@@ -152,6 +159,7 @@ impl SpatialCache {
         self.gpu_captured = None;
         self.gpu = None;
         self.sensor_source = None;
+        self.demosaiced.drop_image();
         self.retouched = None;
         self.detail_images.clear();
         self.gpu_display = None;
@@ -324,28 +332,30 @@ impl SpatialCache {
         output_policy: OutputPolicy,
         cancellation: &CancellationToken,
     ) -> Result<GpuPreviewFrame, GpuPreviewError> {
-        let result = (|| {
-            if self.gpu_display.is_none() {
+        let result = self.with_room(|cache| {
+            if cache.gpu_display.is_none() {
                 let (adapter, target_format) =
-                    self.display
+                    cache
+                        .display
                         .as_ref()
                         .ok_or_else(|| GpuPreviewError::Unsupported {
                             reason: "preview display device is unavailable".into(),
                         })?;
                 let (device, queue) =
-                    self.device
+                    cache
+                        .device
                         .as_ref()
                         .ok_or_else(|| GpuPreviewError::Unsupported {
                             reason: "preview display device is unavailable".into(),
                         })?;
-                self.gpu_display = Some(GpuPreviewProcessor::new(
+                cache.gpu_display = Some(GpuPreviewProcessor::new(
                     adapter,
                     device,
                     queue,
                     *target_format,
                 )?);
             }
-            let display = self
+            let display = cache
                 .gpu_display
                 .as_mut()
                 .expect("display processor initialized");
@@ -357,7 +367,7 @@ impl SpatialCache {
                 None,
                 cancellation,
             )
-        })();
+        });
         self.record_gpu_result(&result);
         result
     }
@@ -394,16 +404,18 @@ impl SpatialCache {
             ));
         }
         let key = PreCaptureKey::new(keys, options, recipe);
-        let sensor_result = self.prepare_sensor(
-            cpu,
-            frame,
-            recipe,
-            options,
-            keys,
-            key.clone(),
-            cancellation,
-            full_resolution,
-        );
+        let sensor_result = self.with_room(|cache| {
+            cache.prepare_sensor(
+                cpu,
+                frame,
+                recipe,
+                options,
+                keys,
+                key.clone(),
+                cancellation,
+                full_resolution,
+            )
+        });
         let sensor_failure = match sensor_result {
             Ok(result) => {
                 self.recovery = None;
@@ -412,6 +424,7 @@ impl SpatialCache {
             Err(GpuPreviewError::Cancelled) => return Err(GpuPreviewError::Cancelled),
             Err(error) => {
                 self.sensor_source = None;
+                self.demosaiced.drop_image();
                 // Routing answers (an unsupported recipe, or one that does not fit the
                 // budget) leave the device healthy, so its processors stay.
                 if !error.is_routing() {
@@ -545,6 +558,11 @@ impl SpatialCache {
             });
         }
         let contract = metadata.detail_contract().map_err(gpu_error)?;
+        let developed = self.sensor_source.as_ref();
+        self.demosaiced.update(
+            &key,
+            developed.map(|(stored, source)| (&stored.source, source)),
+        );
         let key = CaptureKey::new(key, keys, contract.ceilings(), true);
         if self
             .sensor_source
@@ -596,14 +614,8 @@ impl SpatialCache {
         let description = if let Some(description) = cached_description {
             description
         } else {
-            let (source, preparation) = self.sensor.as_ref().expect("sensor initialized").develop(
-                cpu,
-                frame,
-                recipe,
-                options,
-                &mut self.sensor_noise,
-                cancellation,
-            )?;
+            let (source, preparation) =
+                self.develop_sensor(cpu, frame, recipe, options, &key.source, cancellation)?;
             metrics = preparation;
             let description = source.initial_description().clone();
             self.sensor_source = Some((key, source));
@@ -675,6 +687,7 @@ impl SpatialCache {
             self.recovery = Some(error.to_string());
             self.gpu_captured = None;
             self.sensor_source = None;
+            self.demosaiced.drop_image();
             self.retouched = None;
             self.detail_images.clear();
             if !error.is_routing() {
