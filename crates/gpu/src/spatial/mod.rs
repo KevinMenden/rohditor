@@ -10,6 +10,7 @@ use crate::memory::{MemoryBudget, MemoryPool};
 mod defringe;
 #[cfg(test)]
 mod qualification;
+mod readback;
 pub(crate) mod reduction;
 mod region;
 pub(crate) mod resources;

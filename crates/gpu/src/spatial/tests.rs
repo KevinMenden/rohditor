@@ -84,6 +84,12 @@ fn capture_residency_and_exact_reduction_match_cpu_without_camera_readback() {
         Comparison::new(&actual, reference.image().data(), tolerance.measure)
             .located(reference.image().width(), 3)
             .assert_within(format!("spatial reduction capture={capture}"), &tolerance);
+
+        let read = processor
+            .read_reconstruction(&preview, Default::default(), &token)
+            .expect("reconstruction readback");
+        assert_eq!(read.image().data(), actual);
+        assert_eq!(read.detail(), reference.detail());
     }
 
     let mut optics_frame = frame.clone();

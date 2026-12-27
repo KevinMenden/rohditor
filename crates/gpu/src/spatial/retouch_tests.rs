@@ -113,6 +113,10 @@ fn a_retouched_fit_preview_matches_the_cpu() {
                 .retouch_preview(preview, &case.recipe, &mut metrics, &token)
                 .expect("GPU retouch");
             assert!(metrics.retouch > Duration::ZERO);
+            assert!(matches!(
+                processor.read_reconstruction(&preview, Default::default(), &token),
+                Err(crate::GpuPreviewError::BaseMismatch { .. })
+            ));
 
             let base = cpu
                 .prepare_preview_base(&case.frame, &case.recipe, options, &token)

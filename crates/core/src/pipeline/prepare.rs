@@ -7,7 +7,7 @@ use super::neural_frame::neural_denoise_matches;
 use super::render::CpuPipeline;
 use super::sensor::SensorDevelopmentDescription;
 use super::timings::StageTimings;
-use super::types::{PreviewOptions, RawCropPolicy, RenderOptions};
+use super::types::{PreviewOptions, RawCropPolicy, RenderOptions, SpatialCompletionDescription};
 use crate::base_render::{
     LocalDetailImage, LocalWork, apply_retouch, dimension_overflow, images_bytes,
     local_detail_variants, matches_recipe, working_set_left,
@@ -24,7 +24,9 @@ use rohditor_edit::{
     CameraProfileSelection, EditRecipe, HighlightAdjustments, HighlightMethod, RetouchAdjustments,
     WhiteBalance,
 };
-use rohditor_image::{CameraCalibration, LinearRgbImage, Orientation, WhiteBalanceGains};
+use rohditor_image::{
+    CameraCalibration, LinearRgbImage, LinearRgbSpace, Orientation, WhiteBalanceGains,
+};
 use rohditor_optics::OpticsProvenance;
 use rohditor_raw::RawFrame;
 use std::mem::size_of;
@@ -61,6 +63,51 @@ pub struct ReconstructedPreview {
 }
 
 impl ReconstructedPreview {
+    /// The reconstruction for the pixels another executor (the GPU) made from `description`.
+    ///
+    /// The executor's own memory is not in the byte counts: those only cover CPU buffers.
+    ///
+    /// # Errors
+    /// [`PipelineError::InvalidRecipe`] when `image` is not camera-native or has another size
+    /// than `description` asks for.
+    pub fn from_completion(
+        description: &SpatialCompletionDescription,
+        image: LinearRgbImage<f32>,
+        timings: StageTimings,
+    ) -> Result<Self, PipelineError> {
+        if (image.width(), image.height()) != description.target_dimensions
+            || image.space() != LinearRgbSpace::CameraNative
+        {
+            return Err(PipelineError::InvalidRecipe {
+                field: "preview",
+                reason: "the completed pixels do not match their description".into(),
+            });
+        }
+        let image_bytes = image.data().len().saturating_mul(size_of::<f32>());
+        Ok(Self {
+            calibration: description.calibration.clone(),
+            source_orientation: description.source_orientation,
+            profile_selection: description.profile_selection.clone(),
+            camera_profile: description.camera_profile.clone(),
+            highlight_adjustments: description.highlight_adjustments,
+            highlight_white_balance: description.highlight_white_balance,
+            highlight_diagnostics: description.highlight_diagnostics,
+            detail: description.detail,
+            neural_denoise: description.neural_denoise,
+            detail_scratch_bytes: 0,
+            optics_provenance: description.optics.provenance().cloned(),
+            optics_output_bytes: 0,
+            optics_scratch_bytes: 0,
+            timings,
+            decoded_raw_bytes: description.decoded_raw_bytes,
+            normalized_mosaic_bytes: 0,
+            highlight_scratch_bytes: 0,
+            resample_intermediate_bytes: 0,
+            preparation_peak_bytes: description.decoded_raw_bytes.saturating_add(image_bytes),
+            image,
+        })
+    }
+
     /// Reduced unbalanced camera-native RGB samples.
     #[must_use]
     pub const fn image(&self) -> &LinearRgbImage<f32> {

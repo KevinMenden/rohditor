@@ -107,7 +107,7 @@ impl super::GpuSpatialProcessor {
 
     /// Run `render` in a GPU error scope while holding a reservation of `transient_bytes`, the
     /// allocations it frees again before returning. A validation error fails the render.
-    fn scoped<T>(
+    pub(super) fn scoped<T>(
         &self,
         transient_bytes: u64,
         render: impl FnOnce() -> Result<T, GpuPreviewError>,
@@ -823,10 +823,11 @@ pub(crate) fn plan_table_bytes(
     u64::try_from(entries + weights).map_err(|_| invalid("area table bytes exceed u64"))
 }
 
-pub(crate) fn read_failure(
+/// Map `staging` for reading, once the work that fills it was submitted. Polls like
+/// [`wait_submitted`].
+pub(super) fn map_staging(
     device: &wgpu::Device,
     staging: &wgpu::Buffer,
-    cancellation: &CancellationToken,
 ) -> Result<(), GpuPreviewError> {
     let (sender, receiver) = mpsc::sync_channel(1);
     staging
@@ -839,18 +840,23 @@ pub(crate) fn read_failure(
             .poll(wgpu::PollType::Poll)
             .map_err(|error| invalid(&format!("{error:?}")))?;
         match receiver.try_recv() {
-            Ok(result) => {
-                result.map_err(|error| invalid(&error.to_string()))?;
-                break;
-            }
+            Ok(result) => return result.map_err(|error| invalid(&error.to_string())),
             Err(mpsc::TryRecvError::Disconnected) => {
-                return Err(invalid("spatial failure readback disconnected"));
+                return Err(invalid("spatial readback disconnected"));
             }
             Err(mpsc::TryRecvError::Empty) => {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
     }
+}
+
+pub(crate) fn read_failure(
+    device: &wgpu::Device,
+    staging: &wgpu::Buffer,
+    cancellation: &CancellationToken,
+) -> Result<(), GpuPreviewError> {
+    map_staging(device, staging)?;
     let failed = {
         let mapped = staging.slice(..).get_mapped_range()?;
         let value = u32::from_le_bytes(

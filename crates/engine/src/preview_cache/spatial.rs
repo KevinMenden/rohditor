@@ -17,6 +17,9 @@ use detail_images::DetailImage;
 mod demosaiced_image;
 use demosaiced_image::DemosaicedImage;
 
+#[path = "gpu_reconstruction.rs"]
+mod gpu_reconstruction;
+
 const CACHE_BUDGET: usize = 768 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,9 +199,11 @@ impl SpatialCache {
             .map(|neural| neural.source.clone().with_recipe(recipe, options))
     }
 
-    /// The reconstruction for `recipe`, developed on the CPU: for a CPU preview, and for a tool
-    /// that reads the developed photo (a picker, a mask overlay) while previews run on the GPU.
-    /// What the GPU holds therefore stays; [`Self::release_gpu_images`] drops it.
+    /// The reconstruction for `recipe` on the CPU: for a CPU preview, and for a tool that reads
+    /// the developed photo (a picker, a mask overlay) while previews run on the GPU. The tool
+    /// gets the pixels the GPU developed if it still has them, otherwise the CPU develops them.
+    /// What the GPU holds stays either way; [`Self::release_gpu_images`] drops it, so CPU
+    /// previews never show GPU pixels.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -211,6 +216,12 @@ impl SpatialCache {
         retained_bytes: usize,
         cancellation: &CancellationToken,
     ) -> Result<ReconstructedPreview, PipelineError> {
+        cancellation.checkpoint()?;
+        if let Some(reconstructed) =
+            self.read_back_reconstruction(cpu, frame, recipe, options, keys, cancellation)
+        {
+            return Ok(reconstructed);
+        }
         cancellation.checkpoint()?;
         let key = PreCaptureKey::new(keys, options, recipe);
         if self.source.as_ref().is_none_or(|(k, _)| k != &key) {
