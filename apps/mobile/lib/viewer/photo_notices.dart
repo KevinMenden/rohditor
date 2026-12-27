@@ -36,8 +36,8 @@ class PhotoNotices extends StatelessWidget {
     // The desktop develops the preview for the edit of the original.
     final copyHint = photo.copy == null
         ? ''
-        : ' If that does not help, this copy has other lens or noise settings than its original, '
-              'whose preview it shares.';
+        : ' If that does not help, this copy may have other lens, detail or highlight settings '
+              'than its original, whose preview it shares.';
     return Column(
       children: [
         if (lock != null)

@@ -571,6 +571,7 @@ void main() {
     await show(tester, photo: rust.photoNow);
     await waitForRender(tester, _fitted);
     expect(find.textContaining('preview is out of date'), findsOneWidget);
+    expect(find.textContaining('whose preview it shares'), findsNothing);
     await tester.tap(find.byTooltip('Edit'));
     await tester.pumpAndSettle();
     expect(find.textContaining('preview is out of date'), findsNothing);
