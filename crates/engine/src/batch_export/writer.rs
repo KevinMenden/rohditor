@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use rohditor_core::{
     CPU_WORKING_SET_LIMIT_BYTES, DescriptiveMetadata, ExportError, ExportFormat, ExportImage,
-    ExportReport, ExportSettings, ExportSource, GainMapExportImage, PluginSet,
+    ExportReport, ExportSettings, ExportSource, GainMapExportImage, PluginSet, PngBitDepth,
     export_gain_map_image, export_image_with_plugins,
 };
 use rohditor_edit::EditRecipe;
@@ -175,9 +175,15 @@ fn write_bytes(format: &ExportFormat, image_bytes: usize) -> usize {
     match format {
         // What a plugin holds while it encodes is not known up front.
         ExportFormat::Plugin(_) => usize::MAX,
-        // The file is made in memory and copied to add its metadata, and may be about as large as
-        // the image.
-        ExportFormat::Png { .. } => image_bytes.saturating_mul(3),
+        // The file may be about as large as the image. It is made in memory from compressed data
+        // of its own size, then copied to add its metadata.
+        ExportFormat::Png {
+            bit_depth: PngBitDepth::Eight,
+        } => image_bytes.saturating_mul(3),
+        // Also swaps the bytes of the samples in a copy.
+        ExportFormat::Png {
+            bit_depth: PngBitDepth::Sixteen,
+        } => image_bytes.saturating_mul(4),
         // The same, but a JPEG is far smaller: a quarter of the image is a high estimate.
         ExportFormat::Jpeg { .. } | ExportFormat::GainMapJpeg { .. } => {
             image_bytes.saturating_add(image_bytes / 2)
@@ -196,7 +202,7 @@ fn fits(held_bytes: usize, needed_bytes: usize) -> bool {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use rohditor_core::{OutputBitDepth, PngBitDepth, TiffCompression};
+    use rohditor_core::{OutputBitDepth, TiffCompression};
     use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 
     use super::*;
@@ -218,12 +224,11 @@ mod tests {
             bit_depth: OutputBitDepth::Sixteen,
             compression: TiffCompression::Deflate,
         };
-        let png = ExportFormat::Png {
-            bit_depth: PngBitDepth::Sixteen,
-        };
+        let png = |bit_depth| ExportFormat::Png { bit_depth };
         assert_eq!(bytes(tiff), 1000);
         assert_eq!(bytes(ExportFormat::Jpeg { quality: 90 }), 1500);
-        assert_eq!(bytes(png), 3000);
+        assert_eq!(bytes(png(PngBitDepth::Eight)), 3000);
+        assert_eq!(bytes(png(PngBitDepth::Sixteen)), 4000);
         let (_, plugin) = fixture_export_format("dump");
         let held = bytes(ExportFormat::Plugin(plugin));
         assert!(!fits(held, 0), "the next photo always waits");

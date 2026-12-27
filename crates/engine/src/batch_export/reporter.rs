@@ -93,3 +93,73 @@ impl State<'_> {
         self.ended = finished && cancel.load(Ordering::Relaxed);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::batch_export::{BatchStage, FileOutcome};
+
+    fn started(index: usize) -> BatchEvent {
+        BatchEvent::FileStarted {
+            index,
+            total: 2,
+            source: PathBuf::from("photo.arw"),
+        }
+    }
+
+    fn finished(index: usize) -> BatchEvent {
+        BatchEvent::FileFinished {
+            index,
+            report: FileReport {
+                source: PathBuf::from("photo.arw"),
+                outcome: FileOutcome::SkippedExisting {
+                    destination: PathBuf::from(format!("{index}.jpg")),
+                },
+            },
+        }
+    }
+
+    /// The events and the number of finished photos when the second photo is started before the
+    /// first one is written.
+    fn report_two(cancelled_while_writing: bool) -> (Vec<BatchEvent>, usize) {
+        let cancel = AtomicBool::new(false);
+        let mut events = Vec::new();
+        let mut emit = |event| events.push(event);
+        let reporter = Reporter::new(&mut emit, &cancel);
+        reporter.report(started(0));
+        reporter.writing();
+        reporter.report(started(1));
+        cancel.store(cancelled_while_writing, Ordering::Relaxed);
+        reporter.written(finished(0));
+        reporter.report(BatchEvent::FileProgress {
+            index: 1,
+            stage: BatchStage::Developing,
+        });
+        reporter.report(finished(1));
+        let files = reporter.into_files().len();
+        (events, files)
+    }
+
+    #[test]
+    fn events_wait_for_the_photo_being_written() {
+        let (events, files) = report_two(false);
+        let progress = BatchEvent::FileProgress {
+            index: 1,
+            stage: BatchStage::Developing,
+        };
+        assert_eq!(
+            events,
+            [started(0), finished(0), started(1), progress, finished(1)]
+        );
+        assert_eq!(files, 2);
+    }
+
+    #[test]
+    fn a_cancel_while_writing_reports_that_photo_and_drops_the_next() {
+        let (events, files) = report_two(true);
+        assert_eq!(events, [started(0), finished(0)]);
+        assert_eq!(files, 1);
+    }
+}

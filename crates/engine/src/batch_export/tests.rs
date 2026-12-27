@@ -1583,7 +1583,7 @@ fn cancelling_a_batch_interrupts_a_plugin_that_is_encoding() {
 }
 
 #[test]
-fn cancelling_while_a_photo_is_written_drops_the_one_developed_next_to_it() {
+fn cancelling_while_a_plugin_encodes_drops_the_photo_that_waits_for_it() {
     let directory = TestDirectory::new();
     let photos = ["a.arw", "b.arw", "c.arw"].map(|name| directory.photo(name));
     // Encoding with this format only ends when it is cancelled.

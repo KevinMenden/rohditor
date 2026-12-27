@@ -220,9 +220,7 @@ impl BatchRunner {
         }
 
         // A plugin that faulted on an earlier photo is off now; say so before developing.
-        (self.pipeline.plugins())
-            .check_format(&self.settings.format)
-            .map_err(|error| Stop::Failed(error.to_string()))?;
+        self.check_format()?;
 
         progress(BatchStage::Decoding);
         let mut session = (self.decoder.open(source.path()))
@@ -256,6 +254,9 @@ impl BatchRunner {
         running()?;
 
         writer.make_room(self.needed_bytes(&frame, &recipe));
+        // The photo written until now may have turned the plugin off.
+        self.check_format()?;
+        running()?;
         progress(BatchStage::Developing);
         if origin != RecipeOrigin::Fixed {
             self.fit_missing_look(source.path(), session.as_mut(), &frame, &mut recipe);
@@ -308,6 +309,12 @@ impl BatchRunner {
             lut_warning,
             started,
         })
+    }
+
+    fn check_format(&self) -> Result<(), Stop> {
+        (self.pipeline.plugins())
+            .check_format(&self.settings.format)
+            .map_err(|error| Stop::Failed(error.to_string()))
     }
 
     /// The memory that developing `frame` takes, for [`Writer::make_room`].
