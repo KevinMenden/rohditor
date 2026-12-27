@@ -97,16 +97,15 @@ impl Shared {
             if queue.stopped {
                 return None;
             }
-            let job = queue.pop();
-            if job.is_none() {
+            let Some(job) = queue.pop() else {
                 queue = (self.changed.wait(queue)).unwrap_or_else(PoisonError::into_inner);
                 continue;
-            }
+            };
             let cancellation = CancellationToken::new();
             queue.active = Some(cancellation.clone());
             match job {
-                Some(Job::Photo(request)) => return Some((request, cancellation)),
-                Some(Job::Folder(request)) => {
+                Job::Photo(request) => return Some((request, cancellation)),
+                Job::Folder(request) => {
                     drop(queue);
                     let found = find_outdated(&request);
                     queue = self.lock();
@@ -118,7 +117,6 @@ impl Shared {
                         queue.outdated.extend(found);
                     }
                 }
-                None => {}
             }
         }
     }
