@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
 
@@ -6,8 +7,17 @@ import 'package:flutter/foundation.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../src/rust/frb_generated.dart';
+import 'background_log.dart';
 import 'onedrive_account.dart';
 import 'photo_sync.dart';
+
+/// The name of the sync every few hours. iOS knows it from `ios/Runner/Info.plist` and
+/// `ios/Runner/AppDelegate.swift`, and wants it to look like this.
+const regularSyncName = 'io.github.kevinmenden.rohditor.regular-sync';
+
+/// iOS ends background work after about 30 seconds, and may then end the app. This leaves the rest
+/// to finish the current file. The next sync goes on from there.
+const _iosTimeLimit = Duration(seconds: 20);
 
 /// The names under which the isolates of one process find each other. The app's takes ports, to
 /// which it sends null every [appSignal] while it syncs, and then whether that worked. The worker's
@@ -16,34 +26,42 @@ const appPortName = 'rohditor-app-sync';
 const workerPortName = 'rohditor-background-sync';
 const appSignal = Duration(seconds: 1);
 
-/// Where Android starts the background work.
+/// Where Android and iOS start the background work: in an isolate that lives only for it, but iOS
+/// does what follows leaving the app in the app's own isolate, each time again.
 @pragma('vm:entry-point')
 void backgroundSyncMain() {
   DartPluginRegistrant.ensureInitialized();
-  final worker = SyncWorker(
-    open: () async {
-      await RustLib.init();
-      final account = OneDriveAccount();
-      final sync = PhotoSync(
-        account: account,
-        root: await syncRoot(),
-        // Only a cloud folder is synced.
-        localFolder: '',
-      );
-      return (account, sync);
-    },
-  );
-  Workmanager().executeTask(
-    (_, _) => worker.run(),
-    onTaskStopped: (_, _) => worker.stop(),
-  );
+  SyncWorker? worker;
+  Workmanager().executeTask((task, _) async {
+    if (task == regularSyncName) {
+      BackgroundLog(await syncRoot()).add(DateTime.now());
+    }
+    final current = worker = SyncWorker(
+      open: _openSync,
+      timeLimit: Platform.isIOS ? _iosTimeLimit : null,
+    );
+    return current.run();
+  }, onTaskStopped: (_, _) async => worker?.stop());
 }
 
-/// One sync in the background, in an isolate that lives only for it.
+Future<(OneDriveAccount, PhotoSync)> _openSync() async {
+  await RustLib.init();
+  final account = OneDriveAccount();
+  final sync = PhotoSync(
+    account: account,
+    root: await syncRoot(),
+    // Only a cloud folder is synced.
+    localFolder: '',
+  );
+  return (account, sync);
+}
+
+/// One sync in the background. Each needs a new one of these.
 class SyncWorker {
   SyncWorker({
     required this._open,
     this._appTimeout = const Duration(seconds: 5),
+    this._timeLimit,
   });
 
   /// Prepares the account, not loaded yet, and its sync.
@@ -51,6 +69,9 @@ class SyncWorker {
 
   /// How long the app may be silent before it counts as gone.
   final Duration _appTimeout;
+
+  /// After this it stops by itself, if there is a limit.
+  final Duration? _timeLimit;
   final _stops = ReceivePort();
   PhotoSync? _sync;
 
@@ -58,18 +79,21 @@ class SyncWorker {
   ReceivePort? _answers;
   bool _stopped = false;
 
-  /// Returns whether it is done; if not, Android tries again later.
+  /// Returns whether it is done; if not, Android tries again later. iOS does not.
   Future<bool> run() async {
     // There may be one of the other kind. This one does the rest of its work.
     stopWorker();
     replacePort(workerPortName, _stops.sendPort);
     _stops.listen((_) => unawaited(stop()));
+    final limit = _timeLimit;
+    final timer = limit == null ? null : Timer(limit, () => unawaited(stop()));
     try {
       return await _askApp() ?? await _syncHere();
     } catch (error) {
       debugPrint('background sync: $error');
       return false;
     } finally {
+      timer?.cancel();
       removePort(workerPortName, _stops.sendPort);
       _stops.close();
     }
@@ -94,7 +118,7 @@ class SyncWorker {
     final answers = StreamIterator(port);
     try {
       app.send(port.sendPort);
-      // Android can close the app at any time and keep the process, and with it the name.
+      // The phone can close the app at any time and keep the process, and with it the name.
       while (await answers.moveNext().timeout(
         _appTimeout,
         onTimeout: () => false,

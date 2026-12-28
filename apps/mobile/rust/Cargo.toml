@@ -27,6 +27,15 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 
+# To leave files out of the iPhone's backup.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFError",
+    "CFNumber",
+    "CFURL",
+] }
+
 [dev-dependencies]
 rohditor-smartpreview = { path = "../../../crates/smartpreview", features = ["encode"] }
 tempfile = "3"

@@ -26,9 +26,7 @@ Future<void> main() async {
   );
   unawaited(sync.load());
   // Before the account, whose folder starts a sync, so that one in the background makes way.
-  if (Platform.isAndroid) {
-    BackgroundSync(account: account, sync: sync).start();
-  }
+  BackgroundSync(account: account, sync: sync).start();
   unawaited(account.load());
   runApp(
     PhoneApp(

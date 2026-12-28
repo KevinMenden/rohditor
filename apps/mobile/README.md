@@ -2,7 +2,7 @@
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
 of a folder with their edits, and one of them to zoom into, edit lightly and share to other apps. It
-syncs them with a folder in OneDrive, on Android also while it is not open.
+syncs them with a folder in OneDrive, also while it is not open.
 
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the
 rest of Rohditor.
@@ -141,6 +141,17 @@ job's number with `adb shell dumpsys jobscheduler | grep rohditor_mobile`, then:
 # Before Android 14 without `-n ...`.
 adb shell cmd jobscheduler run -f -n androidx.work.systemjobscheduler \
     io.github.kevinmenden.rohditor_mobile <number>
+```
+
+On iOS, the app gets a few seconds to sync when it is left. After that iOS decides when it may sync,
+for less than 30 seconds each time, and learns from how often you open the app. It never does so after
+the app was swiped away in the app switcher, until you open it again, nor in Low Power Mode or with
+Settings > General > Background App Refresh off. The simulator doesn't do it either. The cloud page
+says how often it happened in the last 24 hours. To run it at once on an iPhone that is connected to
+Xcode, open the app, leave it, pause it in the debugger, enter this, and continue:
+
+```
+e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"io.github.kevinmenden.rohditor.regular-sync"]
 ```
 
 ## Change the Rust API

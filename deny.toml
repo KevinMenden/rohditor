@@ -21,6 +21,8 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: transitive through GPUI's Linux accessibility" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: transitive through GPUI's Linux accessibility" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: transitive through GPUI's Linux accessibility" },
+    # Can go once the advisory lists zbus 5.19.1, which has the fix, besides 6.9.0.
+    { id = "RUSTSEC-2026-0724", reason = "zbus: fixed in the 5.19.1 and 6.9.0 that we use" },
 ]
 
 [licenses]
