@@ -26,8 +26,11 @@ class LibraryHeader extends StatelessWidget {
     required this.title,
     required this.status,
     required this.actions,
+    this.leading,
   });
 
+  /// The button before the title.
+  final Widget? leading;
   final String title;
 
   /// The line below the title.
@@ -50,6 +53,7 @@ class LibraryHeader extends StatelessWidget {
         title: title,
         status: status,
         actions: actions,
+        leading: leading,
       ),
     );
   }
@@ -61,12 +65,14 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.title,
     required this.status,
     required this.actions,
+    required this.leading,
   });
 
   final EdgeInsets padding;
   final String title;
   final String status;
   final List<Widget> actions;
+  final Widget? leading;
 
   @override
   double get maxExtent => padding.top + _largeHeight;
@@ -88,6 +94,10 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
           maxScaleFactor: 1.2,
           child: Row(
             children: [
+              if (leading case final leading?) ...[
+                leading,
+                const SizedBox(width: 12),
+              ],
               Expanded(child: _title(shrunk)),
               for (final action in actions) ...[
                 const SizedBox(width: 12),
@@ -147,5 +157,6 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
       old.padding != padding ||
       old.title != title ||
       old.status != status ||
-      old.actions != actions;
+      old.actions != actions ||
+      old.leading != leading;
 }

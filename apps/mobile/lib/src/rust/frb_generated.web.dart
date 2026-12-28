@@ -104,6 +104,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  Photo dco_decode_box_autoadd_photo(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -126,6 +129,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_64(dynamic raw);
+
+  @protected
+  FolderContents dco_decode_folder_contents(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -155,6 +161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SkippedSidecar> dco_decode_list_skipped_sidecar(dynamic raw);
 
   @protected
+  List<Subfolder> dco_decode_list_subfolder(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -167,7 +176,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  Photo? dco_decode_opt_box_autoadd_photo(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
   Photo dco_decode_photo(dynamic raw);
@@ -180,6 +195,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SmartPreviewStatus dco_decode_smart_preview_status(dynamic raw);
+
+  @protected
+  Subfolder dco_decode_subfolder(dynamic raw);
 
   @protected
   SyncEnd dco_decode_sync_end(dynamic raw);
@@ -274,6 +292,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  Photo sse_decode_box_autoadd_photo(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -300,6 +321,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  FolderContents sse_decode_folder_contents(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -333,6 +357,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<Subfolder> sse_decode_list_subfolder(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -345,7 +372,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  Photo? sse_decode_opt_box_autoadd_photo(SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
   Photo sse_decode_photo(SseDeserializer deserializer);
@@ -360,6 +393,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SmartPreviewStatus sse_decode_smart_preview_status(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Subfolder sse_decode_subfolder(SseDeserializer deserializer);
 
   @protected
   SyncEnd sse_decode_sync_end(SseDeserializer deserializer);
@@ -436,6 +472,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  JSAny cst_encode_box_autoadd_photo(Photo raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return cst_encode_photo(raw);
+  }
+
+  @protected
   int cst_encode_box_autoadd_u_32(int raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return cst_encode_u_32(raw);
@@ -483,6 +525,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_list_adjustment_state(raw.adjustments),
       cst_encode_bool(raw.canUndo),
       cst_encode_bool(raw.canRedo),
+    ].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_folder_contents(FolderContents raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_list_subfolder(raw.subfolders),
+      cst_encode_list_photo(raw.photos),
     ].jsify()!;
   }
 
@@ -535,6 +586,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  JSAny cst_encode_list_subfolder(List<Subfolder> raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw.map(cst_encode_subfolder).toList().jsify()!;
+  }
+
+  @protected
   String? cst_encode_opt_String(String? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw == null ? null : cst_encode_String(raw);
@@ -559,9 +616,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  JSAny? cst_encode_opt_box_autoadd_photo(Photo? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? null : cst_encode_box_autoadd_photo(raw);
+  }
+
+  @protected
   int? cst_encode_opt_box_autoadd_u_32(int? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw == null ? null : cst_encode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  JSAny? cst_encode_opt_list_String(List<String>? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? null : cst_encode_list_String(raw);
   }
 
   @protected
@@ -573,6 +642,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       cst_encode_String(raw.name),
       cst_encode_opt_box_autoadd_f_64(raw.aspectRatio),
       cst_encode_smart_preview_status(raw.smartPreview),
+      cst_encode_opt_String(raw.keptThumbnail),
       cst_encode_u_32(raw.otherVersions),
     ].jsify()!;
   }
@@ -594,6 +664,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     return [
       cst_encode_String(raw.name),
       cst_encode_sync_skip_reason(raw.reason),
+    ].jsify()!;
+  }
+
+  @protected
+  JSAny cst_encode_subfolder(Subfolder raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return [
+      cst_encode_String(raw.path),
+      cst_encode_String(raw.name),
+      cst_encode_u_32(raw.photos),
+      cst_encode_opt_box_autoadd_photo(raw.cover),
     ].jsify()!;
   }
 
@@ -799,6 +880,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_photo(Photo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
@@ -827,6 +911,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_folder_contents(
+    FolderContents self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -868,6 +958,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_subfolder(
+    List<Subfolder> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -886,7 +982,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_photo(Photo? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_photo(Photo self, SseSerializer serializer);
@@ -905,6 +1007,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SmartPreviewStatus self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_subfolder(Subfolder self, SseSerializer serializer);
 
   @protected
   void sse_encode_sync_end(SyncEnd self, SseSerializer serializer);
@@ -957,8 +1062,16 @@ class RustLibWire implements BaseWire {
   wire__crate__cloud_sync__CloudSync_folder(int that) =>
       wasmModule.wire__crate__cloud_sync__CloudSync_folder(that);
 
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__cloud_sync__CloudSync_previews_in_cloud(int that) =>
+      wasmModule.wire__crate__cloud_sync__CloudSync_previews_in_cloud(that);
+
   void wire__crate__cloud_sync__CloudSync_run(NativePortType port_, int that) =>
       wasmModule.wire__crate__cloud_sync__CloudSync_run(port_, that);
+
+  JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__cloud_sync__CloudSync_set_open_folder(int that, String? path) =>
+      wasmModule.wire__crate__cloud_sync__CloudSync_set_open_folder(that, path);
 
   void wire__crate__cloud_sync__CloudSync_status(
     NativePortType port_,
@@ -1077,14 +1190,18 @@ class RustLibWire implements BaseWire {
     PlatformPointer access_token,
   ) => wasmModule.wire__crate__api__list_cloud_folder(port_, id, access_token);
 
-  void wire__crate__api__list_photos(
+  void wire__crate__api__list_folder(
     NativePortType port_,
-    String folder,
+    String main_folder,
+    String path,
     JSAny previews_in_cloud,
-  ) => wasmModule.wire__crate__api__list_photos(
+    String thumbnail_folder,
+  ) => wasmModule.wire__crate__api__list_folder(
     port_,
-    folder,
+    main_folder,
+    path,
     previews_in_cloud,
+    thumbnail_folder,
   );
 
   void wire__crate__api__open_photo(
@@ -1189,10 +1306,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
   wire__crate__cloud_sync__CloudSync_folder(int that);
 
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__cloud_sync__CloudSync_previews_in_cloud(int that);
+
   external void wire__crate__cloud_sync__CloudSync_run(
     NativePortType port_,
     int that,
   );
+
+  external JSAny? /* flutter_rust_bridge::for_generated::WireSyncRust2DartDco */
+  wire__crate__cloud_sync__CloudSync_set_open_folder(int that, String? path);
 
   external void wire__crate__cloud_sync__CloudSync_status(
     NativePortType port_,
@@ -1276,10 +1399,12 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
     PlatformPointer access_token,
   );
 
-  external void wire__crate__api__list_photos(
+  external void wire__crate__api__list_folder(
     NativePortType port_,
-    String folder,
+    String main_folder,
+    String path,
     JSAny previews_in_cloud,
+    String thumbnail_folder,
   );
 
   external void wire__crate__api__open_photo(

@@ -14,18 +14,23 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 /// The Rohditor version the Rust library was built from.
 String version() => RustLib.instance.api.crateApiVersion();
 
-/// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
-/// Rejected ones are left out, and those in its subfolders.
-/// `previews_in_cloud` is that of the [`SyncStatus`].
-Future<List<Photo>> listPhotos({
-  required String folder,
+/// The folder at `path` in `main_folder`, which itself has an empty path. A photo has a smart preview or
+/// a sidecar. Rejected ones are left out everywhere.
+/// `previews_in_cloud` is that of the [`SyncStatus`] or the [`CloudSync`], and `thumbnail_folder` the
+/// cache folder of [`thumbnail`].
+Future<FolderContents> listFolder({
+  required String mainFolder,
+  required String path,
   required List<String> previewsInCloud,
-}) => RustLib.instance.api.crateApiListPhotos(
-  folder: folder,
+  required String thumbnailFolder,
+}) => RustLib.instance.api.crateApiListFolder(
+  mainFolder: mainFolder,
+  path: path,
   previewsInCloud: previewsInCloud,
+  thumbnailFolder: thumbnailFolder,
 );
 
-/// A photo of [`list_photos`] as it is now.
+/// A photo of [`list_folder`] as it is now.
 Future<Photo> readPhoto({required String rawFile, int? copy}) =>
     RustLib.instance.api.crateApiReadPhoto(rawFile: rawFile, copy: copy);
 
@@ -283,6 +288,28 @@ class EditState {
           canRedo == other.canRedo;
 }
 
+/// What the library shows of a folder.
+class FolderContents {
+  /// Those with photos, by name.
+  final List<Subfolder> subfolders;
+
+  /// The photos and virtual copies directly in the folder, by name.
+  final List<Photo> photos;
+
+  const FolderContents({required this.subfolders, required this.photos});
+
+  @override
+  int get hashCode => subfolders.hashCode ^ photos.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FolderContents &&
+          runtimeType == other.runtimeType &&
+          subfolders == other.subfolders &&
+          photos == other.photos;
+}
+
 /// A photo or virtual copy of a folder.
 class Photo {
   /// Where the RAW file is on the desktop's side: beside the smart preview and the sidecar.
@@ -296,8 +323,13 @@ class Photo {
   final String name;
 
   /// Width by height as the edit crops and turns it. `None` without a usable smart preview here.
+  /// That of [`Self::kept_thumbnail`] if there is one.
   final double? aspectRatio;
   final SmartPreviewStatus smartPreview;
+
+  /// The path of the last thumbnail of a photo whose smart preview is only in the cloud, if it was
+  /// here before.
+  final String? keptThumbnail;
 
   /// How many other versions there are, from edits on two devices that could not be merged.
   final int otherVersions;
@@ -308,6 +340,7 @@ class Photo {
     required this.name,
     this.aspectRatio,
     required this.smartPreview,
+    this.keptThumbnail,
     required this.otherVersions,
   });
 
@@ -318,6 +351,7 @@ class Photo {
       name.hashCode ^
       aspectRatio.hashCode ^
       smartPreview.hashCode ^
+      keptThumbnail.hashCode ^
       otherVersions.hashCode;
 
   @override
@@ -330,6 +364,7 @@ class Photo {
           name == other.name &&
           aspectRatio == other.aspectRatio &&
           smartPreview == other.smartPreview &&
+          keptThumbnail == other.keptThumbnail &&
           otherVersions == other.otherVersions;
 }
 
@@ -408,6 +443,40 @@ enum SmartPreviewStatus {
 
   /// Damaged.
   unreadable,
+}
+
+/// A folder in another one.
+class Subfolder {
+  /// Its path in the main folder, with `/` between the names.
+  final String path;
+  final String name;
+
+  /// How many photos and virtual copies are in it and in all folders below it.
+  final int photos;
+
+  /// The first of them that there is a picture of.
+  final Photo? cover;
+
+  const Subfolder({
+    required this.path,
+    required this.name,
+    required this.photos,
+    this.cover,
+  });
+
+  @override
+  int get hashCode =>
+      path.hashCode ^ name.hashCode ^ photos.hashCode ^ cover.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Subfolder &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          name == other.name &&
+          photos == other.photos &&
+          cover == other.cover;
 }
 
 /// How a sync ended.
@@ -501,7 +570,7 @@ class SyncStatus {
   /// When a sync last came to its end, in seconds since 1970 (UTC).
   final PlatformInt64? lastSuccess;
 
-  /// The paths of the smart previews that are only in the cloud, for lack of space here.
+  /// The paths of the smart previews in the cloud, also of those that are here.
   final List<String> previewsInCloud;
 
   const SyncStatus({

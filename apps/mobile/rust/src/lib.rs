@@ -11,6 +11,7 @@ mod cloud_folders;
 mod cloud_sync;
 mod dart_call;
 mod edit_history;
+mod folder;
 #[allow(unsafe_code, clippy::all, clippy::unimplemented, clippy::unwrap_used)]
 mod frb_generated;
 mod jpeg;

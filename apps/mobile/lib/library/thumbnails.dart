@@ -15,16 +15,20 @@ bool hasSmartPreview(Photo photo) => switch (photo.smartPreview) {
   SmartPreviewStatus.unreadable => false,
 };
 
+/// Whether there is or can be a picture of [photo], also when its smart preview made room for others.
+bool hasPicture(Photo photo) =>
+    hasSmartPreview(photo) || photo.keptThumbnail != null;
+
 /// Whether [photo] can be opened. One that is in the cloud is downloaded for it.
 bool canOpen(Photo photo) =>
     hasSmartPreview(photo) || photo.smartPreview == SmartPreviewStatus.inCloud;
 
 /// The thumbnails of the photos, for all places that show them, and which of them are current.
 class Thumbnails {
-  Thumbnails(this._folder);
+  Thumbnails(this.folder);
 
   /// Where Rust keeps the files.
-  final String _folder;
+  final String folder;
   final _queue = ThumbnailQueue();
   final _cache = ThumbnailCache();
 
@@ -63,7 +67,7 @@ class Thumbnails {
         rawFile: photo.rawFile,
         copy: photo.copy,
         longEdge: thumbnailLongEdge,
-        cacheFolder: _folder,
+        cacheFolder: folder,
       );
       _cache.add(photoId(photo), version, path);
       return path;

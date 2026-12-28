@@ -89,6 +89,19 @@ class PhotoSync extends ChangeNotifier {
   /// What was left to sync and when the last sync came to its end; null when not known.
   SyncStatus? get status => _status;
 
+  /// The paths of all smart previews in the cloud, as far as they are known.
+  List<String> get previewsInCloud =>
+      _current?.previewsInCloud ?? _status?.previewsInCloud ?? const [];
+
+  /// The folder on the screen, by its path in [photoFolder]. Its smart previews are downloaded first,
+  /// and take the place of others when the space is used up. `null` in the background.
+  set openFolder(String path) {
+    _openFolder = path;
+    _current?.openFolder = path;
+  }
+
+  String? _openFolder;
+
   /// Why the last sync failed, as text to show.
   String? get error => _error;
 
@@ -159,6 +172,7 @@ class PhotoSync extends ChangeNotifier {
     try {
       if (!isHere && before != null) await before;
       cloud = await _prepare(cloudFolder);
+      cloud.openFolder = _openFolder;
       try {
         await cloud.fetchSmartPreview(rawFile: photo.rawFile);
       } on CloudError catch (error) {
@@ -242,6 +256,7 @@ class PhotoSync extends ChangeNotifier {
       }
       if (left()) return false;
       _current = cloud;
+      cloud.openFolder = _openFolder;
       if (_syncedFolder == null) {
         // The library reads it before the first sync has created it.
         Directory(cloud.folder).createSync(recursive: true);

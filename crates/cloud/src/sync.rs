@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -47,6 +48,10 @@ pub struct SyncFolder<'a> {
     pub device: &'a str,
     /// How many bytes of smart previews to keep on this device.
     pub preview_cache_bytes: u64,
+    /// The folder that the user looks at, by its path in the synced folder, which itself has an
+    /// empty one. Its smart previews are downloaded first, also in place of those of other folders.
+    /// It may change during a sync. `None` while the user looks at none.
+    pub open_folder: &'a Mutex<Option<String>>,
 }
 
 /// What a sync did, by the paths of the files in the folder.
@@ -116,7 +121,8 @@ impl SyncFolder<'_> {
     /// `save` is called with the state in between, for an app that may be stopped at any moment:
     /// after every change to the cloud and every new version of a known sidecar, and now and then
     /// while new files are brought here. If one of the first two were forgotten, the next edit of
-    /// the same photo would conflict with it.
+    /// the same photo would conflict with it. Before the first download the
+    /// state also knows all smart previews in the cloud, if there are new ones.
     ///
     /// `cancelled` is checked before every file.
     pub fn sync(
@@ -154,6 +160,10 @@ impl SyncFolder<'_> {
         run.state.folders = changes.folders;
         run.state.cursor = Some(changes.cursor);
         run.push_sidecars()?;
+        // The downloads can take long, and the app wants to show what there will be.
+        if !changes.latest.is_empty() {
+            run.save_state();
+        }
         run.download_luts()?;
         run.fill_preview_cache()?;
         local::remove_empty_folders(self.folder)?;

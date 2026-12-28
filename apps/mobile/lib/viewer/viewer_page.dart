@@ -284,7 +284,10 @@ class _ViewerPageState extends State<ViewerPage>
     // A row that still comes to rest would take the photo away from its flight.
     _position.value = _index.toDouble();
     if (!_draggedAway) _findTile();
-    _zoomAtClose = _current.transform.value.clone();
+    // Where motion is reduced, it fades as it is.
+    if (!reducesMotion(context)) {
+      _zoomAtClose = _current.transform.value.clone();
+    }
   }
 
   /// Let the library scroll to the open photo.

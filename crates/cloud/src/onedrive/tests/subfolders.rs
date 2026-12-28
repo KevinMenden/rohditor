@@ -1,5 +1,6 @@
 //! What Graph says about subfolders, and what is sent to reach into them.
 
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -145,6 +146,7 @@ fn slow_first_sync_of_a_thousand_sidecars() {
         folder: folder.path(),
         device: "phone",
         preview_cache_bytes: 0,
+        open_folder: &Mutex::default(),
     };
     let (mut state, mut report) = (SyncState::default(), SyncReport::default());
     let state_file = folder.path().join(".state.json");

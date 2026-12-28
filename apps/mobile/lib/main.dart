@@ -9,6 +9,7 @@ import 'cloud/background_sync.dart';
 import 'cloud/onedrive_account.dart';
 import 'cloud/photo_sync.dart';
 import 'library/library_page.dart';
+import 'library/thumbnails.dart';
 import 'look/app_theme.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -48,14 +49,14 @@ Future<Directory> _photoFolder() async {
 }
 
 class PhoneApp extends StatelessWidget {
-  const PhoneApp({
+  PhoneApp({
     super.key,
-    required this.thumbnailFolder,
+    required String thumbnailFolder,
     required this.account,
     required this.sync,
-  });
+  }) : _thumbnails = Thumbnails(thumbnailFolder);
 
-  final String thumbnailFolder;
+  final Thumbnails _thumbnails;
   final OneDriveAccount account;
   final PhotoSync sync;
 
@@ -65,11 +66,7 @@ class PhoneApp extends StatelessWidget {
       title: 'Rohditor',
       debugShowCheckedModeBanner: false,
       theme: appTheme(),
-      home: LibraryPage(
-        thumbnailFolder: thumbnailFolder,
-        account: account,
-        sync: sync,
-      ),
+      home: LibraryPage(thumbnails: _thumbnails, account: account, sync: sync),
     );
   }
 }
