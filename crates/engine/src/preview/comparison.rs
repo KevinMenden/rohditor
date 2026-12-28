@@ -357,7 +357,7 @@ impl ComparisonPreview {
         );
         let plugins = request.plugins.clone();
         coordinator
-            .comparison_preview_with_plugins(
+            .comparison_preview(
                 ticket,
                 self.photo_id,
                 frame,

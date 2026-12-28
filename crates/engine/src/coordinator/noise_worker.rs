@@ -1,8 +1,13 @@
 //! Noise estimation on its own thread. Profiling needs a full-resolution
 //! demosaic, so it must never delay interactive previews.
-use super::*;
-use rohditor_core::{NoiseProfile, estimate_noise_profile, noise_estimate_options};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::thread;
 
+use rohditor_core::{NoiseProfile, RenderOptions, estimate_noise_profile, noise_estimate_options};
+use rohditor_edit::EditRecipe;
+use rohditor_raw::RawFrame;
+
+use super::*;
 use crate::noise_cache::NoiseCacheEntry;
 
 /// Everything the estimate needs; the frame is shared, not copied.

@@ -47,6 +47,7 @@ pub use lens::LensProfiles;
 pub use mask_tint::TintUpdate;
 pub use noise::{NoisePurpose, NoiseState, NoiseSuggestion};
 pub use object_selection::{ObjectClick, ObjectSelectionStatus};
+pub use worker_events::DocumentEvent;
 
 use crate::autosave::Autosave;
 use crate::coordinator::RenderCoordinator;

@@ -1,6 +1,5 @@
 //! One sync of the phone's folder with a folder in the cloud, and what is left to sync.
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
@@ -126,7 +125,7 @@ impl CloudSync {
         let folder = self.photo_folder();
         // The sync knows files by their paths in the folder, with `/` between the names.
         let name = (path.strip_prefix(&folder).unwrap_or(&path).iter())
-            .map(OsStr::to_string_lossy)
+            .map(|part| part.to_string_lossy())
             .collect::<Vec<_>>()
             .join("/");
         let result = self.sync_folder(&folder).fetch_preview(&mut state, &name);

@@ -12,7 +12,7 @@ pub use camera::{
     baseline_gain,
 };
 pub use homography::{Homography, WholePixelMap};
-pub use orientation::{Orientation, OrientationMap};
+pub use orientation::{Orientation, OrientationMap, orient_rgb8};
 
 /// Errors produced while constructing or allocating typed image buffers.
 #[derive(Debug, Error, PartialEq, Eq)]

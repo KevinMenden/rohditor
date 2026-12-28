@@ -18,7 +18,8 @@ use rohditor_core::{
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
-use super::{PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent, ensure_preview_base};
+use super::preview_job::ensure_preview_base;
+use super::{PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent};
 use crate::document::PreviewTicket;
 use crate::preview_cache::{PreviewCache, PreviewCacheKeys};
 use crate::tools::ColorPick;

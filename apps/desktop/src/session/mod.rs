@@ -495,6 +495,21 @@ impl Session {
         }
     }
 
+    /// Create a **Virtual copy** of `source` with its edits, also those not saved yet if it is open.
+    pub fn create_copy(
+        &self,
+        source: &rohditor_sidecar::PhotoId,
+    ) -> Result<rohditor_sidecar::PhotoId, String> {
+        let copy = rohditor_sidecar::create_copy(source).map_err(|error| error.to_string())?;
+        if let Some(open) =
+            (self.document.as_ref()).filter(|open| open.photo_id() == *source && open.is_dirty())
+        {
+            rohditor_sidecar::save_recipe(&copy, open.edits.recipe())
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(copy)
+    }
+
     /// Delete a **Virtual copy** and close it if it is open. Its unsaved edits go with it: saving
     /// them would bring it back.
     pub fn delete_copy(

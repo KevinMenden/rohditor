@@ -127,7 +127,7 @@ impl OpenDocument {
             sequence: self.headroom_overlay.sequence,
             ..self.ticket()
         };
-        match coordinator.render_headroom_overlay_with_plugins(
+        match coordinator.render_headroom_overlay(
             ticket,
             frame,
             recipe,
@@ -154,7 +154,7 @@ impl OpenDocument {
 
     /// The worker finished rendering a headroom overlay map. Show it only when it answers the
     /// latest request and the document still matches that revision and crop presentation.
-    pub fn headroom_overlay_ready(
+    pub(super) fn headroom_overlay_ready(
         &mut self,
         ticket: PreviewTicket,
         headroom_stops: u8,
@@ -187,7 +187,7 @@ impl OpenDocument {
 
     /// A headroom overlay render failed. Clear any stale overlay and warn the user, keeping the
     /// failed key in `requested` so ticks do not retry the failing request.
-    pub fn headroom_overlay_failed(
+    pub(super) fn headroom_overlay_failed(
         &mut self,
         ticket: PreviewTicket,
         headroom_stops: u8,
