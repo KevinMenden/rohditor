@@ -1,6 +1,7 @@
 //! The open photo's **Conflict copies**: the other versions of an edit that two devices changed.
 
 use gpui::Context;
+use rohditor_engine::catalog::describing::write_keywords_to_xmp;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::tools::ActiveTool;
 
@@ -21,7 +22,13 @@ impl Session {
         self.change_versions(
             |document, tool| document.use_other_version(tool, DEVICE, automatic),
             cx,
-        )
+        )?;
+        // The keywords belong to the version.
+        let photo = self.document.as_ref().map(OpenDocument::photo_id);
+        match photo.filter(|_| self.renderer.settings.write_xmp_sidecars()) {
+            Some(photo) => write_keywords_to_xmp(&photo).map_err(|error| error.to_string()),
+            None => Ok(()),
+        }
     }
 
     /// Delete the other versions of the open photo's edit, or say why not.

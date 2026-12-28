@@ -78,6 +78,14 @@ impl NoiseState {
         self.default_applies = automatic;
     }
 
+    /// Another version of the edit is shown. An estimate under way for the Auto button was asked
+    /// for the one before, so it is only good for a default recipe now.
+    pub(super) fn drop_pending_suggestion(&mut self) {
+        if matches!(self.stage, NoiseStage::Pending(NoisePurpose::Suggestion)) {
+            self.stage = NoiseStage::Pending(NoisePurpose::Default);
+        }
+    }
+
     /// The profile the default recipe is derived from, once known.
     pub fn default_profile(&self) -> Option<&NoiseProfile> {
         match (&self.stage, self.default_applies) {
@@ -307,6 +315,18 @@ mod tests {
             assert!(document.edits.recipe().noise_reduction.chroma > 0.0);
             assert!(!document.is_dirty());
         }
+    }
+
+    #[test]
+    fn a_suggestion_for_another_version_is_not_applied() {
+        let mut document = document(false, NoiseStage::Pending(NoisePurpose::Suggestion));
+        document.noise.drop_pending_suggestion();
+        assert!(!document.noise_profile_ready(Ok(Some(noisy()))));
+        assert_eq!(document.edits.recipe(), &default_recipe(None));
+        assert!(matches!(
+            document.noise_suggestion(),
+            NoiseSuggestion::Suggested { .. }
+        ));
     }
 
     fn document(automatic: bool, stage: NoiseStage) -> OpenDocument {

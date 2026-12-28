@@ -39,6 +39,7 @@ impl OpenDocument {
         let Some(edit) = used.map_err(|error| error.to_string())? else {
             return Err("The other version is gone.".to_owned());
         };
+        self.noise.drop_pending_suggestion();
         let recipe = match edit.recipe {
             Some(recipe) => {
                 self.initialize_white_balance_from_metadata = false;
