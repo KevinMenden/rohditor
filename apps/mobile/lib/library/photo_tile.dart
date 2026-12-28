@@ -1,35 +1,24 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../look/app_theme.dart';
 import '../src/rust/api.dart';
-import 'thumbnail_cache.dart';
-import 'thumbnail_queue.dart';
-
-/// Long edge of a thumbnail in pixels: sharp in a row of a dense phone screen.
-const thumbnailLongEdge = 512;
+import 'photo_thumbnail.dart';
+import 'thumbnails.dart';
 
 /// A photo in the library: its thumbnail, and a badge when its smart preview is not up to date or
 /// there is another version of its edit. One that does not open is a grey tile with its name.
+///
+/// Give it the [Thumbnails.version] of the photo as a key.
 class PhotoTile extends StatefulWidget {
   const PhotoTile({
     super.key,
     required this.photo,
-    required this.version,
-    required this.queue,
     required this.thumbnails,
-    required this.thumbnailFolder,
     required this.onOpen,
   });
 
   final Photo photo;
-
-  /// Another one for each state of the photo that needs a new thumbnail.
-  final Object version;
-  final ThumbnailQueue queue;
-  final ThumbnailCache thumbnails;
-  final String thumbnailFolder;
+  final Thumbnails thumbnails;
   final VoidCallback onOpen;
 
   @override
@@ -37,61 +26,8 @@ class PhotoTile extends StatefulWidget {
 }
 
 class _PhotoTileState extends State<PhotoTile> {
-  ThumbnailRequest? _request;
-  String? _path;
   bool _failed = false;
   bool _pressed = false;
-
-  PhotoId get _id => (widget.photo.rawFile, widget.photo.copy);
-
-  bool get _hasSmartPreview => switch (widget.photo.smartPreview) {
-    SmartPreviewStatus.current || SmartPreviewStatus.outOfDate => true,
-    SmartPreviewStatus.inCloud ||
-    SmartPreviewStatus.missing ||
-    SmartPreviewStatus.tooOld ||
-    SmartPreviewStatus.tooNew ||
-    SmartPreviewStatus.unreadable => false,
-  };
-
-  /// Opening one that is in the cloud downloads it.
-  bool get _opens =>
-      _hasSmartPreview ||
-      widget.photo.smartPreview == SmartPreviewStatus.inCloud;
-
-  @override
-  void initState() {
-    super.initState();
-    if (!_hasSmartPreview) return;
-    _path = widget.thumbnails.path(_id);
-    if (!widget.thumbnails.isCurrent(_id, widget.version)) _load();
-  }
-
-  @override
-  void dispose() {
-    _request?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final photo = widget.photo;
-    final request = widget.queue.add(
-      () => thumbnail(
-        rawFile: photo.rawFile,
-        copy: photo.copy,
-        longEdge: thumbnailLongEdge,
-        cacheFolder: widget.thumbnailFolder,
-      ),
-    );
-    _request = request;
-    try {
-      final path = await request.path;
-      widget.thumbnails.add(_id, widget.version, path);
-      if (mounted) setState(() => _path = path);
-    } catch (error) {
-      debugPrint('thumbnail of ${photo.name}: $error');
-      if (mounted) setState(() => _failed = true);
-    }
-  }
 
   /// Say why the photo does not open, and what helps.
   void _explain() {
@@ -117,7 +53,6 @@ class _PhotoTileState extends State<PhotoTile> {
   @override
   Widget build(BuildContext context) {
     final photo = widget.photo;
-    final path = _path;
     final state = _state();
     return Semantics(
       // Also when it is alone in its row, whose node it would merge into.
@@ -140,15 +75,13 @@ class _PhotoTileState extends State<PhotoTile> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (path != null && !_failed)
-                  Image.file(
-                    File(path),
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    frameBuilder: _fadeIn,
-                  )
-                else if (!_hasSmartPreview || _failed)
-                  _Name(photo.name),
+                PhotoThumbnail(
+                  photo: photo,
+                  thumbnails: widget.thumbnails,
+                  fit: BoxFit.cover,
+                  empty: _Name(photo.name),
+                  onFailed: () => setState(() => _failed = true),
+                ),
                 if (state != null)
                   Align(alignment: Alignment.topRight, child: _Badge(state.$1)),
               ],
@@ -159,7 +92,7 @@ class _PhotoTileState extends State<PhotoTile> {
     );
   }
 
-  void _tap() => _opens ? widget.onOpen() : _explain();
+  void _tap() => canOpen(widget.photo) ? widget.onOpen() : _explain();
 
   /// What the badge shows and means, if there is something to know about the photo.
   (IconData, String)? _state() {
@@ -184,15 +117,6 @@ class _PhotoTileState extends State<PhotoTile> {
       SmartPreviewStatus.tooNew => (Icons.system_update, 'Preview too new'),
       SmartPreviewStatus.unreadable => damaged,
     };
-  }
-
-  Widget _fadeIn(BuildContext context, Widget image, int? frame, bool atOnce) {
-    if (atOnce) return image;
-    return AnimatedOpacity(
-      duration: motion(context),
-      opacity: frame == null ? 0 : 1,
-      child: image,
-    );
   }
 }
 

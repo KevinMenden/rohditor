@@ -1,63 +1,82 @@
 import 'dart:async';
-import 'dart:math';
-import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cloud/photo_sync.dart';
 import '../edit/edit_panel.dart';
+import '../library/photo_thumbnail.dart';
+import '../library/thumbnails.dart';
 import '../look/app_theme.dart';
 import '../look/collapsible.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
+import 'filmstrip.dart';
 import 'photo_notices.dart';
-import 'photo_transform.dart';
+import 'photo_pager.dart';
+import 'photo_view.dart';
 import 'share_photo.dart';
+import 'viewed_photo.dart';
 import 'viewer_bars.dart';
 
-/// Long edge of the renders while the dial is dragged: small enough to follow the finger.
-const dragLongEdge = 720;
+/// How long a photo stays open before its smart preview is downloaded, so that swiping past it does
+/// not.
+const _stayDuration = Duration(milliseconds: 400);
 
-/// Shows one photo with its edits, to zoom with two fingers and move with one, and to edit it.
-/// A tap on the photo hides everything else.
+/// Shows one of the [photos] with its edits, to look at closely and to edit it. A swipe or the
+/// filmstrip goes to the others, and a tap on the photo hides everything around it.
 ///
-/// It is rendered at the size of the screen first, at the full size of its smart preview once the
-/// user zooms in, and smaller while the dial moves. The smart preview is in memory only while this
-/// page is open. Changes are saved as soon as they are made. When a sync brings another edit of the
-/// photo, that one is shown.
+/// Only the open photo and the ones beside it are in memory, each as a [ViewedPhoto].
 class ViewerPage extends StatefulWidget {
   const ViewerPage({
     super.key,
-    required this.photo,
+    required this.photos,
+    required this.first,
     required this.sync,
+    required this.thumbnails,
     required this.onChanged,
   });
 
-  final Photo photo;
-  final PhotoSync sync;
+  final List<Photo> photos;
 
-  /// Called after the page closed and everything is saved, if the photo was changed.
-  final VoidCallback onChanged;
+  /// The index of the photo to open first.
+  final int first;
+  final PhotoSync sync;
+  final Thumbnails thumbnails;
+
+  /// Called for a photo that was changed, when it is left or its editing ends, and everything is
+  /// saved. That can be after the page closed.
+  final ValueChanged<Photo> onChanged;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
 }
 
-class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
-  final _transform = PhotoTransform();
-  OpenPhoto? _open;
-  ui.Image? _image;
-  String? _error;
-  bool _rendering = false;
+class _ViewerPageState extends State<ViewerPage>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  late final _position = PagerPosition(
+    first: widget.first,
+    count: widget.photos.length,
+    vsync: this,
+  );
 
-  /// Long edge that [_image] was asked for, 0 without one.
-  int _renderedEdge = 0;
+  /// The photos as they were read last.
+  late final _photos = [...widget.photos];
 
-  /// Counts the changes to the edit, and which of them [_image] shows; -1 before the first render.
-  int _revision = 0;
-  int _renderedRevision = -1;
-  bool _dragging = false;
+  /// The open photo and those beside it, by their index.
+  final _viewed = <int, ViewedPhoto>{};
+  late int _index = widget.first;
+
+  /// Whether the photos beside the open one are loaded too. Not when memory runs low, until the user
+  /// goes to another photo.
+  bool _loadsNeighbors = true;
+  bool _loading = false;
+
+  /// Runs until the open photo has stayed open for a moment.
+  Timer? _stay;
+
+  /// Size of the screen in device pixels.
+  Size _screen = Size.zero;
   bool _editing = false;
 
   /// Whether the bars around the photo are shown while it is not edited.
@@ -69,292 +88,187 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   /// Whether the photo is being written for another app, or the share sheet is open.
   bool _sharing = false;
 
-  /// The photo as it was read last.
-  late Photo _photo = widget.photo;
-
-  /// The version of the photos on the phone that [_photo] is from.
-  late int _photosVersion;
-
-  /// Completes when everything is written to the sidecar. Writes run one after the other, so that
-  /// the last change wins.
-  Future<void> _written = Future.value();
-  bool _changed = false;
-
   /// Outlives the page, so that a change that fails to be saved after it closed is reported too.
   late ScaffoldMessengerState _messenger;
 
-  /// Whether the other version was asked for and is not open yet.
-  bool _switching = false;
+  ViewedPhoto get _current => _viewed[_index]!;
 
-  /// Completes when the photo is read again. One runs after the other, so that the last one shows
-  /// what is on disk.
-  Future<void> _refreshed = Future.value();
-
-  /// Long edge in device pixels of the photo fitted to the whole screen. Bars that come and go change
-  /// the size of the photo, but not that of its render.
-  int _fittedEdge = 0;
+  Photo _photoAt(int index) => _viewed[index]?.photo ?? _photos[index];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _transform.addListener(_renderIfNeeded);
-    _photosVersion = widget.sync.photosVersion;
-    widget.sync.addListener(_syncChanged);
-    unawaited(_load());
+    _position.addListener(_moved);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _messenger = ScaffoldMessenger.of(context);
+    _screen =
+        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+    if (_viewed.isEmpty) {
+      _updateViewed();
+      // The user chose this one, so there is no need to wait.
+      _stayed();
+    }
+    for (final viewed in _viewed.values) {
+      viewed.screen = _screen;
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.sync.removeListener(_syncChanged);
-    _transform.dispose();
-    _image?.dispose();
-    // The page can close in the middle of a drag. Everything else is on its way already.
-    if (_dragging) _save();
-    final open = _open;
-    final onChanged = widget.onChanged;
-    unawaited(
-      _written.then((_) {
-        // A render that still runs keeps the photo alive in Rust until it is done.
-        open?.dispose();
-        if (_changed) onChanged();
-      }),
-    );
+    _stay?.cancel();
+    _position.dispose();
+    for (final viewed in _viewed.values) {
+      viewed.dispose();
+    }
     super.dispose();
   }
 
-  bool get _zoomed => _transform.scale > 1.01;
-
-  /// Give up the full-size render. The one for the screen comes back with the next frame.
   @override
   void didHaveMemoryPressure() {
-    // Zooming back out also drops a full-size render that is still running.
-    _transform.value = Matrix4.identity();
-    if (_renderedEdge <= _fittedEdge) return;
+    _current.zoomOut();
     setState(() {
-      _image?.dispose();
-      _image = null;
-      _renderedEdge = 0;
+      _loadsNeighbors = false;
+      for (final index in [_index - 1, _index + 1]) {
+        _close(index);
+      }
+      _updateViewed();
     });
   }
 
+  /// Another photo may be the one in the middle now.
+  void _moved() {
+    if (_position.nearest == _index) return;
+    _stay?.cancel();
+    setState(() {
+      _index = _position.nearest;
+      // A sync can have locked the photo that was edited.
+      _editing = false;
+      _loadsNeighbors = true;
+      _updateViewed();
+    });
+  }
+
+  /// Keep the open photo and those beside it, and only them.
+  void _updateViewed() {
+    bool isNear(int index) => (index - _index).abs() <= 1;
+    _viewed.keys.where((index) => !isNear(index)).toList().forEach(_close);
+    for (var index = _index - 1; index <= _index + 1; index++) {
+      if (index < 0 || index >= _photos.length) continue;
+      _viewed[index] ??= _view(index);
+    }
+    unawaited(_load());
+  }
+
+  ViewedPhoto _view(int index) {
+    // Not read from the widget later, which is gone after the page closed.
+    final onChanged = widget.onChanged;
+    final photo = _photos[index];
+    return ViewedPhoto(
+      photo: photo,
+      sync: widget.sync,
+      screen: _screen,
+      say: _say,
+      onChanged: () {
+        onChanged(photo);
+        // Its thumbnail changed.
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  void _close(int index) {
+    final viewed = _viewed.remove(index);
+    if (viewed == null) return;
+    _photos[index] = viewed.photo;
+    // The widgets that show it are gone after this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => viewed.dispose());
+  }
+
+  /// Load the photos one after the other, the open one first. A quick swipe past many photos then
+  /// loads only few of them, and never several at once.
   Future<void> _load() async {
-    final photo = widget.photo;
-    try {
-      if (photo.smartPreview == SmartPreviewStatus.inCloud) {
-        await widget.sync.openPreview(photo);
-        // The library has a photo to show now.
-        _changed = true;
-        if (!mounted) return widget.onChanged();
-        await _readPhoto();
-      } else {
-        unawaited(
-          widget.sync.openPreview(photo).catchError((Object error) {
-            debugPrint('viewer: noting the use of ${photo.name}: $error');
-          }),
-        );
-      }
-      final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
-      if (!mounted) return open.dispose();
-      setState(() => _open = open);
-      // A sync may have changed the photo meanwhile, which [_syncChanged] skips until now.
-      unawaited(_refresh());
-    } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+    if (_loading) return;
+    _loading = true;
+    while (mounted) {
+      final next =
+          [
+                _index,
+                if (_loadsNeighbors) ...[_index + 1, _index - 1],
+              ]
+              .map((index) => _viewed[index])
+              .nonNulls
+              .where((viewed) => viewed.canLoad);
+      if (next.isEmpty) break;
+      await next.first.load();
     }
+    _loading = false;
   }
 
-  void _syncChanged() {
-    final version = widget.sync.photosVersion;
-    if (version == _photosVersion) return;
-    _photosVersion = version;
-    if (_open != null) unawaited(_refresh());
-  }
-
-  /// Read the photo again, unless it is written to meanwhile.
-  Future<void> _readPhoto() async {
-    await _written;
-    final written = _written;
-    final photo = await readPhoto(
-      rawFile: widget.photo.rawFile,
-      copy: widget.photo.copy,
-    );
-    if (!mounted || written != _written) return;
-    setState(() => _photo = photo);
-  }
-
-  /// Show the photo as it is on disk now. A change that the user makes meanwhile goes first; saving
-  /// it keeps the other edit as a snapshot.
-  Future<void> _refresh() => _refreshed = _refreshed.then((_) => _reopen());
-
-  Future<void> _reopen() async {
-    try {
-      await _readPhoto();
-      final before = _open;
-      final revision = _revision;
-      if (!mounted || before == null || !await before.isOutdated()) return;
-      final photo = widget.photo;
-      final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
-      // A dial that is held still has a value that only [before] knows, in the same revision.
-      if (!mounted || _dragging || revision != _revision || before != _open) {
-        return open.dispose();
-      }
-      setState(() {
-        _open = open;
-        _error = null;
-        _revision++;
-      });
-      // A render that still runs keeps the old one alive in Rust until it is done.
-      before.dispose();
-      unawaited(_renderIfNeeded());
-    } catch (error) {
-      debugPrint('viewer: reading ${widget.photo.name} again: $error');
-      // What is shown may not be the version on disk, so do not let the user keep it.
-      if (mounted && _switching) setState(() => _error = '$error');
+  /// The open photo has come to rest.
+  void _settled() {
+    for (final viewed in _viewed.values) {
+      if (viewed == _current) continue;
+      viewed
+        ..zoomOut()
+        ..report();
     }
+    _stay?.cancel();
+    _stay = Timer(_stayDuration, _stayed);
   }
 
-  void _useOtherVersion() {
-    final photo = widget.photo;
-    _changed = true;
-    setState(() => _switching = true);
-    _write(
-      () => useOtherVersion(
-        rawFile: photo.rawFile,
-        copy: photo.copy,
-        device: deviceName,
-      ),
-    );
+  void _stayed() {
+    // It can be loaded once it is downloaded.
     unawaited(
-      _refresh().then((_) {
-        if (mounted) setState(() => _switching = false);
+      _current.keepPreview().then((_) {
+        if (mounted) unawaited(_load());
       }),
     );
   }
 
-  void _keepThisVersion() {
-    final open = _open!;
-    final others = _photo.otherVersions;
-    _changed = true;
-    _write(() async {
-      // Rust keeps only what is still on disk, and here only what is still on the screen.
-      if (mounted && open != _open) return;
-      await open.keepThisVersion(otherVersions: others);
-    });
-    unawaited(_refresh());
+  /// Go to another photo without the way there.
+  void _choose(int index) {
+    _position.value = index.toDouble();
+    _settled();
   }
 
-  /// Write to the sidecar after the writes before, and say so when it fails.
-  void _write(Future<void> Function() write) {
-    _written = _written.then((_) async {
-      try {
-        await write();
-      } catch (error) {
-        debugPrint('viewer: saving ${widget.photo.name}: $error');
-        if (!_messenger.mounted) return;
-        _messenger.showSnackBar(
-          SnackBar(content: Text('Could not save: $error')),
-        );
-      }
-    });
-  }
-
-  void _save() {
-    final open = _open!;
-    _write(open.save);
-  }
-
-  /// Make a [change] to the edit and show it.
-  void _edit(void Function(OpenPhoto open) change, {bool dragging = false}) {
-    setState(() {
-      change(_open!);
-      _dragging = dragging;
-      _changed = true;
-      _revision++;
-    });
-    if (!dragging) _save();
-    unawaited(_renderIfNeeded());
+  void _say(String text) {
+    if (_messenger.mounted) {
+      _messenger.showSnackBar(SnackBar(content: Text(text)));
+    }
   }
 
   /// Hand the photo as it is edited now to another app.
   Future<void> _share() async {
     setState(() => _sharing = true);
     try {
-      await sharePhoto(_open!);
+      await sharePhoto(_current.open!);
     } catch (error) {
-      debugPrint('viewer: sharing ${widget.photo.name}: $error');
-      if (_messenger.mounted) {
-        _messenger.showSnackBar(
-          SnackBar(content: Text('Could not share: $error')),
-        );
-      }
+      debugPrint('viewer: sharing: $error');
+      _say('Could not share: $error');
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
   }
 
-  /// Render again when the edit changed, or the photo is shown larger than its last render.
-  Future<void> _renderIfNeeded() async {
-    final open = _open;
-    if (open == null || _rendering || _error != null || _fittedEdge == 0) {
-      return;
-    }
-    final full = max(open.width, open.height);
-    final fitted = min(_fittedEdge, full);
-    final inFull = _zoomed && !_dragging;
-    final wanted = _dragging
-        ? min(dragLongEdge, fitted)
-        : inFull
-        ? full
-        : fitted;
-    final revision = _revision;
-    if (_renderedRevision == revision && _renderedEdge >= wanted) return;
-
-    _rendering = true;
-    try {
-      final watch = Stopwatch()..start();
-      final rendered = await open.render(longEdge: wanted);
-      final image = await _toImage(rendered);
-      debugPrint(
-        'viewer: ${rendered.width}x${rendered.height} rendered in '
-        '${rendered.renderMicros ~/ 1000} ms, ready in ${watch.elapsedMilliseconds} ms',
-      );
-      if (!mounted) return image.dispose();
-      if (inFull && !_zoomed) {
-        // Rendered for a zoom that is over. Do not keep that many pixels.
-        image.dispose();
-      } else {
-        setState(() {
-          _image?.dispose();
-          _image = image;
-          _renderedEdge = wanted;
-          _renderedRevision = revision;
-        });
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = '$error');
-    } finally {
-      _rendering = false;
-    }
-    // The user may have zoomed in, turned the phone or moved the dial meanwhile.
-    if (mounted) unawaited(_renderIfNeeded());
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final open = _error == null ? _open : null;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _current,
+    builder: (context, _) => _page(context),
+  );
+
+  Widget _page(BuildContext context) {
+    final open = _current.error == null ? _current.open : null;
     final lock = open?.editLock;
     final edit = open != null && lock == null ? open.editState : null;
     final editing = _editing && edit != null;
     final sideways = MediaQuery.orientationOf(context) == Orientation.landscape;
-    final showsBars = editing ? !_dragging : _showsBars;
+    final showsBars = editing ? !_current.dragging : _showsBars;
     return PopScope(
       // Back ends the editing first.
       canPop: !editing,
@@ -373,7 +287,10 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
                   child: editing
                       ? _editTopBar(edit)
                       : ViewerTopBar(
-                          name: widget.photo.name,
+                          name: _current.photo.name,
+                          place: _photos.length > 1
+                              ? '${_index + 1} of ${_photos.length}'
+                              : null,
                           // There is no room below the photo then.
                           trailing: sideways && open != null
                               ? _actions(edit, small: true)
@@ -384,7 +301,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
                   child: Flex(
                     direction: sideways ? Axis.horizontal : Axis.vertical,
                     children: [
-                      Expanded(child: _tappable(_picture(context), editing)),
+                      Expanded(child: _pictures(editing)),
                       if (editing)
                         SizedBox(
                           width: sideways ? 340 : null,
@@ -399,7 +316,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-                if (open != null && !editing)
+                if (!editing)
                   Collapsible(
                     visible: showsBars,
                     child: _bottom(open, edit, sideways),
@@ -412,19 +329,42 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     );
   }
 
-  void _startEditing() => setState(() => _editing = true);
-
-  void _stopEditing() => setState(() {
-    _editing = false;
-    _showsBars = true;
-  });
-
-  /// Lets a tap on the [photo] hide and show the bars.
-  Widget _tappable(Widget photo, bool editing) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: editing ? null : () => setState(() => _showsBars = !_showsBars),
-    child: photo,
+  /// The open photo and those beside it, which come in with a swipe.
+  Widget _pictures(bool editing) => PhotoPager(
+    position: _position,
+    beside: editing ? 0 : 1,
+    onSettled: _settled,
+    builder: (pager, index) {
+      final photo = _photoAt(index);
+      return PhotoView(
+        viewed: _viewed[index]!,
+        placeholder: PhotoThumbnail(
+          key: ValueKey(widget.thumbnails.version(photo)),
+          photo: photo,
+          thumbnails: widget.thumbnails,
+          fit: BoxFit.contain,
+        ),
+        showsProgress: index == _index,
+        onTap: editing ? null : () => setState(() => _showsBars = !_showsBars),
+        index: index,
+        pager: editing ? null : pager,
+      );
+    },
   );
+
+  void _startEditing() {
+    // The photo may still be on its way to the middle.
+    _choose(_index);
+    setState(() => _editing = true);
+  }
+
+  void _stopEditing() {
+    setState(() {
+      _editing = false;
+      _showsBars = true;
+    });
+    _current.report();
+  }
 
   /// What can be done with the open photo: only to share it without an [edit], as when it is locked.
   Widget _actions(EditState? edit, {bool small = false}) => ViewerActions(
@@ -436,120 +376,62 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   Widget _editTopBar(EditState edit) => EditTopBar(
     edit: edit,
     chosen: _adjustment,
-    onUndo: () => _edit((open) => open.undo()),
-    onRedo: () => _edit((open) => open.redo()),
+    onUndo: () => _current.edit((open) => open.undo()),
+    onRedo: () => _current.edit((open) => open.redo()),
     onReset: _reset,
-    onResetAll: () => _edit((open) => open.resetAdjustments()),
+    onResetAll: () => _current.edit((open) => open.resetAdjustments()),
     onDone: _stopEditing,
   );
 
-  /// What there is to know about the open photo, and what can be done with it.
-  Widget _bottom(OpenPhoto open, EditState? edit, bool sideways) => Column(
+  /// What there is to know about the open photo, the way to the others, and what can be done.
+  Widget _bottom(OpenPhoto? open, EditState? edit, bool sideways) => Column(
     children: [
-      PhotoNotices(
-        photo: _photo,
-        lock: open.editLock,
-        missingLut: open.missingLut,
-        // Only about the version that is on the screen.
-        enabled: !_switching && _renderedRevision == _revision,
-        onUseOther: _useOtherVersion,
-        onKeep: _keepThisVersion,
-      ),
-      if (!sideways)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: _actions(edit),
+      if (open != null)
+        PhotoNotices(
+          photo: _current.photo,
+          lock: open.editLock,
+          missingLut: open.missingLut,
+          // Only about the version that is on the screen.
+          enabled: _current.showsVersion,
+          onUseOther: _current.useOther,
+          onKeep: _current.keepThis,
         ),
+      if (!sideways) ...[
+        if (_photos.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Filmstrip(
+              position: _position,
+              photoAt: _photoAt,
+              thumbnails: widget.thumbnails,
+              onChoose: _choose,
+            ),
+          ),
+        // Keeps its height while the photo loads, so that nothing jumps with each swipe.
+        Visibility.maintain(
+          visible: open != null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: _actions(edit),
+          ),
+        ),
+      ],
     ],
   );
 
   Widget _panel(EditState edit) => EditPanel(
     adjustments: edit.adjustments,
     chosen: _adjustment,
-    dragging: _dragging,
+    dragging: _current.dragging,
     onChoose: (adjustment) => setState(() => _adjustment = adjustment),
-    onDrag: (value) => _edit(
+    onDrag: (value) => _current.edit(
       (open) => open.dragAdjustment(adjustment: _adjustment, value: value),
       dragging: true,
     ),
-    onDragEnd: () => _edit((open) => open.finishDrag()),
+    onDragEnd: () => _current.edit((open) => open.finishDrag()),
     onReset: _reset,
   );
 
   void _reset() =>
-      _edit((open) => open.resetAdjustment(adjustment: _adjustment));
-
-  Widget _picture(BuildContext context) {
-    final open = _open;
-    final error = _error;
-    if (error != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(error, textAlign: TextAlign.center),
-        ),
-      );
-    }
-    if (open == null) {
-      return const Center(child: CircularProgressIndicator.adaptive());
-    }
-    final size = Size(open.width.toDouble(), open.height.toDouble());
-    final screen = applyBoxFit(
-      BoxFit.contain,
-      size,
-      MediaQuery.sizeOf(context),
-    ).destination;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    _fittedEdge = (screen.longestSide * pixelRatio).round();
-    return LayoutBuilder(
-      builder: (_, constraints) {
-        final fitted = applyBoxFit(
-          BoxFit.contain,
-          size,
-          constraints.biggest,
-        ).destination;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_renderIfNeeded());
-        });
-        // Until a pixel of the smart preview covers three of the screen.
-        final maxScale = max(
-          1.0,
-          3 * size.longestSide / (fitted.longestSide * pixelRatio),
-        );
-        _transform.layout(constraints.biggest, fitted, maxScale);
-        final image = _image;
-        return InteractiveViewer(
-          transformationController: _transform,
-          minScale: 1,
-          maxScale: maxScale,
-          // The controller keeps the photo in view.
-          boundaryMargin: const EdgeInsets.all(double.infinity),
-          child: Center(
-            child: SizedBox.fromSize(
-              size: fitted,
-              child: image == null
-                  ? const Center(child: CircularProgressIndicator.adaptive())
-                  : RawImage(
-                      image: image,
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.medium,
-                    ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-Future<ui.Image> _toImage(RenderedPhoto photo) {
-  final completer = Completer<ui.Image>();
-  ui.decodeImageFromPixels(
-    photo.rgba,
-    photo.width,
-    photo.height,
-    ui.PixelFormat.rgba8888,
-    completer.complete,
-  );
-  return completer.future;
+      _current.edit((open) => open.resetAdjustment(adjustment: _adjustment));
 }

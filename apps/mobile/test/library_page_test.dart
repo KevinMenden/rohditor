@@ -268,8 +268,8 @@ void main() {
     await tester.tap(find.byType(Image).first);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await edit(tester);
     rust.thumbnails.clear();
+    await edit(tester);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(rust.written, hasLength(1));
@@ -393,13 +393,13 @@ void main() {
     await tester.tap(find.byType(Image));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await edit(tester);
     rust.syncStatus = const SyncStatus(
       pending: ['a.ARW.rohdit'],
       previewsInCloud: [],
     );
     rust.onSync = (_) async =>
         syncOutcome(end: SyncEnd.failed, error: 'No connection');
+    await edit(tester);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(rust.syncs, hasLength(2));

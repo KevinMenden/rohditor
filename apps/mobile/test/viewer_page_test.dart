@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +10,10 @@ import 'package:rohditor_mobile/cloud/onedrive_account.dart';
 import 'package:rohditor_mobile/cloud/photo_sync.dart';
 import 'package:rohditor_mobile/edit/adjustment_format.dart';
 import 'package:rohditor_mobile/edit/dial.dart';
+import 'package:rohditor_mobile/library/thumbnails.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
+import 'package:rohditor_mobile/viewer/viewed_photo.dart';
 import 'package:rohditor_mobile/viewer/viewer_page.dart';
 
 import 'fake_rust.dart';
@@ -52,7 +56,12 @@ void main() {
   var changes = 0;
   late _Sync sync;
 
-  setUpAll(() => RustLib.initMock(api: rust));
+  setUpAll(() {
+    RustLib.initMock(api: rust);
+    final folder = Directory.systemTemp.createTempSync('rohditor');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    rust.thumbnailPath = writeThumbnail(folder);
+  });
   setUp(() {
     rust.opens = true;
     rust.opened.clear();
@@ -72,7 +81,13 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
-        home: ViewerPage(photo: photo, sync: sync, onChanged: () => changes++),
+        home: ViewerPage(
+          photos: [photo],
+          first: 0,
+          sync: sync,
+          thumbnails: Thumbnails('/thumbs'),
+          onChanged: (_) => changes++,
+        ),
       ),
     );
   }
@@ -115,7 +130,8 @@ void main() {
     }
     await left.up();
     await right.up();
-    await tester.pump();
+    // Until it can no longer become a double tap.
+    await tester.pump(kDoubleTapMinTime);
   }
 
   double scale(WidgetTester tester) => tester
@@ -512,10 +528,14 @@ void main() {
     final viewer = find.byType(InteractiveViewer);
     final before = tester.getSize(viewer).height;
     await tester.tap(viewer);
+    // It could become a double tap.
+    await tester.pump(kDoubleTapTimeout);
     await tester.pumpAndSettle();
     expect(find.text('Edit').hitTestable(), findsNothing);
     expect(tester.getSize(viewer).height, greaterThan(before));
     await tester.tap(viewer);
+    // It could become a double tap.
+    await tester.pump(kDoubleTapTimeout);
     await tester.pumpAndSettle();
     expect(find.text('Edit').hitTestable(), findsOneWidget);
     expect(rust.opened.single.rendered, [_fitted], reason: 'it only moved');

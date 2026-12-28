@@ -58,7 +58,7 @@ class FakeRust implements RustLibApi {
   /// The smart previews in the cloud that the last read of the folder was told of.
   List<String> listedInCloud = const [];
 
-  /// The photo as it is read again while it is open.
+  /// The photo as it is read again while it is open, if it is not one of [photos].
   late Photo photoNow;
 
   /// Whether the open photo is not as on disk any more.
@@ -119,6 +119,7 @@ class FakeRust implements RustLibApi {
 
   @override
   Future<Photo> crateApiReadPhoto({required String rawFile, int? copy}) async =>
+      photos?.where((photo) => photo.rawFile == rawFile).firstOrNull ??
       photoNow;
 
   @override
@@ -141,7 +142,7 @@ class FakeRust implements RustLibApi {
   }) async {
     await openHold;
     if (!opens) throw 'The smart preview is damaged';
-    final photo = FakePhoto(this);
+    final photo = FakePhoto(this, rawFile);
     opened.add(photo);
     return photo;
   }
@@ -207,11 +208,12 @@ SyncOutcome syncOutcome({
 /// A photo of 2560 x 1280 pixels that remembers the sizes it was rendered in. Its edit is the
 /// exposure and the contrast.
 class FakePhoto implements OpenPhoto {
-  FakePhoto(this._rust)
+  FakePhoto(this._rust, this.rawFile)
     : editLock = _rust.editLock,
       missingLut = _rust.missingLut;
 
   final FakeRust _rust;
+  final String rawFile;
   final rendered = <int>[];
 
   var _edit = (exposure: 0.0, contrast: 0.0);

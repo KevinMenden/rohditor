@@ -1,16 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../edit/adjustment_format.dart';
+import '../look/app_theme.dart';
 import '../look/round_button.dart';
 import '../src/rust/api.dart';
 
 const _barHeight = 52.0;
 
-/// Above the photo: the way back and the photo's name, and [trailing] at the end.
+/// Above the photo: the way back, the photo's name with its [place] among the others, and [trailing]
+/// at the end.
 class ViewerTopBar extends StatelessWidget {
-  const ViewerTopBar({super.key, required this.name, this.trailing});
+  const ViewerTopBar({
+    super.key,
+    required this.name,
+    this.place,
+    this.trailing,
+  });
 
   final String name;
+  final String? place;
   final Widget? trailing;
 
   @override
@@ -27,11 +35,24 @@ class ViewerTopBar extends StatelessWidget {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
         ),
-        middle: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        middle: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            if (place case final place?)
+              Text(
+                place,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+          ],
         ),
         trailing: trailing == null
             ? null
