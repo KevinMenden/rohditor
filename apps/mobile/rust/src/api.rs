@@ -324,8 +324,8 @@ impl OpenPhoto {
 
     /// Render the photo without its edits, but cropped and turned like [`Self::render`], in the same
     /// size. No change that can be made here alters it.
-    pub fn render_original(&self, long_edge: u32) -> Result<RenderedPhoto, String> {
-        self.render_original_rgba(long_edge)
+    pub fn render_before(&self, long_edge: u32) -> Result<RenderedPhoto, String> {
+        self.render_before_rgba(long_edge)
             .map_err(|error| error.to_string())
     }
 

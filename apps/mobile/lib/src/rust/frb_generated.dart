@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -701005521;
+  int get rustContentHash => 805277042;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -124,7 +124,7 @@ abstract class RustLibApi extends BaseApi {
     required int longEdge,
   });
 
-  Future<RenderedPhoto> crateOpenPhotoOpenPhotoRenderOriginal({
+  Future<RenderedPhoto> crateOpenPhotoOpenPhotoRenderBefore({
     required OpenPhoto that,
     required int longEdge,
   });
@@ -643,7 +643,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<RenderedPhoto> crateOpenPhotoOpenPhotoRenderOriginal({
+  Future<RenderedPhoto> crateOpenPhotoOpenPhotoRenderBefore({
     required OpenPhoto that,
     required int longEdge,
   }) {
@@ -655,7 +655,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
                 that,
               );
           var arg1 = cst_encode_u_32(longEdge);
-          return wire.wire__crate__open_photo__OpenPhoto_render_original(
+          return wire.wire__crate__open_photo__OpenPhoto_render_before(
             port_,
             arg0,
             arg1,
@@ -665,16 +665,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: dco_decode_rendered_photo,
           decodeErrorData: dco_decode_String,
         ),
-        constMeta: kCrateOpenPhotoOpenPhotoRenderOriginalConstMeta,
+        constMeta: kCrateOpenPhotoOpenPhotoRenderBeforeConstMeta,
         argValues: [that, longEdge],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateOpenPhotoOpenPhotoRenderOriginalConstMeta =>
+  TaskConstMeta get kCrateOpenPhotoOpenPhotoRenderBeforeConstMeta =>
       const TaskConstMeta(
-        debugName: "OpenPhoto_render_original",
+        debugName: "OpenPhoto_render_before",
         argNames: ["that", "longEdge"],
       );
 
@@ -2789,10 +2789,10 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
 
   /// Render the photo without its edits, but cropped and turned like [`Self::render`], in the same
   /// size. No change that can be made here alters it.
-  Future<RenderedPhoto> renderOriginal({required int longEdge}) => RustLib
+  Future<RenderedPhoto> renderBefore({required int longEdge}) => RustLib
       .instance
       .api
-      .crateOpenPhotoOpenPhotoRenderOriginal(that: this, longEdge: longEdge);
+      .crateOpenPhotoOpenPhotoRenderBefore(that: this, longEdge: longEdge);
 
   /// Put one adjustment back to what it is on an unedited photo.
   void resetAdjustment({required Adjustment adjustment}) =>

@@ -9,7 +9,7 @@ import 'rendered_image.dart';
 /// The open photo without its edits, to show in place of it for a moment.
 ///
 /// It is rendered when it is first shown and kept, as no edit on the phone changes it.
-class OriginalPhoto extends ChangeNotifier {
+class BeforePhoto extends ChangeNotifier {
   ui.Image? _image;
   bool _wanted = false;
 
@@ -22,7 +22,7 @@ class OriginalPhoto extends ChangeNotifier {
   /// What to draw in place of the photo, if anything.
   ui.Image? get shown => _wanted ? _image : null;
 
-  /// Show the original of [photo] until [hide], once it is rendered with [longEdge] pixels.
+  /// Show the Before of [photo] until [hide], once it is rendered with [longEdge] pixels.
   Future<void> show(OpenPhoto photo, int longEdge) async {
     _wanted = true;
     notifyListeners();
@@ -31,15 +31,13 @@ class OriginalPhoto extends ChangeNotifier {
     _edge = longEdge;
     final generation = ++_generation;
     try {
-      final image = await toImage(
-        await photo.renderOriginal(longEdge: longEdge),
-      );
+      final image = await toImage(await photo.renderBefore(longEdge: longEdge));
       if (generation != _generation) return image.dispose();
       _image?.dispose();
       _image = image;
       notifyListeners();
     } catch (error) {
-      debugPrint('viewer: rendering the original: $error');
+      debugPrint('viewer: rendering the before: $error');
       if (generation == _generation) forget();
     }
   }
@@ -69,11 +67,11 @@ class OriginalPhoto extends ChangeNotifier {
   }
 }
 
-/// Says "Original" over [child] while the [original] is shown there.
-class OriginalLabel extends StatelessWidget {
-  const OriginalLabel({super.key, required this.original, required this.child});
+/// Says "Original" over [child] while the [before] is shown there.
+class BeforeLabel extends StatelessWidget {
+  const BeforeLabel({super.key, required this.before, required this.child});
 
-  final OriginalPhoto original;
+  final BeforePhoto before;
   final Widget child;
 
   @override
@@ -85,9 +83,9 @@ class OriginalLabel extends StatelessWidget {
         Align(
           alignment: Alignment.topCenter,
           child: ListenableBuilder(
-            listenable: original,
+            listenable: before,
             builder: (_, label) =>
-                original.shown == null ? const SizedBox.shrink() : label!,
+                before.shown == null ? const SizedBox.shrink() : label!,
             child: Container(
               margin: const EdgeInsets.all(12),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

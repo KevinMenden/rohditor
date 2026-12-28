@@ -316,7 +316,7 @@ void main() {
   }
 
   group('holding the photo', () {
-    const original = _fitted - 5;
+    const beforeWidth = _fitted - 5;
     const edited = _fitted - 3;
 
     int? shownWidth(WidgetTester tester) =>
@@ -343,9 +343,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('shows the original until the finger is lifted', (
-      tester,
-    ) async {
+    testWidgets('shows the Before until the finger is lifted', (tester) async {
       await show(tester);
       await waitForRender(tester, _fitted);
       final before = photoRect(tester);
@@ -353,7 +351,7 @@ void main() {
 
       var finger = await hold(tester);
       await settle(tester);
-      expect(shownWidth(tester), original);
+      expect(shownWidth(tester), beforeWidth);
       expect(find.text('Original'), findsOneWidget);
       expect(photoRect(tester), before);
       await finger.up();
@@ -364,8 +362,8 @@ void main() {
 
       // It is there at once the second time.
       finger = await hold(tester);
-      expect(shownWidth(tester), original);
-      expect(photo.renderedOriginals, [_fitted]);
+      expect(shownWidth(tester), beforeWidth);
+      expect(photo.renderedBefores, [_fitted]);
 
       // Until the system runs out of memory.
       tester.binding.handleMemoryPressure();
@@ -374,8 +372,8 @@ void main() {
       await finger.up();
       finger = await hold(tester);
       await settle(tester);
-      expect(shownWidth(tester), original);
-      expect(photo.renderedOriginals, [_fitted, _fitted]);
+      expect(shownWidth(tester), beforeWidth);
+      expect(photo.renderedBefores, [_fitted, _fitted]);
       await finger.up();
       await tester.pumpAndSettle();
     });
@@ -387,7 +385,7 @@ void main() {
       await settle(tester);
       final finger = await hold(tester);
       await settle(tester);
-      expect(shownWidth(tester), original);
+      expect(shownWidth(tester), beforeWidth);
       await finger.up();
       await tester.pumpAndSettle();
       expect(shownWidth(tester), edited);
@@ -414,12 +412,12 @@ void main() {
       await second.up();
       await tester.pump(holdDelay * 2);
       await finger.up();
-      expect(photo.renderedOriginals, isEmpty);
+      expect(photo.renderedBefores, isEmpty);
 
       // Both also end a hold, and then zoom and move the photo.
       finger = await hold(tester);
       await settle(tester);
-      expect(shownWidth(tester), original);
+      expect(shownWidth(tester), beforeWidth);
       second = await tester.startGesture(center + const Offset(40, 0));
       await tester.pump();
       expect(shownWidth(tester), edited);
@@ -434,7 +432,7 @@ void main() {
       await waitForRender(tester, 2560);
 
       finger = await hold(tester);
-      expect(shownWidth(tester), original);
+      expect(shownWidth(tester), beforeWidth);
       final left = photoRect(tester).left;
       for (var step = 0; step < 5; step++) {
         await finger.moveBy(const Offset(-20, 0));
@@ -446,9 +444,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('an original that is ready too late is not shown', (
-      tester,
-    ) async {
+    testWidgets('a Before that is ready too late is not shown', (tester) async {
       await show(tester);
       await waitForRender(tester, _fitted);
       final photo = rust.opened.single;
@@ -462,10 +458,10 @@ void main() {
       expect(shownWidth(tester), edited);
 
       final again = await hold(tester);
-      expect(shownWidth(tester), original);
-      expect(photo.renderedOriginals, [_fitted]);
+      expect(shownWidth(tester), beforeWidth);
+      expect(photo.renderedBefores, [_fitted]);
 
-      // A sync brings another edit, whose original may be cropped differently.
+      // A sync brings another edit, whose Before may be cropped differently.
       rust.outdated = true;
       sync.bringPhotos();
       await tester.pumpAndSettle();

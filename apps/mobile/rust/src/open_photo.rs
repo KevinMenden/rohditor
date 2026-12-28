@@ -109,7 +109,7 @@ impl OpenPhoto {
 
     /// The **Before** of the photo, against its default recipe as on the desktop. Nothing that the
     /// phone can change is in it, so it stays the same while the photo is open.
-    fn original_recipe(&self) -> EditRecipe {
+    fn before_recipe(&self) -> EditRecipe {
         before_recipe(locked(&self.history).recipe(), self.defaults.clone())
     }
 
@@ -137,8 +137,8 @@ impl OpenPhoto {
         timed_rgba(|| self.render_rgb(long_edge))
     }
 
-    pub(crate) fn render_original_rgba(&self, long_edge: u32) -> Result<RenderedPhoto, PhotoError> {
-        timed_rgba(|| self.render_recipe(&self.original_recipe(), long_edge))
+    pub(crate) fn render_before_rgba(&self, long_edge: u32) -> Result<RenderedPhoto, PhotoError> {
+        timed_rgba(|| self.render_recipe(&self.before_recipe(), long_edge))
     }
 
     pub(crate) const fn lock_reason(&self) -> Option<EditLock> {
@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn the_original_keeps_the_crop_and_rotation_but_not_the_edit() {
+    fn the_before_keeps_the_crop_and_rotation_but_not_the_edit() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_smart_preview(&id);
@@ -480,25 +480,25 @@ mod tests {
         save_recipe(&id, &edit).expect("save");
         let photo = OpenPhoto::load(&id).expect("open");
 
-        let original = photo.original_recipe();
-        assert_eq!(original.geometry, edit.geometry);
+        let recipe = photo.before_recipe();
+        assert_eq!(recipe.geometry, edit.geometry);
         // Already in the pixels of the smart preview.
-        assert_eq!(original.noise_reduction, edit.noise_reduction);
-        assert_eq!(original.light, photo.defaults.light);
-        assert_eq!(original.color, photo.defaults.color);
-        assert_eq!(original.presence, photo.defaults.presence);
-        assert!(original.local.layers.is_empty());
+        assert_eq!(recipe.noise_reduction, edit.noise_reduction);
+        assert_eq!(recipe.light, photo.defaults.light);
+        assert_eq!(recipe.color, photo.defaults.color);
+        assert_eq!(recipe.presence, photo.defaults.presence);
+        assert!(recipe.local.layers.is_empty());
 
-        let before = photo.render_original_rgba(4000).expect("render");
+        let before = photo.render_before_rgba(4000).expect("render");
         assert_eq!((before.width, before.height), photo.dimensions());
         photo.drag(Adjustment::Exposure, 2.0);
-        assert_eq!(photo.original_recipe(), original);
+        assert_eq!(photo.before_recipe(), recipe);
         let edited = photo.render_rgba(4000).expect("render");
         assert!(mean(&edited) > mean(&before) + 5.0);
     }
 
     #[test]
-    fn a_virtual_copy_has_an_original_with_its_own_crop() {
+    fn a_virtual_copy_has_a_before_with_its_own_crop() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_smart_preview(&id);
@@ -508,23 +508,23 @@ mod tests {
 
         let photo = OpenPhoto::load(&id).expect("open");
         let copy = OpenPhoto::load(&copy).expect("open");
-        assert_eq!(copy.original_recipe().geometry, desktop_edit().geometry);
+        assert_eq!(copy.before_recipe().geometry, desktop_edit().geometry);
         assert_ne!(copy.dimensions(), photo.dimensions());
-        let original = copy.render_original_rgba(4000).expect("render");
-        assert_eq!((original.width, original.height), copy.dimensions());
+        let before = copy.render_before_rgba(4000).expect("render");
+        assert_eq!((before.width, before.height), copy.dimensions());
     }
 
     #[test]
-    fn the_original_of_an_unedited_photo_looks_the_same() {
+    fn the_before_of_an_unedited_photo_looks_the_same() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_unedited_smart_preview(&id, Some(0.25));
         let photo = OpenPhoto::load(&id).expect("open");
-        assert_eq!(photo.original_recipe().noise_reduction.chroma, 0.25);
+        assert_eq!(photo.before_recipe().noise_reduction.chroma, 0.25);
         let shown = photo.render_rgba(4000).expect("render");
-        let original = photo.render_original_rgba(4000).expect("render");
-        // The original has the camera's white balance as a temperature and tint.
-        let furthest = furthest(&shown, &original);
+        let before = photo.render_before_rgba(4000).expect("render");
+        // The Before has the camera's white balance as a temperature and tint.
+        let furthest = furthest(&shown, &before);
         assert!(furthest <= Some(1), "{furthest:?}");
     }
 

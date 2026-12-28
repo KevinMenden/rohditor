@@ -44,7 +44,7 @@ abstract class OpenPhoto implements RustOpaqueInterface {
 
   /// Render the photo without its edits, but cropped and turned like [`Self::render`], in the same
   /// size. No change that can be made here alters it.
-  Future<RenderedPhoto> renderOriginal({required int longEdge});
+  Future<RenderedPhoto> renderBefore({required int longEdge});
 
   /// Put one adjustment back to what it is on an unedited photo.
   void resetAdjustment({required Adjustment adjustment});

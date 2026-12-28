@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -701005521;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 805277042;
 
 // Section: executor
 
@@ -613,7 +613,7 @@ fn wire__crate__open_photo__OpenPhoto_render_impl(
         },
     )
 }
-fn wire__crate__open_photo__OpenPhoto_render_original_impl(
+fn wire__crate__open_photo__OpenPhoto_render_before_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     that: impl CstDecode<
         RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
@@ -622,7 +622,7 @@ fn wire__crate__open_photo__OpenPhoto_render_original_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "OpenPhoto_render_original",
+            debug_name: "OpenPhoto_render_before",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -645,7 +645,7 @@ fn wire__crate__open_photo__OpenPhoto_render_original_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::open_photo::OpenPhoto::render_original(
+                    let output_ok = crate::open_photo::OpenPhoto::render_before(
                         &*api_that_guard,
                         api_long_edge,
                     )?;
@@ -3099,12 +3099,12 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_render_original(
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_render_before(
         port_: i64,
         that: usize,
         long_edge: u32,
     ) {
-        wire__crate__open_photo__OpenPhoto_render_original_impl(port_, that, long_edge)
+        wire__crate__open_photo__OpenPhoto_render_before_impl(port_, that, long_edge)
     }
 
     #[unsafe(no_mangle)]
@@ -4127,12 +4127,12 @@ mod web {
     }
 
     #[wasm_bindgen]
-    pub fn wire__crate__open_photo__OpenPhoto_render_original(
+    pub fn wire__crate__open_photo__OpenPhoto_render_before(
         port_: flutter_rust_bridge::for_generated::MessagePort,
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
         long_edge: u32,
     ) {
-        wire__crate__open_photo__OpenPhoto_render_original_impl(port_, that, long_edge)
+        wire__crate__open_photo__OpenPhoto_render_before_impl(port_, that, long_edge)
     }
 
     #[wasm_bindgen]

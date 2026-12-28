@@ -1686,28 +1686,28 @@ class RustLibWire implements BaseWire {
       _wire__crate__open_photo__OpenPhoto_renderPtr
           .asFunction<void Function(int, int, int)>();
 
-  void wire__crate__open_photo__OpenPhoto_render_original(
+  void wire__crate__open_photo__OpenPhoto_render_before(
     int port_,
     int that,
     int long_edge,
   ) {
-    return _wire__crate__open_photo__OpenPhoto_render_original(
+    return _wire__crate__open_photo__OpenPhoto_render_before(
       port_,
       that,
       long_edge,
     );
   }
 
-  late final _wire__crate__open_photo__OpenPhoto_render_originalPtr =
+  late final _wire__crate__open_photo__OpenPhoto_render_beforePtr =
       _lookup<
         ffi.NativeFunction<
           ffi.Void Function(ffi.Int64, ffi.UintPtr, ffi.Uint32)
         >
       >(
-        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_render_original',
+        'frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_render_before',
       );
-  late final _wire__crate__open_photo__OpenPhoto_render_original =
-      _wire__crate__open_photo__OpenPhoto_render_originalPtr
+  late final _wire__crate__open_photo__OpenPhoto_render_before =
+      _wire__crate__open_photo__OpenPhoto_render_beforePtr
           .asFunction<void Function(int, int, int)>();
 
   WireSyncRust2DartDco wire__crate__open_photo__OpenPhoto_reset_adjustment(

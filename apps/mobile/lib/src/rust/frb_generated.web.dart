@@ -1025,11 +1025,11 @@ class RustLibWire implements BaseWire {
     long_edge,
   );
 
-  void wire__crate__open_photo__OpenPhoto_render_original(
+  void wire__crate__open_photo__OpenPhoto_render_before(
     NativePortType port_,
     int that,
     int long_edge,
-  ) => wasmModule.wire__crate__open_photo__OpenPhoto_render_original(
+  ) => wasmModule.wire__crate__open_photo__OpenPhoto_render_before(
     port_,
     that,
     long_edge,
@@ -1241,7 +1241,7 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
     int long_edge,
   );
 
-  external void wire__crate__open_photo__OpenPhoto_render_original(
+  external void wire__crate__open_photo__OpenPhoto_render_before(
     NativePortType port_,
     int that,
     int long_edge,
