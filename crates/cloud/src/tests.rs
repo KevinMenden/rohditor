@@ -10,6 +10,7 @@ mod sidecars;
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use rohditor_edit::EditRecipe;
@@ -30,6 +31,7 @@ struct Phone {
     /// The state as it was last saved during a sync.
     saved: RefCell<SyncState>,
     preview_cache_bytes: u64,
+    open_folder: Mutex<Option<String>>,
 }
 
 impl Phone {
@@ -39,6 +41,7 @@ impl Phone {
             state: SyncState::default(),
             saved: RefCell::default(),
             preview_cache_bytes: 1000,
+            open_folder: Mutex::default(),
         }
     }
 
@@ -65,6 +68,7 @@ impl Phone {
             folder: self.folder.path(),
             device: "phone",
             preview_cache_bytes: self.preview_cache_bytes,
+            open_folder: &self.open_folder,
         };
         let mut report = SyncReport::default();
         let result = target.sync(
@@ -101,6 +105,7 @@ impl Phone {
             folder: self.folder.path(),
             device: "phone",
             preview_cache_bytes: self.preview_cache_bytes,
+            open_folder: &self.open_folder,
         };
         target.pending(&self.state).unwrap()
     }

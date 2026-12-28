@@ -12,7 +12,8 @@ use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
-use crate::{cloud_folders, dart_call, library, share, thumbnail};
+use crate::thumbnail::KeptThumbnails;
+use crate::{cloud_folders, dart_call, folder, library, share, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -30,10 +31,33 @@ pub struct Photo {
     /// The file name to show, with the copy number.
     pub name: String,
     /// Width by height as the edit crops and turns it. `None` without a usable smart preview here.
+    /// That of [`Self::kept_thumbnail`] if there is one.
     pub aspect_ratio: Option<f64>,
     pub smart_preview: SmartPreviewStatus,
+    /// The path of the last thumbnail of a photo whose smart preview is only in the cloud, if it was
+    /// here before.
+    pub kept_thumbnail: Option<String>,
     /// How many other versions there are, from edits on two devices that could not be merged.
     pub other_versions: u32,
+}
+
+/// What the library shows of a folder.
+pub struct FolderContents {
+    /// Those with photos, by name.
+    pub subfolders: Vec<Subfolder>,
+    /// The photos and virtual copies directly in the folder, by name.
+    pub photos: Vec<Photo>,
+}
+
+/// A folder in another one.
+pub struct Subfolder {
+    /// Its path in the main folder, with `/` between the names.
+    pub path: String,
+    pub name: String,
+    /// How many photos and virtual copies are in it and in all folders below it.
+    pub photos: u32,
+    /// The first of them that there is a picture of.
+    pub cover: Option<Photo>,
 }
 
 /// Whether a photo can be shown.
@@ -199,19 +223,27 @@ pub struct SyncStatus {
     pub pending: Vec<String>,
     /// When a sync last came to its end, in seconds since 1970 (UTC).
     pub last_success: Option<i64>,
-    /// The paths of the smart previews that are only in the cloud, for lack of space here.
+    /// The paths of the smart previews in the cloud, also of those that are here.
     pub previews_in_cloud: Vec<String>,
 }
 
-/// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
-/// Rejected ones are left out, and those in its subfolders.
-/// `previews_in_cloud` is that of the [`SyncStatus`].
-pub fn list_photos(folder: String, previews_in_cloud: Vec<String>) -> Result<Vec<Photo>, String> {
-    library::list(Path::new(&folder), &previews_in_cloud)
-        .map_err(|error| format!("Could not read {folder}: {error}"))
+/// The folder at `path` in `main_folder`, which itself has an empty path. A photo has a smart preview or
+/// a sidecar. Rejected ones are left out everywhere.
+/// `previews_in_cloud` is that of the [`SyncStatus`] or the [`CloudSync`], and `thumbnail_folder` the
+/// cache folder of [`thumbnail`].
+pub fn list_folder(
+    main_folder: String,
+    path: String,
+    previews_in_cloud: Vec<String>,
+    thumbnail_folder: String,
+) -> Result<FolderContents, String> {
+    let main = Path::new(&main_folder);
+    let thumbnails = KeptThumbnails::read(Path::new(&thumbnail_folder));
+    folder::list(main, &path, &previews_in_cloud, &thumbnails)
+        .map_err(|error| format!("Could not read {}: {error}", main.join(&path).display()))
 }
 
-/// A photo of [`list_photos`] as it is now.
+/// A photo of [`list_folder`] as it is now.
 pub fn read_photo(raw_file: String, copy: Option<u32>) -> Photo {
     library::read(&library::photo_id(raw_file, copy))
 }
@@ -291,6 +323,20 @@ impl CloudSync {
     #[flutter_rust_bridge::frb(sync)]
     pub fn cancel(&self) {
         self.request_cancel();
+    }
+
+    /// The folder that the user looks at, by its path in [`Self::folder`], or none. Its smart previews are
+    /// downloaded before the others and in place of those of other folders. It can change during a sync.
+    #[flutter_rust_bridge::frb(sync, setter)]
+    pub fn set_open_folder(&self, path: Option<String>) {
+        self.open(path);
+    }
+
+    /// The paths of all smart previews in the cloud, once a sync has found new ones. The
+    /// [`SyncStatus`] has them too, but only changes at the end of a sync.
+    #[flutter_rust_bridge::frb(sync, getter)]
+    pub fn previews_in_cloud(&self) -> Option<Vec<String>> {
+        self.known_previews()
     }
 
     /// What is left to sync. It needs no connection and no sign-in.

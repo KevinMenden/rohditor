@@ -41,7 +41,10 @@ class _PhotoThumbnailState extends State<PhotoThumbnail> {
   @override
   void initState() {
     super.initState();
-    if (!hasSmartPreview(widget.photo)) return;
+    if (!hasSmartPreview(widget.photo)) {
+      _path = widget.photo.keptThumbnail;
+      return;
+    }
     _path = widget.thumbnails.path(widget.photo);
     _request = widget.thumbnails.request(widget.photo);
     if (_request case final request?) _show(request);

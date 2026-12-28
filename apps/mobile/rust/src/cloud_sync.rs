@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread;
 use std::time::Duration;
 
@@ -32,6 +32,10 @@ pub struct CloudSync {
     /// Holds the photos and, beside their folder, the sync state of this one cloud folder.
     directory: PathBuf,
     cancelled: AtomicBool,
+    /// The folder that the user looks at.
+    open_folder: Mutex<Option<String>>,
+    /// The smart previews that the running sync has found in the cloud.
+    previews_in_cloud: Mutex<Option<Vec<String>>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -55,6 +59,8 @@ impl CloudSync {
             directory: Path::new(&settings.root).join(name),
             settings,
             cancelled: AtomicBool::new(false),
+            open_folder: Mutex::default(),
+            previews_in_cloud: Mutex::default(),
         }
     }
 
@@ -86,6 +92,7 @@ impl CloudSync {
         let save = |state: &SyncState| {
             // If this fails, so does the last save below, which says so.
             let _ = state.save(&self.state_file());
+            *lock(&self.previews_in_cloud) = Some(previews_of(state));
         };
         let result = (self.sync_folder(&folder)).sync(&mut state, report, &save, &self.cancelled);
         // Also after a failed or cancelled sync, so that the next one only does the rest.
@@ -151,6 +158,14 @@ impl CloudSync {
         self.cancelled.store(true, Ordering::Relaxed);
     }
 
+    pub(crate) fn open(&self, folder: Option<String>) {
+        *lock(&self.open_folder) = folder;
+    }
+
+    pub(crate) fn known_previews(&self) -> Option<Vec<String>> {
+        lock(&self.previews_in_cloud).clone()
+    }
+
     pub(crate) fn read_status(&self) -> Result<SyncStatus, CloudSyncError> {
         let state = self.load_state()?;
         Ok(SyncStatus {
@@ -158,7 +173,7 @@ impl CloudSync {
             last_success: state
                 .last_success()
                 .and_then(|seconds| i64::try_from(seconds).ok()),
-            previews_in_cloud: state.previews_not_here().map(str::to_owned).collect(),
+            previews_in_cloud: previews_of(&state),
         })
     }
 
@@ -176,6 +191,7 @@ impl CloudSync {
             folder,
             device: &self.settings.device,
             preview_cache_bytes: u64::from(self.settings.preview_cache_megabytes) * 1_000_000,
+            open_folder: &self.open_folder,
         }
     }
 
@@ -186,6 +202,15 @@ impl CloudSync {
             state => state,
         }
     }
+}
+
+fn previews_of(state: &SyncState) -> Vec<String> {
+    state.previews().map(str::to_owned).collect()
+}
+
+/// Nothing panics while it holds one of these, and if it did, the value would still be whole.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl CloudSyncError {
@@ -277,6 +302,14 @@ mod tests {
             self.session().read_status().expect("status")
         }
 
+        /// The smart previews on the phone, of those that the tests use.
+        fn previews(&self) -> Vec<&'static str> {
+            ["2026/a.ARW.rohsmart", "a.ARW.rohsmart", "b.ARW.rohsmart"]
+                .into_iter()
+                .filter(|path| self.folder().join(path).exists())
+                .collect()
+        }
+
         fn photo(&self) -> PhotoId {
             PhotoId::original(self.folder().join("a.ARW"))
         }
@@ -338,7 +371,7 @@ mod tests {
         phone.cloud.put("a.ARW.rohsmart", &[1; 600_000]);
         phone.cloud.put("b.ARW.rohsmart", &[2; 600_000]);
         phone.sync();
-        assert_eq!(phone.status().previews_in_cloud, ["b.ARW.rohsmart"]);
+        assert_eq!(phone.previews(), ["a.ARW.rohsmart"]);
 
         let (a, b) = (phone.folder().join("a.ARW"), phone.folder().join("b.ARW"));
         phone.cloud.set_offline(true);
@@ -349,7 +382,12 @@ mod tests {
         assert!(phone.folder().join("b.ARW.rohsmart").exists());
         // It made room, and a sync does not undo that.
         phone.sync();
-        assert_eq!(phone.status().previews_in_cloud, ["a.ARW.rohsmart"]);
+        assert_eq!(phone.previews(), ["b.ARW.rohsmart"]);
+        assert_eq!(
+            phone.status().previews_in_cloud.len(),
+            2,
+            "also the one here"
+        );
     }
 
     #[test]
@@ -359,17 +397,41 @@ mod tests {
         phone.cloud.put("2026/a.ARW.rohsmart", &[2; 600_000]);
         phone.sync();
         // In the order of their paths, the one in the subfolder came first.
-        assert_eq!(phone.status().previews_in_cloud, ["a.ARW.rohsmart"]);
+        assert_eq!(phone.previews(), ["2026/a.ARW.rohsmart"]);
         phone
             .session()
             .fetch(&phone.folder().join("a.ARW"))
             .expect("fetch");
-        assert_eq!(phone.status().previews_in_cloud, ["2026/a.ARW.rohsmart"]);
+        assert_eq!(phone.previews(), ["a.ARW.rohsmart"]);
 
         let raw = phone.folder().join("2026").join("a.ARW");
         phone.session().fetch(&raw).expect("fetch");
         let preview = fs::read(phone.folder().join("2026/a.ARW.rohsmart"));
         assert_eq!(preview.expect("here"), [2; 600_000]);
+    }
+
+    #[test]
+    fn the_folder_on_the_screen_is_downloaded_in_place_of_others() {
+        let phone = Phone::new();
+        phone.cloud.put("2026/a.ARW.rohsmart", &[1; 600_000]);
+        phone.cloud.put("a.ARW.rohsmart", &[2; 600_000]);
+        phone.sync();
+        assert_eq!(phone.previews(), ["2026/a.ARW.rohsmart"]);
+        let session = phone.session();
+        assert_eq!(session.known_previews(), None);
+        session.open(Some(String::new()));
+        assert_eq!(session.sync().smart_previews, ["a.ARW.rohsmart"]);
+        assert_eq!(phone.previews(), ["a.ARW.rohsmart"]);
+    }
+
+    #[test]
+    fn a_sync_knows_the_previews_in_the_cloud_before_it_ends() {
+        let phone = Phone::new();
+        phone.cloud.put("b.ARW.rohsmart", &[1; 600_000]);
+        phone.expose(1.0);
+        let session = phone.session();
+        session.sync();
+        assert_eq!(session.known_previews().expect("known"), ["b.ARW.rohsmart"]);
     }
 
     #[test]

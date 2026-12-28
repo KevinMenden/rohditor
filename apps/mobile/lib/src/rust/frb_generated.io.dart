@@ -102,6 +102,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  Photo dco_decode_box_autoadd_photo(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -124,6 +127,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_64(dynamic raw);
+
+  @protected
+  FolderContents dco_decode_folder_contents(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -153,6 +159,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SkippedSidecar> dco_decode_list_skipped_sidecar(dynamic raw);
 
   @protected
+  List<Subfolder> dco_decode_list_subfolder(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -165,7 +174,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  Photo? dco_decode_opt_box_autoadd_photo(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
   Photo dco_decode_photo(dynamic raw);
@@ -178,6 +193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SmartPreviewStatus dco_decode_smart_preview_status(dynamic raw);
+
+  @protected
+  Subfolder dco_decode_subfolder(dynamic raw);
 
   @protected
   SyncEnd dco_decode_sync_end(dynamic raw);
@@ -272,6 +290,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  Photo sse_decode_box_autoadd_photo(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -298,6 +319,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
+
+  @protected
+  FolderContents sse_decode_folder_contents(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -331,6 +355,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<Subfolder> sse_decode_list_subfolder(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -343,7 +370,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  Photo? sse_decode_opt_box_autoadd_photo(SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
   Photo sse_decode_photo(SseDeserializer deserializer);
@@ -358,6 +391,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SmartPreviewStatus sse_decode_smart_preview_status(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Subfolder sse_decode_subfolder(SseDeserializer deserializer);
 
   @protected
   SyncEnd sse_decode_sync_end(SseDeserializer deserializer);
@@ -422,6 +458,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ffi.Pointer<ffi.Int64> cst_encode_box_autoadd_i_64(PlatformInt64 raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return wire.cst_new_box_autoadd_i_64(cst_encode_i_64(raw));
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_photo> cst_encode_box_autoadd_photo(Photo raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    final ptr = wire.cst_new_box_autoadd_photo();
+    cst_api_fill_to_wire_photo(raw, ptr.ref);
+    return ptr;
   }
 
   @protected
@@ -509,6 +553,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  ffi.Pointer<wire_cst_list_subfolder> cst_encode_list_subfolder(
+    List<Subfolder> raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    final ans = wire.cst_new_list_subfolder(raw.length);
+    for (var i = 0; i < raw.length; ++i) {
+      cst_api_fill_to_wire_subfolder(raw[i], ans.ref.ptr[i]);
+    }
+    return ans;
+  }
+
+  @protected
   ffi.Pointer<wire_cst_list_prim_u_8_strict> cst_encode_opt_String(
     String? raw,
   ) {
@@ -535,9 +591,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  ffi.Pointer<wire_cst_photo> cst_encode_opt_box_autoadd_photo(Photo? raw) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_photo(raw);
+  }
+
+  @protected
   ffi.Pointer<ffi.Uint32> cst_encode_opt_box_autoadd_u_32(int? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return raw == null ? ffi.nullptr : cst_encode_box_autoadd_u_32(raw);
+  }
+
+  @protected
+  ffi.Pointer<wire_cst_list_String> cst_encode_opt_list_String(
+    List<String>? raw,
+  ) {
+    // Codec=Cst (C-struct based), see doc to use other codecs
+    return raw == null ? ffi.nullptr : cst_encode_list_String(raw);
   }
 
   @protected
@@ -566,6 +636,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ffi.Pointer<wire_cst_cloud_sync_settings> wireObj,
   ) {
     cst_api_fill_to_wire_cloud_sync_settings(apiObj, wireObj.ref);
+  }
+
+  @protected
+  void cst_api_fill_to_wire_box_autoadd_photo(
+    Photo apiObj,
+    ffi.Pointer<wire_cst_photo> wireObj,
+  ) {
+    cst_api_fill_to_wire_photo(apiObj, wireObj.ref);
   }
 
   @protected
@@ -619,6 +697,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
+  void cst_api_fill_to_wire_folder_contents(
+    FolderContents apiObj,
+    wire_cst_folder_contents wireObj,
+  ) {
+    wireObj.subfolders = cst_encode_list_subfolder(apiObj.subfolders);
+    wireObj.photos = cst_encode_list_photo(apiObj.photos);
+  }
+
+  @protected
   void cst_api_fill_to_wire_photo(Photo apiObj, wire_cst_photo wireObj) {
     wireObj.raw_file = cst_encode_String(apiObj.rawFile);
     wireObj.copy = cst_encode_opt_box_autoadd_u_32(apiObj.copy);
@@ -627,6 +714,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wireObj.smart_preview = cst_encode_smart_preview_status(
       apiObj.smartPreview,
     );
+    wireObj.kept_thumbnail = cst_encode_opt_String(apiObj.keptThumbnail);
     wireObj.other_versions = cst_encode_u_32(apiObj.otherVersions);
   }
 
@@ -648,6 +736,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ) {
     wireObj.name = cst_encode_String(apiObj.name);
     wireObj.reason = cst_encode_sync_skip_reason(apiObj.reason);
+  }
+
+  @protected
+  void cst_api_fill_to_wire_subfolder(
+    Subfolder apiObj,
+    wire_cst_subfolder wireObj,
+  ) {
+    wireObj.path = cst_encode_String(apiObj.path);
+    wireObj.name = cst_encode_String(apiObj.name);
+    wireObj.photos = cst_encode_u_32(apiObj.photos);
+    wireObj.cover = cst_encode_opt_box_autoadd_photo(apiObj.cover);
   }
 
   @protected
@@ -846,6 +945,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_photo(Photo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
@@ -874,6 +976,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_folder_contents(
+    FolderContents self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -915,6 +1023,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_subfolder(
+    List<Subfolder> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -933,7 +1047,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_photo(Photo? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_photo(Photo self, SseSerializer serializer);
@@ -952,6 +1072,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SmartPreviewStatus self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_subfolder(Subfolder self, SseSerializer serializer);
 
   @protected
   void sse_encode_sync_end(SyncEnd self, SseSerializer serializer);
@@ -1053,6 +1176,17 @@ class RustLibWire implements BaseWire {
   late final _cst_new_box_autoadd_i_64 = _cst_new_box_autoadd_i_64Ptr
       .asFunction<ffi.Pointer<ffi.Int64> Function(int)>();
 
+  ffi.Pointer<wire_cst_photo> cst_new_box_autoadd_photo() {
+    return _cst_new_box_autoadd_photo();
+  }
+
+  late final _cst_new_box_autoadd_photoPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<wire_cst_photo> Function()>>(
+        'frbgen_rohditor_mobile_cst_new_box_autoadd_photo',
+      );
+  late final _cst_new_box_autoadd_photo = _cst_new_box_autoadd_photoPtr
+      .asFunction<ffi.Pointer<wire_cst_photo> Function()>();
+
   ffi.Pointer<ffi.Uint32> cst_new_box_autoadd_u_32(int value) {
     return _cst_new_box_autoadd_u_32(value);
   }
@@ -1145,6 +1279,19 @@ class RustLibWire implements BaseWire {
       >('frbgen_rohditor_mobile_cst_new_list_skipped_sidecar');
   late final _cst_new_list_skipped_sidecar = _cst_new_list_skipped_sidecarPtr
       .asFunction<ffi.Pointer<wire_cst_list_skipped_sidecar> Function(int)>();
+
+  ffi.Pointer<wire_cst_list_subfolder> cst_new_list_subfolder(int len) {
+    return _cst_new_list_subfolder(len);
+  }
+
+  late final _cst_new_list_subfolderPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<wire_cst_list_subfolder> Function(ffi.Int32)
+        >
+      >('frbgen_rohditor_mobile_cst_new_list_subfolder');
+  late final _cst_new_list_subfolder = _cst_new_list_subfolderPtr
+      .asFunction<ffi.Pointer<wire_cst_list_subfolder> Function(int)>();
 
   int dummy_method_to_enforce_bundling() {
     return _dummy_method_to_enforce_bundling();
@@ -1264,30 +1411,42 @@ class RustLibWire implements BaseWire {
             )
           >();
 
-  void wire__crate__api__list_photos(
+  void wire__crate__api__list_folder(
     int port_,
-    ffi.Pointer<wire_cst_list_prim_u_8_strict> folder,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> main_folder,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> path,
     ffi.Pointer<wire_cst_list_String> previews_in_cloud,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> thumbnail_folder,
   ) {
-    return _wire__crate__api__list_photos(port_, folder, previews_in_cloud);
+    return _wire__crate__api__list_folder(
+      port_,
+      main_folder,
+      path,
+      previews_in_cloud,
+      thumbnail_folder,
+    );
   }
 
-  late final _wire__crate__api__list_photosPtr =
+  late final _wire__crate__api__list_folderPtr =
       _lookup<
         ffi.NativeFunction<
           ffi.Void Function(
             ffi.Int64,
             ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
             ffi.Pointer<wire_cst_list_String>,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
           )
         >
-      >('frbgen_rohditor_mobile_wire__crate__api__list_photos');
-  late final _wire__crate__api__list_photos = _wire__crate__api__list_photosPtr
+      >('frbgen_rohditor_mobile_wire__crate__api__list_folder');
+  late final _wire__crate__api__list_folder = _wire__crate__api__list_folderPtr
       .asFunction<
         void Function(
           int,
           ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
           ffi.Pointer<wire_cst_list_String>,
+          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
         )
       >();
 
@@ -1508,6 +1667,20 @@ class RustLibWire implements BaseWire {
       _wire__crate__cloud_sync__CloudSync_folderPtr
           .asFunction<WireSyncRust2DartDco Function(int)>();
 
+  WireSyncRust2DartDco wire__crate__cloud_sync__CloudSync_previews_in_cloud(
+    int that,
+  ) {
+    return _wire__crate__cloud_sync__CloudSync_previews_in_cloud(that);
+  }
+
+  late final _wire__crate__cloud_sync__CloudSync_previews_in_cloudPtr =
+      _lookup<ffi.NativeFunction<WireSyncRust2DartDco Function(ffi.UintPtr)>>(
+        'frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_previews_in_cloud',
+      );
+  late final _wire__crate__cloud_sync__CloudSync_previews_in_cloud =
+      _wire__crate__cloud_sync__CloudSync_previews_in_cloudPtr
+          .asFunction<WireSyncRust2DartDco Function(int)>();
+
   void wire__crate__cloud_sync__CloudSync_run(int port_, int that) {
     return _wire__crate__cloud_sync__CloudSync_run(port_, that);
   }
@@ -1519,6 +1692,33 @@ class RustLibWire implements BaseWire {
   late final _wire__crate__cloud_sync__CloudSync_run =
       _wire__crate__cloud_sync__CloudSync_runPtr
           .asFunction<void Function(int, int)>();
+
+  WireSyncRust2DartDco wire__crate__cloud_sync__CloudSync_set_open_folder(
+    int that,
+    ffi.Pointer<wire_cst_list_prim_u_8_strict> path,
+  ) {
+    return _wire__crate__cloud_sync__CloudSync_set_open_folder(that, path);
+  }
+
+  late final _wire__crate__cloud_sync__CloudSync_set_open_folderPtr =
+      _lookup<
+        ffi.NativeFunction<
+          WireSyncRust2DartDco Function(
+            ffi.UintPtr,
+            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+          )
+        >
+      >(
+        'frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_set_open_folder',
+      );
+  late final _wire__crate__cloud_sync__CloudSync_set_open_folder =
+      _wire__crate__cloud_sync__CloudSync_set_open_folderPtr
+          .asFunction<
+            WireSyncRust2DartDco Function(
+              int,
+              ffi.Pointer<wire_cst_list_prim_u_8_strict>,
+            )
+          >();
 
   void wire__crate__cloud_sync__CloudSync_status(int port_, int that) {
     return _wire__crate__cloud_sync__CloudSync_status(port_, that);
@@ -1947,6 +2147,20 @@ final class wire_cst_edit_state extends ffi.Struct {
     ..ref.can_redo = can_redo;
 }
 
+final class wire_cst_folder_contents extends ffi.Struct {
+  external ffi.Pointer<wire_cst_list_subfolder> subfolders;
+
+  external ffi.Pointer<wire_cst_list_photo> photos;
+
+  static ffi.Pointer<wire_cst_folder_contents> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_list_subfolder> subfolders,
+    required ffi.Pointer<wire_cst_list_photo> photos,
+  }) => $allocator<wire_cst_folder_contents>()
+    ..ref.subfolders = subfolders
+    ..ref.photos = photos;
+}
+
 final class wire_cst_list_String extends ffi.Struct {
   external ffi.Pointer<ffi.Pointer<wire_cst_list_prim_u_8_strict>> ptr;
 
@@ -2037,6 +2251,21 @@ final class wire_cst_list_skipped_sidecar extends ffi.Struct {
     ..ref.len = len;
 }
 
+final class wire_cst_list_subfolder extends ffi.Struct {
+  external ffi.Pointer<wire_cst_subfolder> ptr;
+
+  @ffi.Int32()
+  external int len;
+
+  static ffi.Pointer<wire_cst_list_subfolder> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_subfolder> ptr,
+    required int len,
+  }) => $allocator<wire_cst_list_subfolder>()
+    ..ref.ptr = ptr
+    ..ref.len = len;
+}
+
 final class wire_cst_photo extends ffi.Struct {
   external ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file;
 
@@ -2049,6 +2278,8 @@ final class wire_cst_photo extends ffi.Struct {
   @ffi.Int32()
   external int smart_preview;
 
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> kept_thumbnail;
+
   @ffi.Uint32()
   external int other_versions;
 
@@ -2059,6 +2290,7 @@ final class wire_cst_photo extends ffi.Struct {
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> name,
     required ffi.Pointer<ffi.Double> aspect_ratio,
     required int smart_preview,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> kept_thumbnail,
     required int other_versions,
   }) => $allocator<wire_cst_photo>()
     ..ref.raw_file = raw_file
@@ -2066,6 +2298,7 @@ final class wire_cst_photo extends ffi.Struct {
     ..ref.name = name
     ..ref.aspect_ratio = aspect_ratio
     ..ref.smart_preview = smart_preview
+    ..ref.kept_thumbnail = kept_thumbnail
     ..ref.other_versions = other_versions;
 }
 
@@ -2107,6 +2340,29 @@ final class wire_cst_skipped_sidecar extends ffi.Struct {
   }) => $allocator<wire_cst_skipped_sidecar>()
     ..ref.name = name
     ..ref.reason = reason;
+}
+
+final class wire_cst_subfolder extends ffi.Struct {
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> path;
+
+  external ffi.Pointer<wire_cst_list_prim_u_8_strict> name;
+
+  @ffi.Uint32()
+  external int photos;
+
+  external ffi.Pointer<wire_cst_photo> cover;
+
+  static ffi.Pointer<wire_cst_subfolder> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> path,
+    required ffi.Pointer<wire_cst_list_prim_u_8_strict> name,
+    required int photos,
+    required ffi.Pointer<wire_cst_photo> cover,
+  }) => $allocator<wire_cst_subfolder>()
+    ..ref.path = path
+    ..ref.name = name
+    ..ref.photos = photos
+    ..ref.cover = cover;
 }
 
 final class wire_cst_sync_outcome extends ffi.Struct {
