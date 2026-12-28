@@ -13,9 +13,10 @@ use rohditor_core::{
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
-    CurveChannel, DetailSettings, EditRecipe, EffectsAdjustments, HSL_CHANNEL_COUNT,
-    HighlightMethod, LensProfileSelection, LocalAdjustments, MaskLayer, RenderingProfileSelection,
-    RetouchSpot, WhiteBalance,
+    ColorAdjustments, CurveChannel, DetailSettings, EditRecipe, EffectsAdjustments,
+    GeometryAdjustments, HSL_CHANNEL_COUNT, HighlightMethod, LensProfileSelection,
+    LightAdjustments, LocalAdjustments, MaskLayer, PresenceAdjustments, RenderingAdjustments,
+    RenderingProfileSelection, RetouchSpot, WhiteBalance,
 };
 use rohditor_image::Orientation;
 use rohditor_neural::ModelId;
@@ -108,131 +109,48 @@ impl PreviewCacheKeys {
         plugin_provenance: String,
         lut: Option<LutKey>,
     ) -> Self {
-        let decoded = DecodedRawKey {
-            document_id,
-            source_identity: frame.info.source_identity,
-            width: frame.info.width,
-            height: frame.info.height,
-            row_stride: frame.row_stride,
-            samples: frame.mosaic.len(),
-        };
-        let reconstructed = ReconstructedCameraRgbKey {
-            decoded: decoded.clone(),
-            raw_crop_policy: options.render.raw_crop_policy,
-            max_long_edge: options.max_long_edge,
-            algorithm: options.render.demosaic,
-            neural_denoise: neural_model.map(|_| recipe.noise_reduction.neural.to_bits()),
-            neural_model,
-            highlight: HighlightKey::from_recipe(recipe),
-            optics: OpticsKey::from_frame_recipe(frame, recipe, database_fingerprint, provenance),
-            // Bump when the retained source representation changes. The GPU
-            // boundary now consumes camera-native samples rather than a
-            // camera-converted base.
-            reconstruction_version: 8,
-            resampling_version: AREA_REDUCTION_ALGORITHM_VERSION,
-            detail: DetailKey::from_recipe(recipe),
-            defringe: DefringeKey::from_recipe(recipe),
-        };
-        let demosaiced = DemosaicedBaseKey {
-            reconstructed: reconstructed.clone(),
-            recipe_schema_version: recipe.schema_version,
-            white_balance: WhiteBalanceKey::from(recipe.color.white_balance),
-            camera_profile: camera_profile_key(&recipe.color.camera_profile),
-            local_detail: rohditor_core::local_detail_variants(recipe)
-                .into_iter()
-                .map(DetailKey::from_settings)
-                .collect(),
-            retouch: RetouchKey {
-                spots: recipe.retouch.spots.clone(),
-                version: rohditor_retouch::RETOUCH_ALGORITHM_VERSION,
-            },
-        };
-        let plugin_input = PluginInputKey {
-            demosaiced: demosaiced.clone(),
-            rendering_profile: RenderingProfileKey::from(recipe.rendering.profile),
-            camera_tone_bits: recipe.rendering.matched_tone().map(|tone| {
-                tone.knots
-                    .iter()
-                    .flatten()
-                    .map(|value| value.to_bits())
-                    .collect()
-            }),
-            exposure_bits: recipe.light.exposure_ev.to_bits(),
-            contrast_bits: recipe.light.contrast.to_bits(),
-            highlights_bits: recipe.light.highlights.to_bits(),
-            shadows_bits: recipe.light.shadows.to_bits(),
-            whites_bits: recipe.light.whites.to_bits(),
-            blacks_bits: recipe.light.blacks.to_bits(),
-            tone_curve_bits: recipe
-                .light
-                .tone_curve
-                .points
-                .iter()
-                .flatten()
-                .map(|value| value.to_bits())
-                .collect(),
-            channel_curve_bits: CurveChannel::ALL
-                .iter()
-                .flat_map(|&channel| &recipe.light.channel_curves.curve(channel).points)
-                .flatten()
-                .map(|value| value.to_bits())
-                .collect(),
-            saturation_bits: recipe.color.saturation.to_bits(),
-            vibrance_bits: recipe.color.vibrance.to_bits(),
-            hsl_bits: recipe
-                .color
-                .hsl
-                .channels
-                .iter()
-                .flat_map(|channel| [channel.hue, channel.saturation, channel.luminance])
-                .map(f32::to_bits)
-                .collect(),
-            black_and_white: recipe
-                .color
-                .black_and_white
-                .enabled
-                .then(|| recipe.color.black_and_white.mixer.map(f32::to_bits)),
-            lut,
-            local: LocalKey::from_local(&recipe.local),
-            grading_bits: recipe
-                .color
-                .grading
-                .shadows
-                .into_iter()
-                .chain(recipe.color.grading.midtones)
-                .chain(recipe.color.grading.highlights)
-                .map(f32::to_bits)
-                .collect(),
-        };
-        let adjusted = AdjustedPreviewKey {
-            plugin_input: plugin_input.clone(),
+        // Every part of the recipe, by the key that holds it. A part added to the recipe does not
+        // compile here before it is given a key; else the preview would keep showing old pixels.
+        let EditRecipe {
+            // `reconstructed_key` and `demosaiced_key` read these through the whole recipe.
+            raw: _,
+            optics: _,
+            false_color: _,
+            noise_reduction: _,
+            capture_sharpening: _,
+            defringe: _,
+            schema_version: _,
+            retouch: _,
+            // `plugin_input_key`
+            rendering,
+            light,
+            color,
+            local,
+            // `lut` and `plugin_provenance` stand for these: they know what is loaded.
+            lut: _,
+            plugins: _,
+            // `adjusted_key`
+            presence,
+            effects,
+            geometry,
+        } = recipe;
+
+        let decoded = decoded_key(document_id, frame);
+        let optics = OpticsKey::from_frame_recipe(frame, recipe, database_fingerprint, provenance);
+        let reconstructed =
+            reconstructed_key(decoded.clone(), recipe, options, optics, neural_model);
+        let demosaiced = demosaiced_key(reconstructed.clone(), recipe);
+        let plugin_input =
+            plugin_input_key(demosaiced.clone(), rendering, light, color, local, lut);
+        let adjusted = adjusted_key(
+            plugin_input.clone(),
             plugin_provenance,
-            presence_bits: [
-                recipe.presence.texture.to_bits(),
-                recipe.presence.clarity.to_bits(),
-                recipe.presence.dehaze.to_bits(),
-            ],
-            effects_bits: effects_bits(&recipe.effects),
-            orientation: recipe
-                .geometry
-                .orientation_override
-                .unwrap_or(frame.info.orientation),
-            keystone_bits: [
-                recipe.geometry.keystone.vertical.to_bits(),
-                recipe.geometry.keystone.horizontal.to_bits(),
-            ],
-            straighten_bits: recipe.geometry.straighten_degrees.to_bits(),
-            crop_bits: recipe.geometry.crop.map(|crop| {
-                [
-                    crop.left.to_bits(),
-                    crop.top.to_bits(),
-                    crop.right.to_bits(),
-                    crop.bottom.to_bits(),
-                ]
-            }),
-            output_policy: options.render.output_policy,
-            output_policy_version: options.render.output_policy.algorithm_version(),
-        };
+            presence,
+            effects,
+            geometry,
+            frame.info.orientation,
+            options.render.output_policy,
+        );
         Self {
             lane: PreviewLane::Edited,
             decoded,
@@ -241,6 +159,183 @@ impl PreviewCacheKeys {
             plugin_input,
             adjusted,
         }
+    }
+}
+
+fn decoded_key(document_id: u64, frame: &RawFrame) -> DecodedRawKey {
+    DecodedRawKey {
+        document_id,
+        source_identity: frame.info.source_identity,
+        width: frame.info.width,
+        height: frame.info.height,
+        row_stride: frame.row_stride,
+        samples: frame.mosaic.len(),
+    }
+}
+
+fn reconstructed_key(
+    decoded: DecodedRawKey,
+    recipe: &EditRecipe,
+    options: PreviewOptions,
+    optics: OpticsKey,
+    neural_model: Option<ModelId>,
+) -> ReconstructedCameraRgbKey {
+    ReconstructedCameraRgbKey {
+        decoded,
+        raw_crop_policy: options.render.raw_crop_policy,
+        max_long_edge: options.max_long_edge,
+        algorithm: options.render.demosaic,
+        neural_denoise: neural_model.map(|_| recipe.noise_reduction.neural.to_bits()),
+        neural_model,
+        highlight: HighlightKey::from_recipe(recipe),
+        optics,
+        // Bump when the retained source representation changes. The GPU
+        // boundary now consumes camera-native samples rather than a
+        // camera-converted base.
+        reconstruction_version: 8,
+        resampling_version: AREA_REDUCTION_ALGORITHM_VERSION,
+        detail: DetailKey::from_recipe(recipe),
+        defringe: DefringeKey::from_recipe(recipe),
+    }
+}
+
+fn demosaiced_key(
+    reconstructed: ReconstructedCameraRgbKey,
+    recipe: &EditRecipe,
+) -> DemosaicedBaseKey {
+    DemosaicedBaseKey {
+        reconstructed,
+        recipe_schema_version: recipe.schema_version,
+        white_balance: WhiteBalanceKey::from(recipe.color.white_balance),
+        camera_profile: camera_profile_key(&recipe.color.camera_profile),
+        local_detail: rohditor_core::local_detail_variants(recipe)
+            .into_iter()
+            .map(DetailKey::from_settings)
+            .collect(),
+        retouch: RetouchKey {
+            spots: recipe.retouch.spots.clone(),
+            version: rohditor_retouch::RETOUCH_ALGORITHM_VERSION,
+        },
+    }
+}
+
+fn plugin_input_key(
+    demosaiced: DemosaicedBaseKey,
+    rendering: &RenderingAdjustments,
+    light: &LightAdjustments,
+    color: &ColorAdjustments,
+    local: &LocalAdjustments,
+    lut: Option<LutKey>,
+) -> PluginInputKey {
+    let LightAdjustments {
+        exposure_ev,
+        contrast,
+        highlights,
+        shadows,
+        whites,
+        blacks,
+        tone_curve,
+        channel_curves,
+    } = light;
+    let ColorAdjustments {
+        // Both are in `demosaiced_key`.
+        camera_profile: _,
+        white_balance: _,
+        saturation,
+        vibrance,
+        hsl,
+        black_and_white,
+        grading,
+    } = color;
+    PluginInputKey {
+        demosaiced,
+        rendering_profile: RenderingProfileKey::from(rendering.profile),
+        camera_tone_bits: rendering.matched_tone().map(|tone| {
+            tone.knots
+                .iter()
+                .flatten()
+                .map(|value| value.to_bits())
+                .collect()
+        }),
+        exposure_bits: exposure_ev.to_bits(),
+        contrast_bits: contrast.to_bits(),
+        highlights_bits: highlights.to_bits(),
+        shadows_bits: shadows.to_bits(),
+        whites_bits: whites.to_bits(),
+        blacks_bits: blacks.to_bits(),
+        tone_curve_bits: tone_curve
+            .points
+            .iter()
+            .flatten()
+            .map(|value| value.to_bits())
+            .collect(),
+        channel_curve_bits: CurveChannel::ALL
+            .iter()
+            .flat_map(|&channel| &channel_curves.curve(channel).points)
+            .flatten()
+            .map(|value| value.to_bits())
+            .collect(),
+        saturation_bits: saturation.to_bits(),
+        vibrance_bits: vibrance.to_bits(),
+        hsl_bits: hsl
+            .channels
+            .iter()
+            .flat_map(|channel| [channel.hue, channel.saturation, channel.luminance])
+            .map(f32::to_bits)
+            .collect(),
+        black_and_white: black_and_white
+            .enabled
+            .then(|| black_and_white.mixer.map(f32::to_bits)),
+        lut,
+        local: LocalKey::from_local(local),
+        grading_bits: grading
+            .shadows
+            .into_iter()
+            .chain(grading.midtones)
+            .chain(grading.highlights)
+            .map(f32::to_bits)
+            .collect(),
+    }
+}
+
+fn adjusted_key(
+    plugin_input: PluginInputKey,
+    plugin_provenance: String,
+    presence: &PresenceAdjustments,
+    effects: &EffectsAdjustments,
+    geometry: &GeometryAdjustments,
+    source_orientation: Orientation,
+    output_policy: OutputPolicy,
+) -> AdjustedPreviewKey {
+    let PresenceAdjustments {
+        texture,
+        clarity,
+        dehaze,
+    } = presence;
+    let GeometryAdjustments {
+        orientation_override,
+        keystone,
+        straighten_degrees,
+        crop,
+    } = geometry;
+    AdjustedPreviewKey {
+        plugin_input,
+        plugin_provenance,
+        presence_bits: [texture.to_bits(), clarity.to_bits(), dehaze.to_bits()],
+        effects_bits: effects_bits(effects),
+        orientation: orientation_override.unwrap_or(source_orientation),
+        keystone_bits: [keystone.vertical.to_bits(), keystone.horizontal.to_bits()],
+        straighten_bits: straighten_degrees.to_bits(),
+        crop_bits: crop.map(|crop| {
+            [
+                crop.left.to_bits(),
+                crop.top.to_bits(),
+                crop.right.to_bits(),
+                crop.bottom.to_bits(),
+            ]
+        }),
+        output_policy,
+        output_policy_version: output_policy.algorithm_version(),
     }
 }
 
