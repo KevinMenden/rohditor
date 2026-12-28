@@ -64,6 +64,7 @@ fn queue_edit(
             document.frame.clone().unwrap(),
             document.edits.recipe().clone(),
             PreviewOptions::default(),
+            rohditor_core::PluginSet::default(),
         )
         .unwrap();
     ticket

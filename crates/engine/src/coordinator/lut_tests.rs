@@ -2,11 +2,17 @@
 
 #![allow(clippy::unwrap_used)]
 
+use rohditor_edit::EditRecipe;
 use std::fs;
+use std::thread;
 use std::time::{Duration, Instant};
+
+use rohditor_core::{ExportSettings, PluginSet, PreviewOptions, RenderOptions};
 
 use super::*;
 use crate::coordinator::fake_frame;
+use crate::document::PreviewTicket;
+use crate::export_metadata::ExportCredits;
 
 /// A library with a LUT that turns every color red, and a recipe that uses it.
 fn red_lut(config: &Path) -> (LutLibrary, EditRecipe) {
@@ -55,7 +61,13 @@ fn previews_follow_the_lut_being_removed() {
             PreviewOptions::default(),
         );
         coordinator
-            .preview(ticket, Arc::clone(&frame), recipe.clone(), options)
+            .preview(
+                ticket,
+                Arc::clone(&frame),
+                recipe.clone(),
+                options,
+                rohditor_core::PluginSet::default(),
+            )
             .unwrap();
         wait_for(&coordinator, |event| match event {
             WorkerEvent::PreviewReady { image, .. } => {

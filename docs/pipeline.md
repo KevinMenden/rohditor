@@ -1,7 +1,7 @@
 # What happens when a RAW is opened
 
 Opening a file runs on the engine's background worker thread
-(`crates/engine/src/coordinator/worker.rs`). The UI shows the embedded JPEG first
+(`crates/engine/src/coordinator/worker.rs`, jobs in `*_job.rs`). The UI shows the embedded JPEG first
 and replaces it once the developed preview arrives. The steps up to `decode`
 run one after another.
 

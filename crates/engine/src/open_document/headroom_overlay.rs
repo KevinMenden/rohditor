@@ -127,7 +127,7 @@ impl OpenDocument {
             sequence: self.headroom_overlay.sequence,
             ..self.ticket()
         };
-        match coordinator.render_headroom_overlay_with_plugins(
+        match coordinator.render_headroom_overlay(
             ticket,
             frame,
             recipe,

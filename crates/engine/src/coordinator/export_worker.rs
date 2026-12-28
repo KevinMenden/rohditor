@@ -1,26 +1,63 @@
 //! Serial export execution, independent of preview/source preparation requests.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Instant;
 
 use rohditor_core::{
-    CpuPipeline, DescriptiveMetadata, ExportError, ExportImage, ExportReport, ExportSource,
-    GainMapExportImage, PluginSet, export_gain_map_image, export_image_with_plugins,
+    CpuPipeline, DescriptiveMetadata, ExportError, ExportImage, ExportReport, ExportSettings,
+    ExportSource, GainMapExportImage, PluginSet, RenderOptions, export_gain_map_image,
+    export_image_with_plugins,
 };
+use rohditor_edit::EditRecipe;
 use rohditor_gpu::{
     ExportBackend, ExportRender, ExportRequest, FallbackExporter, GpuCapabilities, GpuExportResult,
 };
-use rohditor_neural::Upscaler;
+use rohditor_neural::{Backend, UpscaleFactor, Upscaler};
+use rohditor_raw::RawFrame;
 use tracing::{info, info_span};
 
-use super::{ExportJob, JobKind, UpscalerSource, WorkerEvent, display_file_name, panic_message};
-use crate::export_metadata::descriptive_metadata;
+use super::{JobKind, WorkerEvent, display_file_name, panic_message};
+use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::export_processor::Processor;
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::luts::LutLibrary;
+use crate::models::InstalledModel;
 use crate::wake::EventSink;
+
+/// How a single-photo export worker obtains an [`Upscaler`] when upscaling is enabled.
+#[derive(Debug, Clone)]
+pub enum UpscalerSource {
+    /// Pre-loaded upscaler (used by tests or callers that already loaded a model).
+    Loaded(Arc<Upscaler>),
+    /// Package loaded lazily on the export thread so UI frames stay responsive. The complete
+    /// model retains its plugin bundle until the load finishes.
+    Package {
+        model: InstalledModel,
+        factor: UpscaleFactor,
+        backend: Backend,
+    },
+}
+
+#[derive(Debug)]
+pub struct ExportJob {
+    pub(super) document_id: u64,
+    pub(super) export_id: u64,
+    pub(super) recipe_revision: u64,
+    pub(super) destination: PathBuf,
+    pub(super) frame: Arc<RawFrame>,
+    pub(super) recipe: EditRecipe,
+    pub(super) settings: ExportSettings,
+    pub(super) render_options: RenderOptions,
+    pub(super) plugins: PluginSet,
+    pub(super) prefer_gpu: bool,
+    pub(super) upscaler: Option<UpscalerSource>,
+    /// The photo or **Virtual copy**, whose sidecar holds what the export writes about the photo.
+    pub(super) photo: rohditor_sidecar::PhotoId,
+    pub(super) credits: ExportCredits,
+}
 
 pub(super) fn start(
     pipeline: CpuPipeline,

@@ -1,16 +1,28 @@
-use rohditor_core::CancellationToken;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
-use rohditor_core::{CpuPipeline, ExportFormat, JPEG_QUALITY_DEFAULT};
-use rohditor_edit::{HighlightMethod, WhiteBalance};
-use rohditor_raw::{RawError, RawSession};
+use rohditor_core::{
+    CancellationToken, CpuPipeline, ExportFormat, ExportSettings, JPEG_QUALITY_DEFAULT, PluginSet,
+    PreviewOptions, RenderOptions,
+};
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::{EditRecipe, HighlightMethod, WhiteBalance};
+use rohditor_raw::{RawError, RawFileInfo, RawFrame, RawSession, RawlerDecoder};
 
+use super::super::scheduler::should_replace_preview;
+use super::gpu_base_job::gpu_may_render;
+use super::preview_job::develop_preview;
+use super::white_balance_job::{sample_camera_native_patch, sample_white_balance_patch};
 use super::*;
 use crate::coordinator::fake_frame;
+use crate::document::PreviewTicket;
+use crate::export_metadata::ExportCredits;
+use crate::export_processor::Processor;
+use crate::preview_cache::PreviewCacheKeys;
 
 #[test]
 fn newer_preview_replaces_only_the_same_document() {
@@ -1202,6 +1214,7 @@ fn private_worker_opens_previews_and_exports_a_recipe_snapshot() -> Result<(), B
             Arc::clone(&frame),
             snapshot.clone(),
             PreviewOptions::default(),
+            rohditor_core::PluginSet::default(),
         )
         .map_err(std::io::Error::other)?;
     coordinator
@@ -1405,6 +1418,7 @@ fn open_to_final_preview(
             Arc::clone(&frame),
             recipe(stored.flatten().as_ref()),
             options,
+            rohditor_core::PluginSet::default(),
         )
         .map_err(std::io::Error::other)?;
     if !hit {
@@ -1444,6 +1458,7 @@ fn open_to_final_preview(
                                 Arc::clone(&frame),
                                 next,
                                 options,
+                                rohditor_core::PluginSet::default(),
                             )
                             .map_err(std::io::Error::other)?;
                     }
