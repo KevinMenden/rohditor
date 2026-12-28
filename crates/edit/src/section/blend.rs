@@ -69,26 +69,8 @@ pub fn blend_sections(
 
 /// `curve` at `strength` (between 0 and 1): the outputs of its points moved
 /// towards the diagonal.
-///
-/// The tones beyond an end point that was moved inwards are not on a straight
-/// line, so the end is first continued to the edge of the axis with another
-/// point. In a full curve, or with no room for a point, the end moves there
-/// itself.
 fn weakened(curve: &ToneCurve, strength: f32) -> ToneCurve {
-    let mut points = curve.points.clone();
-    let [x, y] = points[0];
-    if x >= TONE_CURVE_MIN_SPACING && points.len() < TONE_CURVE_MAX_POINTS {
-        points.insert(0, [0.0, y]);
-    } else {
-        points[0][0] = 0.0;
-    }
-    let last = points.len() - 1;
-    let [x, y] = points[last];
-    if 1.0 - x >= TONE_CURVE_MIN_SPACING && points.len() < TONE_CURVE_MAX_POINTS {
-        points.push([1.0, y]);
-    } else {
-        points[last][0] = 1.0;
-    }
+    let mut points = continued_to_the_edges(curve);
     let mut previous = 0.0_f32;
     for [x, y] in &mut points {
         // Rounding must not make the curve fall.
@@ -96,6 +78,46 @@ fn weakened(curve: &ToneCurve, strength: f32) -> ToneCurve {
         *y = previous;
     }
     ToneCurve { points }
+}
+
+/// The points of `curve` with its ends at the edges of the axis, for the same
+/// curve as closely as the spline allows.
+///
+/// The tones beyond an end point that was moved inwards are flat, and only part
+/// of a flat line stays flat when it moves towards the diagonal, so they need a
+/// point at the edge. That point would also round the corner at the old end, so
+/// another one just inside keeps it. Without room for them, the end moves to the
+/// edge itself.
+fn continued_to_the_edges(curve: &ToneCurve) -> Vec<[f32; 2]> {
+    let mut points = curve.points.clone();
+    let [first, last] = [points[0], points[points.len() - 1]];
+    let has_room = |points: &[[f32; 2]]| points.len() < TONE_CURVE_MAX_POINTS;
+
+    let start_moved = first[0] >= TONE_CURVE_MIN_SPACING && has_room(&points);
+    if start_moved {
+        points.insert(0, [0.0, first[1]]);
+    } else {
+        points[0][0] = 0.0;
+    }
+    let end_moved = 1.0 - last[0] >= TONE_CURVE_MIN_SPACING && has_room(&points);
+    if end_moved {
+        points.push([1.0, last[1]]);
+    } else {
+        points.last_mut().expect("a curve has points")[0] = 1.0;
+    }
+
+    let corners = [
+        (start_moved, first[0] + TONE_CURVE_MIN_SPACING),
+        (end_moved, last[0] - TONE_CURVE_MIN_SPACING),
+    ];
+    for (moved, input) in corners {
+        let index = points.partition_point(|point| point[0] < input);
+        let near = |point: &[f32; 2]| (point[0] - input).abs() < 0.99 * TONE_CURVE_MIN_SPACING;
+        if moved && has_room(&points) && !points.iter().any(near) {
+            points.insert(index, [input, curve.evaluate(input)]);
+        }
+    }
+    points
 }
 
 /// The blend strength and the rules for combining values at that strength.

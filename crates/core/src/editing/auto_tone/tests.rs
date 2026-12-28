@@ -80,6 +80,22 @@ fn a_faded_curve_is_a_look_that_auto_keeps() {
 }
 
 #[test]
+fn a_faded_curve_does_not_change_the_exposure_auto_picks() {
+    let plain = neutral_recipe();
+    let mut faded = plain.clone();
+    faded.light.tone_curve = ToneCurve::through(&[[0.0, 0.18], [1.0, 0.9]]);
+    for scene in [scene(0.01, 0.06, 0.3), scene(0.05, 0.4, 0.7)] {
+        let exposure = |recipe: &EditRecipe| {
+            let next = plain_auto_tone(recipe, &rendered_histogram(recipe, &scene));
+            next.expect("midtone").light.exposure_ev
+        };
+        let (without, with) = (exposure(&plain), exposure(&faded));
+        assert!(without.abs() > 0.2, "{without}");
+        assert!((with - without).abs() < 0.05, "{without} became {with}");
+    }
+}
+
+#[test]
 fn dark_scene_rises_only_part_of_the_way_to_the_target() {
     let recipe = neutral_recipe();
     let scene = scene(0.01, 0.04, 0.3);

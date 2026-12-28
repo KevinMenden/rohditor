@@ -336,6 +336,31 @@ fn a_weak_curve_with_ends_moved_inwards_stays_near_the_straight_line() {
 }
 
 #[test]
+fn a_curve_with_ends_moved_inwards_does_not_jump_at_full_strength() {
+    let straight = ToneCurve::default();
+    let curves = [
+        (vec![[0.2, 0.0], [0.5, 0.6], [1.0, 1.0]], 0.015),
+        (vec![[0.0, 0.0], [0.5, 0.4], [0.8, 1.0]], 0.015),
+        (vec![[0.2, 0.1], [0.7, 0.9]], 0.015),
+        // Nearly a step, with no room for a point that keeps the corner.
+        (vec![[0.3, 0.0], [0.315, 0.2], [1.0, 1.0]], 0.03),
+    ];
+    for (points, tolerance) in curves {
+        let curve = ToneCurve { points };
+        curve.validate().expect("valid");
+        let nearly = blended_curve(&straight, &curve, 0.999);
+        for step in 0..=1_000 {
+            let input = step as f32 / 1_000.0;
+            let (before, after) = (nearly.evaluate(input), curve.evaluate(input));
+            assert!(
+                (before - after).abs() < tolerance,
+                "{curve:?} at {input}: {before} becomes {after}"
+            );
+        }
+    }
+}
+
+#[test]
 fn blend_switches_non_numeric_fields_at_half_strength() {
     let base = EditRecipe::default();
     let preset = fully_edited();

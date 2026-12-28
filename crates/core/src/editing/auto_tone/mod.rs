@@ -83,9 +83,11 @@ pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram, luts: &LutSet) -> O
     let scene_of = |code: u8| current.scene_luminance(f32::from(code).max(0.5)) / current_gain;
     let scene_median = scene_of(median);
 
-    let wanted_ev = (MEDIAN_CORRECTION_STRENGTH
-        * stops_between(scene_median, neutral.scene_luminance(TARGET_MEDIAN_CODE)))
-    .clamp(-MAX_EXPOSURE_CHANGE_EV, MAX_EXPOSURE_CHANGE_EV);
+    // A black lifted or white lowered by the tone curve is a look, as in `Tones`: Auto must not
+    // work against it, so every code it aims at or compares with is `faded`.
+    let target = neutral.scene_luminance(neutral.faded(TARGET_MEDIAN_CODE));
+    let wanted_ev = (MEDIAN_CORRECTION_STRENGTH * stops_between(scene_median, target))
+        .clamp(-MAX_EXPOSURE_CHANGE_EV, MAX_EXPOSURE_CHANGE_EV);
     let wanted_median_code = neutral.display_code(scene_median * wanted_ev.exp2());
 
     let exposure_ev = if wanted_ev > 0.0 {
@@ -113,7 +115,6 @@ pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram, luts: &LutSet) -> O
     let toned = neutral.with_light(&toned_light);
     let code_after =
         |fraction: f32| toned.display_code(scene_of(tones.luminance_percentile(fraction)) * gain);
-    // A black lifted by the tone curve is a look, as in `Tones`: Blacks must not work against it.
     let ramp = |(start, full), code| ramp((toned.faded(start), toned.faded(full)), code);
     let highlights = -MAX_HIGHLIGHTS_PULL * ramp(HIGHLIGHTS_PULL_CODES, code_after(0.99));
     let blacks = -MAX_BLACKS_PULL * ramp(BLACKS_PULL_CODES, code_after(0.01));

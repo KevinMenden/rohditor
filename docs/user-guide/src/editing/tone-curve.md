@@ -21,10 +21,10 @@ Lift only the left end of **B** instead for faded shadows with a touch of blue.
 
 ## Tips
 
-- The two end points also move sideways: drag the left one to the right to make the darkest tones
-  solid black, or the right one to the left to make the brightest tones white.
-- Double-click a point to remove it. The two end points always stay.
-- Click a point to type its **Input** and **Output**. Hold <kbd>Shift</kbd> to drag finer.
+- The two end points also move sideways: drag the left one to the right to turn more of the darkest
+  tones black, or the right one to the left to brighten more of the lightest tones to white.
+- Click a point to type its **Input** and **Output**, or double-click it to remove it. The two end
+  points always stay.
 - Press <kbd>T</kbd> and drag up or down on the photo to change the tone under the pointer.
 - The arrow next to **Tone curve** resets all four curves.
 - Save the look as a [preset](presets-and-copy-paste.md). Its **Amount** makes the curve weaker.
