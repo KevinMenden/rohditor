@@ -18,6 +18,8 @@ photo.
 - **A cloud folder or another program changes the open photo's sidecar:** Rohditor loads that edit
   and tells you, and undo brings yours back. If you had unsaved changes, yours stay and the other
   edit becomes a [snapshot](snapshots.md).
+- **Your sync app keeps two sidecars of one photo:** Rohditor lets you
+  [choose between them](edited-in-two-places.md).
 - **The photo was last edited in a newer Rohditor:** it opens with a notice at the bottom, and your
   changes to it are not saved. You also cannot export it, copy its settings or save them as a
   preset. Update Rohditor to go on editing it. The same happens when a newer Rohditor saves the

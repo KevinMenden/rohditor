@@ -4,6 +4,7 @@ mod agent_dock;
 mod batch_status;
 mod chrome;
 mod compare;
+mod conflict_copies;
 mod copy_paste;
 mod left_dock;
 mod marking;
@@ -972,6 +973,7 @@ impl Render for Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .children(self.tabs(cx))
+                                .children(self.version_notice(cx))
                                 .child(self.viewport.clone())
                                 .when(self.filmstrip_open, |center| {
                                     center.child(

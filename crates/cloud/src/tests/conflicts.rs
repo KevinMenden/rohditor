@@ -140,3 +140,19 @@ fn conflict_copies_of_two_devices_with_one_name_are_both_kept() {
         assert!(exposures.contains(&exposure_ev), "{exposures:?}");
     }
 }
+
+#[test]
+fn the_conflict_file_of_a_sync_app_is_kept_and_removed_like_our_own() {
+    const THEIRS: &str = "a.ARW (conflicted copy 2026-12-28 093612).rohdit";
+    let (mut phone, cloud) = Phone::synced(&sidecar(10, 0.0, 1.0));
+    let theirs = sidecar(20, 2.0, 1.0);
+    cloud.put(THEIRS, &theirs);
+    phone.sync(&cloud);
+    assert_eq!(phone.read(THEIRS), Some(theirs));
+    assert_eq!(phone.look().0, 0.0, "nothing is merged");
+
+    // The user kept the version in the sidecar.
+    fs::remove_file(phone.path(THEIRS)).unwrap();
+    phone.sync(&cloud);
+    assert_eq!(cloud.names(), [SIDECAR]);
+}

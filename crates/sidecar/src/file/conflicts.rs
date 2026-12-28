@@ -45,9 +45,10 @@ pub fn list_conflict_copies(id: &PhotoId) -> Result<Vec<PathBuf>, SidecarError> 
 /// leads back, by way of the other copies if there are several. The former sidecar becomes a
 /// conflict copy of `device`. Returns whether there was a conflict copy.
 ///
-/// The marks and snapshots of each file stay where they are: a **Sidecar merge** has already
-/// brought those of both sides together in the sidecar. Only the conflict copy has the other
-/// version of a snapshot that both sides changed.
+/// The marks and snapshots of each file stay where they are. After a **Sidecar merge** the sidecar
+/// has those of both sides, and only the conflict copy has the other version of a snapshot that both
+/// changed. A conflict copy that a sync app of others left was never merged, so it may have marks
+/// and snapshots that the sidecar lacks.
 pub fn use_conflict_copy(id: &PhotoId, device: &str) -> Result<bool, SidecarError> {
     let sidecar = sidecar_path(id)?;
     let _writing = lock_sidecars();
@@ -202,6 +203,31 @@ mod tests {
         assert!(list_conflict_copies(&photo).expect("list").is_empty());
         assert_eq!(exposure(&photo), 1.0);
         assert_eq!(list_conflict_copies(&copy).expect("list").len(), 1);
+    }
+
+    #[test]
+    fn the_file_of_a_sync_app_is_a_version_like_any_other() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let photo = PhotoId::original(folder.path().join("a.ARW"));
+        let sidecar = save_recipe(&photo, &exposed(2.0)).expect("save");
+        let theirs = (folder.path()).join("a.ARW-laptop-safeBackup-0001.rohdit");
+        fs::rename(sidecar, &theirs).expect("make it a conflict file");
+        save_recipe(&photo, &exposed(1.0)).expect("save");
+
+        assert!(use_conflict_copy(&photo, "desktop").expect("use"));
+        assert_eq!(exposure(&photo), 2.0);
+        assert!(!theirs.exists(), "it is the sidecar now");
+        let copies = list_conflict_copies(&photo).expect("list");
+        assert_eq!(
+            copies,
+            [folder.path().join("a.ARW.conflict-desktop.rohdit")]
+        );
+
+        fs::rename(&copies[0], &theirs).expect("make it a conflict file");
+        let shown = exposed(2.0);
+        assert!(delete_conflict_copies(&photo, 1, |recipe| recipe == Some(&shown)).expect("keep"));
+        assert!(!theirs.exists());
+        assert_eq!(exposure(&photo), 2.0);
     }
 
     #[test]

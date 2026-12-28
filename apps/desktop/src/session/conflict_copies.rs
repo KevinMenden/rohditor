@@ -1,0 +1,46 @@
+//! The open photo's **Conflict copies**: the other versions of an edit that two devices changed.
+
+use gpui::Context;
+use rohditor_engine::open_document::OpenDocument;
+use rohditor_engine::tools::ActiveTool;
+
+use super::{Session, SidecarSaved};
+
+/// Names the conflict copies that this app makes when versions trade places.
+const DEVICE: &str = "desktop";
+
+impl Session {
+    /// Show the other version of the open photo's edit in place of this one, or say why not.
+    pub fn use_other_version(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.change_versions(
+            |document, tool| document.use_other_version(tool, DEVICE),
+            cx,
+        )
+    }
+
+    /// Delete the other versions of the open photo's edit, or say why not.
+    pub fn keep_this_version(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        self.change_versions(OpenDocument::keep_this_version, cx)
+    }
+
+    fn change_versions(
+        &mut self,
+        change: impl FnOnce(&mut OpenDocument, &mut ActiveTool) -> Result<(), String>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(document) = self.document.as_mut() else {
+            return Ok(());
+        };
+        let photo = document.photo_id();
+        // A save that is under way, or is tried again later, would end up in the wrong version.
+        self.saves.check_idle(&photo)?;
+        self.saves.check_saved([&photo].into_iter())?;
+        let result = change(document, &mut self.tool);
+        // Also after a failure: unsaved edits may be saved now, and a tool's draft applied.
+        self.queue_preview();
+        self.refresh_smart_preview(photo.path());
+        cx.emit(SidecarSaved(photo));
+        self.tick(cx);
+        result
+    }
+}
