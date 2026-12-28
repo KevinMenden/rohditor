@@ -125,8 +125,9 @@ pub(super) fn process_source_scale_preview(
             options.demosaic,
             PreviewCacheHits {
                 decoded: true,
-                // A kept camera source reports no time for its stages.
-                reconstructed: result.timings.demosaic.is_zero(),
+                // A kept camera source reports no time for its stages. Not the demosaic, which
+                // Linear raw never runs.
+                reconstructed: result.timings.normalization.is_zero(),
                 ..PreviewCacheHits::default()
             },
         )

@@ -5,7 +5,8 @@ use std::time::Instant;
 use rohditor_core::{CancellationToken, OpticsService, PluginSet, PreviewOptions, RenderOptions};
 use rohditor_edit::{
     EditRecipe, HighlightMethod, LensProfileSelection, LinearGradient, LocalDetail, LocalSettings,
-    MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
+    MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape, RetouchMode, RetouchSpot,
+    WhiteBalance,
 };
 use rohditor_raw::{
     EmbeddedCorrectionSource, EmbeddedLensCorrection, RadialCurve, RadialFrame, RawFrame,
@@ -142,8 +143,18 @@ fn a_second_source_scale_render_reuses_the_camera_source_and_gives_the_same_pixe
     clip.raw.highlights.method = HighlightMethod::Clip;
     let mut detail_and_optics = detail_recipe();
     detail_and_optics.optics.profile = LensProfileSelection::Embedded;
+    let mut retouched = EditRecipe::default();
+    retouched.retouch.spots.push(RetouchSpot {
+        mode: RetouchMode::Heal,
+        points: vec![MaskPoint { x: 0.3, y: 0.5 }],
+        radius: 0.1,
+        feather: 0.5,
+        opacity: 1.0,
+        source_offset: MaskPoint { x: 0.3, y: 0.0 },
+    });
     for mut recipe in [
         EditRecipe::default(),
+        retouched,
         optics,
         clip,
         detail_recipe(),
@@ -162,6 +173,16 @@ fn a_second_source_scale_render_reuses_the_camera_source_and_gives_the_same_pixe
         assert!(second.timings.luminance_noise_reduction.is_zero());
         assert!(second.timings.capture_sharpening.is_zero());
         assert_eq!(second.cache_resident_bytes, first.cache_resident_bytes);
+
+        recipe.color.white_balance = WhiteBalance::ManualMultipliers {
+            red: 1.6,
+            green: 1.0,
+            blue: 0.8,
+        };
+        let balanced = harness.source_scale(&recipe);
+        // Clip limits the channels by the white balance, before the demosaic.
+        let clips = recipe.raw.highlights.method == HighlightMethod::Clip;
+        assert_eq!(balanced.cache_hits.reconstructed, !clips);
     }
 }
 
