@@ -14,7 +14,6 @@ mod frb_generated;
 mod jpeg;
 mod library;
 mod lut;
-mod marking;
 mod open_photo;
 mod share;
 #[cfg(test)]

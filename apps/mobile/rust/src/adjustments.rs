@@ -1,4 +1,4 @@
-//! The sliders of the phone app: a few recipe parameters that apply after the smart preview, so
+//! What the phone app can change: a few recipe parameters that apply after the smart preview, so
 //! that a change shows at once and never makes the smart preview out of date.
 
 use rohditor_core::{default_recipe, resolve_camera_color};
@@ -31,7 +31,7 @@ impl Adjustment {
         }
     }
 
-    /// `recipe` with this slider at `value`, or at the nearest value it can have.
+    /// `recipe` with this adjustment at `value`, or at the nearest value it can have.
     pub(crate) fn with_value(
         self,
         recipe: &EditRecipe,
@@ -44,7 +44,7 @@ impl Adjustment {
     }
 }
 
-/// The recipe the sliders of a photo go back to: that of an unedited photo, whose white balance is
+/// The recipe the adjustments of a photo go back to: that of an unedited photo, whose white balance is
 /// the camera's. It is a temperature and tint where the camera's colors allow it, as on the
 /// desktop. `recipe` says which camera profile they are for.
 pub(crate) fn defaults(camera: &CameraCalibration, recipe: &EditRecipe) -> EditRecipe {
@@ -70,6 +70,7 @@ pub(crate) fn states(recipe: &EditRecipe, defaults: &EditRecipe) -> Vec<Adjustme
                 minimum: range.minimum.into(),
                 maximum: range.maximum.into(),
                 neutral: range.neutral.into(),
+                initial: parameter.get(defaults, defaults).into(),
                 changed: is_changed(parameter, recipe, defaults),
             }
         })

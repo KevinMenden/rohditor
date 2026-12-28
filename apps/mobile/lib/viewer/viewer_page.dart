@@ -2,25 +2,28 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cloud/photo_sync.dart';
 import '../edit/edit_panel.dart';
-import '../edit/marks_bar.dart';
+import '../look/app_theme.dart';
+import '../look/collapsible.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
 import 'photo_notices.dart';
 import 'photo_transform.dart';
 import 'share_photo.dart';
+import 'viewer_bars.dart';
 
-/// Long edge of the renders while a slider is dragged: small enough to follow the finger.
+/// Long edge of the renders while the dial is dragged: small enough to follow the finger.
 const dragLongEdge = 720;
 
-/// Shows one photo with its edits, to zoom with two fingers and move with one, and to edit, rate
-/// and label it.
+/// Shows one photo with its edits, to zoom with two fingers and move with one, and to edit it.
+/// A tap on the photo hides everything else.
 ///
 /// It is rendered at the size of the screen first, at the full size of its smart preview once the
-/// user zooms in, and smaller while a slider moves. The smart preview is in memory only while this
+/// user zooms in, and smaller while the dial moves. The smart preview is in memory only while this
 /// page is open. Changes are saved as soon as they are made. When a sync brings another edit of the
 /// photo, that one is shown.
 class ViewerPage extends StatefulWidget {
@@ -55,15 +58,19 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   int _revision = 0;
   int _renderedRevision = -1;
   bool _dragging = false;
-  bool _showsSliders = false;
+  bool _editing = false;
+
+  /// Whether the bars around the photo are shown while it is not edited.
+  bool _showsBars = true;
+
+  /// The adjustment that the dial changes.
+  Adjustment _adjustment = Adjustment.exposure;
 
   /// Whether the photo is being written for another app, or the share sheet is open.
   bool _sharing = false;
 
-  /// The photo as it was read last, and the marks as they were set last.
+  /// The photo as it was read last.
   late Photo _photo = widget.photo;
-  late int _rating = _photo.rating;
-  late PhotoLabel? _label = _photo.label;
 
   /// The version of the photos on the phone that [_photo] is from.
   late int _photosVersion;
@@ -83,7 +90,8 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   /// what is on disk.
   Future<void> _refreshed = Future.value();
 
-  /// Long edge in device pixels of the photo fitted to the screen.
+  /// Long edge in device pixels of the photo fitted to the whole screen. Bars that come and go change
+  /// the size of the photo, but not that of its render.
   int _fittedEdge = 0;
 
   @override
@@ -142,7 +150,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     try {
       if (photo.smartPreview == SmartPreviewStatus.inCloud) {
         await widget.sync.openPreview(photo);
-        // The grid has a photo to show now.
+        // The library has a photo to show now.
         _changed = true;
         if (!mounted) return widget.onChanged();
         await _readPhoto();
@@ -170,7 +178,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     if (_open != null) unawaited(_refresh());
   }
 
-  /// Read the photo again, unless the user changes its marks meanwhile.
+  /// Read the photo again, unless it is written to meanwhile.
   Future<void> _readPhoto() async {
     await _written;
     final written = _written;
@@ -179,11 +187,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
       copy: widget.photo.copy,
     );
     if (!mounted || written != _written) return;
-    setState(() {
-      _photo = photo;
-      _rating = photo.rating;
-      _label = photo.label;
-    });
+    setState(() => _photo = photo);
   }
 
   /// Show the photo as it is on disk now. A change that the user makes meanwhile goes first; saving
@@ -198,7 +202,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
       if (!mounted || before == null || !await before.isOutdated()) return;
       final photo = widget.photo;
       final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
-      // A slider that is held still has a value that only [before] knows, in the same revision.
+      // A dial that is held still has a value that only [before] knows, in the same revision.
       if (!mounted || _dragging || revision != _revision || before != _open) {
         return open.dispose();
       }
@@ -279,24 +283,6 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     unawaited(_renderIfNeeded());
   }
 
-  void _rate(int rating) {
-    final photo = widget.photo;
-    setState(() => _rating = rating);
-    _changed = true;
-    _write(
-      () => setRating(rawFile: photo.rawFile, copy: photo.copy, rating: rating),
-    );
-  }
-
-  void _setLabel(PhotoLabel? label) {
-    final photo = widget.photo;
-    setState(() => _label = label);
-    _changed = true;
-    _write(
-      () => setLabel(rawFile: photo.rawFile, copy: photo.copy, label: label),
-    );
-  }
-
   /// Hand the photo as it is edited now to another app.
   Future<void> _share() async {
     setState(() => _sharing = true);
@@ -357,7 +343,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     } finally {
       _rendering = false;
     }
-    // The user may have zoomed in, turned the phone or moved a slider meanwhile.
+    // The user may have zoomed in, turned the phone or moved the dial meanwhile.
     if (mounted) unawaited(_renderIfNeeded());
   }
 
@@ -366,97 +352,132 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     final open = _error == null ? _open : null;
     final lock = open?.editLock;
     final edit = open != null && lock == null ? open.editState : null;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        title: Text(widget.photo.name),
-        actions: [
-          if (edit != null) ...[
-            IconButton(
-              icon: const Icon(Icons.undo),
-              tooltip: 'Undo',
-              onPressed: edit.canUndo ? () => _edit((o) => o.undo()) : null,
+    final editing = _editing && edit != null;
+    final sideways = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final showsBars = editing ? !_dragging : _showsBars;
+    return PopScope(
+      // Back ends the editing first.
+      canPop: !editing,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _stopEditing();
+      },
+      child: AnnotatedRegion(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: AppColors.photo,
+          body: SafeArea(
+            child: Column(
+              children: [
+                Collapsible(
+                  visible: showsBars,
+                  child: editing
+                      ? _editTopBar(edit)
+                      : ViewerTopBar(
+                          name: widget.photo.name,
+                          // There is no room below the photo then.
+                          trailing: sideways && open != null
+                              ? _actions(edit, small: true)
+                              : null,
+                        ),
+                ),
+                Expanded(
+                  child: Flex(
+                    direction: sideways ? Axis.horizontal : Axis.vertical,
+                    children: [
+                      Expanded(child: _tappable(_picture(context), editing)),
+                      if (editing)
+                        SizedBox(
+                          width: sideways ? 340 : null,
+                          // At the bottom, so that the dial stays under the finger when the
+                          // rest makes room.
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            heightFactor: sideways ? null : 1,
+                            child: _panel(edit),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (open != null && !editing)
+                  Collapsible(
+                    visible: showsBars,
+                    child: _bottom(open, edit, sideways),
+                  ),
+              ],
             ),
-            IconButton(
-              icon: const Icon(Icons.redo),
-              tooltip: 'Redo',
-              onPressed: edit.canRedo ? () => _edit((o) => o.redo()) : null,
-            ),
-            IconButton(
-              icon: const Icon(Icons.tune),
-              tooltip: 'Edit',
-              isSelected: _showsSliders,
-              onPressed: () => setState(() => _showsSliders = !_showsSliders),
-            ),
-          ],
-          if (open != null)
-            IconButton(
-              icon: Icon(Icons.adaptive.share),
-              tooltip: 'Share',
-              onPressed: _sharing ? null : _share,
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: _withSliders(
-                _picture(context),
-                _showsSliders ? edit : null,
-              ),
-            ),
-            // The sliders leave no room for them.
-            if (open != null && (lock != null || !_showsSliders))
-              PhotoNotices(
-                photo: _photo,
-                lock: lock,
-                missingLut: open.missingLut,
-                // Only about the version that is on the screen.
-                enabled: !_switching && _renderedRevision == _revision,
-                onUseOther: _useOtherVersion,
-                onKeep: _keepThisVersion,
-              ),
-            if (edit != null)
-              MarksBar(
-                rating: _rating,
-                label: _label,
-                onRating: _rate,
-                onLabel: _setLabel,
-              ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  /// The [photo] with the sliders of [edit], if any: below it, or beside it on a phone held
-  /// sideways.
-  Widget _withSliders(Widget photo, EditState? edit) {
-    final sideways = MediaQuery.orientationOf(context) == Orientation.landscape;
-    return Flex(
-      direction: sideways ? Axis.horizontal : Axis.vertical,
-      children: [
-        Expanded(child: photo),
-        if (edit != null)
-          SizedBox(
-            width: sideways ? 320 : null,
-            child: EditPanel(
-              adjustments: edit.adjustments,
-              onDrag: (adjustment, value) => _edit(
-                (open) =>
-                    open.dragAdjustment(adjustment: adjustment, value: value),
-                dragging: true,
-              ),
-              onDragEnd: () => _edit((open) => open.finishDrag()),
-              onReset: (adjustment) =>
-                  _edit((open) => open.resetAdjustment(adjustment: adjustment)),
-              onResetAll: () => _edit((open) => open.resetAdjustments()),
-            ),
-          ),
-      ],
-    );
-  }
+  void _startEditing() => setState(() => _editing = true);
+
+  void _stopEditing() => setState(() {
+    _editing = false;
+    _showsBars = true;
+  });
+
+  /// Lets a tap on the [photo] hide and show the bars.
+  Widget _tappable(Widget photo, bool editing) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: editing ? null : () => setState(() => _showsBars = !_showsBars),
+    child: photo,
+  );
+
+  /// What can be done with the open photo: only to share it without an [edit], as when it is locked.
+  Widget _actions(EditState? edit, {bool small = false}) => ViewerActions(
+    onShare: _sharing ? null : _share,
+    onEdit: edit == null ? null : _startEditing,
+    small: small,
+  );
+
+  Widget _editTopBar(EditState edit) => EditTopBar(
+    edit: edit,
+    chosen: _adjustment,
+    onUndo: () => _edit((open) => open.undo()),
+    onRedo: () => _edit((open) => open.redo()),
+    onReset: _reset,
+    onResetAll: () => _edit((open) => open.resetAdjustments()),
+    onDone: _stopEditing,
+  );
+
+  /// What there is to know about the open photo, and what can be done with it.
+  Widget _bottom(OpenPhoto open, EditState? edit, bool sideways) => Column(
+    children: [
+      PhotoNotices(
+        photo: _photo,
+        lock: open.editLock,
+        missingLut: open.missingLut,
+        // Only about the version that is on the screen.
+        enabled: !_switching && _renderedRevision == _revision,
+        onUseOther: _useOtherVersion,
+        onKeep: _keepThisVersion,
+      ),
+      if (!sideways)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: _actions(edit),
+        ),
+    ],
+  );
+
+  Widget _panel(EditState edit) => EditPanel(
+    adjustments: edit.adjustments,
+    chosen: _adjustment,
+    dragging: _dragging,
+    onChoose: (adjustment) => setState(() => _adjustment = adjustment),
+    onDrag: (value) => _edit(
+      (open) => open.dragAdjustment(adjustment: _adjustment, value: value),
+      dragging: true,
+    ),
+    onDragEnd: () => _edit((open) => open.finishDrag()),
+    onReset: _reset,
+  );
+
+  void _reset() =>
+      _edit((open) => open.resetAdjustment(adjustment: _adjustment));
 
   Widget _picture(BuildContext context) {
     final open = _open;
@@ -469,9 +490,17 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         ),
       );
     }
-    if (open == null) return const Center(child: CircularProgressIndicator());
+    if (open == null) {
+      return const Center(child: CircularProgressIndicator.adaptive());
+    }
     final size = Size(open.width.toDouble(), open.height.toDouble());
+    final screen = applyBoxFit(
+      BoxFit.contain,
+      size,
+      MediaQuery.sizeOf(context),
+    ).destination;
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    _fittedEdge = (screen.longestSide * pixelRatio).round();
     return LayoutBuilder(
       builder: (_, constraints) {
         final fitted = applyBoxFit(
@@ -479,12 +508,14 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
           size,
           constraints.biggest,
         ).destination;
-        _fittedEdge = (fitted.longestSide * pixelRatio).round();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(_renderIfNeeded());
         });
         // Until a pixel of the smart preview covers three of the screen.
-        final maxScale = max(1.0, 3 * size.longestSide / _fittedEdge);
+        final maxScale = max(
+          1.0,
+          3 * size.longestSide / (fitted.longestSide * pixelRatio),
+        );
         _transform.layout(constraints.biggest, fitted, maxScale);
         final image = _image;
         return InteractiveViewer(
@@ -497,7 +528,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
             child: SizedBox.fromSize(
               size: fitted,
               child: image == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: CircularProgressIndicator.adaptive())
                   : RawImage(
                       image: image,
                       fit: BoxFit.fill,

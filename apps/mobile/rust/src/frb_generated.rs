@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 202829415;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -478445329;
 
 // Section: executor
 
@@ -957,56 +957,6 @@ fn wire__crate__api__read_photo_impl(
         },
     )
 }
-fn wire__crate__api__set_label_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    raw_file: impl CstDecode<String>,
-    copy: impl CstDecode<Option<u32>>,
-    label: impl CstDecode<Option<crate::api::PhotoLabel>>,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "set_label",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let api_raw_file = raw_file.cst_decode();
-            let api_copy = copy.cst_decode();
-            let api_label = label.cst_decode();
-            move |context| {
-                transform_result_dco::<_, _, String>((move || {
-                    let output_ok = crate::api::set_label(api_raw_file, api_copy, api_label)?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
-fn wire__crate__api__set_rating_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    raw_file: impl CstDecode<String>,
-    copy: impl CstDecode<Option<u32>>,
-    rating: impl CstDecode<u8>,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "set_rating",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let api_raw_file = raw_file.cst_decode();
-            let api_copy = copy.cst_decode();
-            let api_rating = rating.cst_decode();
-            move |context| {
-                transform_result_dco::<_, _, String>((move || {
-                    let output_ok = crate::api::set_rating(api_raw_file, api_copy, api_rating)?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
-        },
-    )
-}
 fn wire__crate__api__thumbnail_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     raw_file: impl CstDecode<String>,
@@ -1174,19 +1124,6 @@ impl CstDecode<isize> for isize {
         self
     }
 }
-impl CstDecode<crate::api::PhotoLabel> for i32 {
-    // Codec=Cst (C-struct based), see doc to use other codecs
-    fn cst_decode(self) -> crate::api::PhotoLabel {
-        match self {
-            0 => crate::api::PhotoLabel::Red,
-            1 => crate::api::PhotoLabel::Yellow,
-            2 => crate::api::PhotoLabel::Green,
-            3 => crate::api::PhotoLabel::Blue,
-            4 => crate::api::PhotoLabel::Purple,
-            _ => unreachable!("Invalid variant for PhotoLabel: {}", self),
-        }
-    }
-}
 impl CstDecode<crate::api::SmartPreviewStatus> for i32 {
     // Codec=Cst (C-struct based), see doc to use other codecs
     fn cst_decode(self) -> crate::api::SmartPreviewStatus {
@@ -1332,6 +1269,7 @@ impl SseDecode for crate::api::AdjustmentState {
         let mut var_minimum = <f64>::sse_decode(deserializer);
         let mut var_maximum = <f64>::sse_decode(deserializer);
         let mut var_neutral = <f64>::sse_decode(deserializer);
+        let mut var_initial = <f64>::sse_decode(deserializer);
         let mut var_changed = <bool>::sse_decode(deserializer);
         return crate::api::AdjustmentState {
             adjustment: var_adjustment,
@@ -1339,6 +1277,7 @@ impl SseDecode for crate::api::AdjustmentState {
             minimum: var_minimum,
             maximum: var_maximum,
             neutral: var_neutral,
+            initial: var_initial,
             changed: var_changed,
         };
     }
@@ -1551,22 +1490,22 @@ impl SseDecode for Option<crate::api::EditLock> {
     }
 }
 
-impl SseDecode for Option<i64> {
+impl SseDecode for Option<f64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
-            return Some(<i64>::sse_decode(deserializer));
+            return Some(<f64>::sse_decode(deserializer));
         } else {
             return None;
         }
     }
 }
 
-impl SseDecode for Option<crate::api::PhotoLabel> {
+impl SseDecode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::PhotoLabel>::sse_decode(deserializer));
+            return Some(<i64>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -1590,33 +1529,16 @@ impl SseDecode for crate::api::Photo {
         let mut var_rawFile = <String>::sse_decode(deserializer);
         let mut var_copy = <Option<u32>>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
-        let mut var_rating = <u8>::sse_decode(deserializer);
-        let mut var_label = <Option<crate::api::PhotoLabel>>::sse_decode(deserializer);
+        let mut var_aspectRatio = <Option<f64>>::sse_decode(deserializer);
         let mut var_smartPreview = <crate::api::SmartPreviewStatus>::sse_decode(deserializer);
         let mut var_otherVersions = <u32>::sse_decode(deserializer);
         return crate::api::Photo {
             raw_file: var_rawFile,
             copy: var_copy,
             name: var_name,
-            rating: var_rating,
-            label: var_label,
+            aspect_ratio: var_aspectRatio,
             smart_preview: var_smartPreview,
             other_versions: var_otherVersions,
-        };
-    }
-}
-
-impl SseDecode for crate::api::PhotoLabel {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => crate::api::PhotoLabel::Red,
-            1 => crate::api::PhotoLabel::Yellow,
-            2 => crate::api::PhotoLabel::Green,
-            3 => crate::api::PhotoLabel::Blue,
-            4 => crate::api::PhotoLabel::Purple,
-            _ => unreachable!("Invalid variant for PhotoLabel: {}", inner),
         };
     }
 }
@@ -1844,6 +1766,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::AdjustmentState {
             self.minimum.into_into_dart().into_dart(),
             self.maximum.into_into_dart().into_dart(),
             self.neutral.into_into_dart().into_dart(),
+            self.initial.into_into_dart().into_dart(),
             self.changed.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -1970,8 +1893,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::Photo {
             self.raw_file.into_into_dart().into_dart(),
             self.copy.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
-            self.rating.into_into_dart().into_dart(),
-            self.label.into_into_dart().into_dart(),
+            self.aspect_ratio.into_into_dart().into_dart(),
             self.smart_preview.into_into_dart().into_dart(),
             self.other_versions.into_into_dart().into_dart(),
         ]
@@ -1981,25 +1903,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::Photo {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::Photo {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::Photo> for crate::api::Photo {
     fn into_into_dart(self) -> crate::api::Photo {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::PhotoLabel {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Red => 0.into_dart(),
-            Self::Yellow => 1.into_dart(),
-            Self::Green => 2.into_dart(),
-            Self::Blue => 3.into_dart(),
-            Self::Purple => 4.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::PhotoLabel {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::PhotoLabel> for crate::api::PhotoLabel {
-    fn into_into_dart(self) -> crate::api::PhotoLabel {
         self
     }
 }
@@ -2224,6 +2127,7 @@ impl SseEncode for crate::api::AdjustmentState {
         <f64>::sse_encode(self.minimum, serializer);
         <f64>::sse_encode(self.maximum, serializer);
         <f64>::sse_encode(self.neutral, serializer);
+        <f64>::sse_encode(self.initial, serializer);
         <bool>::sse_encode(self.changed, serializer);
     }
 }
@@ -2405,22 +2309,22 @@ impl SseEncode for Option<crate::api::EditLock> {
     }
 }
 
+impl SseEncode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <f64>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<i64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <i64>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<crate::api::PhotoLabel> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::PhotoLabel>::sse_encode(value, serializer);
         }
     }
 }
@@ -2441,29 +2345,9 @@ impl SseEncode for crate::api::Photo {
         <String>::sse_encode(self.raw_file, serializer);
         <Option<u32>>::sse_encode(self.copy, serializer);
         <String>::sse_encode(self.name, serializer);
-        <u8>::sse_encode(self.rating, serializer);
-        <Option<crate::api::PhotoLabel>>::sse_encode(self.label, serializer);
+        <Option<f64>>::sse_encode(self.aspect_ratio, serializer);
         <crate::api::SmartPreviewStatus>::sse_encode(self.smart_preview, serializer);
         <u32>::sse_encode(self.other_versions, serializer);
-    }
-}
-
-impl SseEncode for crate::api::PhotoLabel {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                crate::api::PhotoLabel::Red => 0,
-                crate::api::PhotoLabel::Yellow => 1,
-                crate::api::PhotoLabel::Green => 2,
-                crate::api::PhotoLabel::Blue => 3,
-                crate::api::PhotoLabel::Purple => 4,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
     }
 }
 
@@ -2689,6 +2573,7 @@ mod io {
                 minimum: self.minimum.cst_decode(),
                 maximum: self.maximum.cst_decode(),
                 neutral: self.neutral.cst_decode(),
+                initial: self.initial.cst_decode(),
                 changed: self.changed.cst_decode(),
             }
         }
@@ -2707,17 +2592,16 @@ mod io {
             CstDecode::<crate::api::EditLock>::cst_decode(*wrap).into()
         }
     }
+    impl CstDecode<f64> for *mut f64 {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> f64 {
+            unsafe { *flutter_rust_bridge::for_generated::box_from_leak_ptr(self) }
+        }
+    }
     impl CstDecode<i64> for *mut i64 {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> i64 {
             unsafe { *flutter_rust_bridge::for_generated::box_from_leak_ptr(self) }
-        }
-    }
-    impl CstDecode<crate::api::PhotoLabel> for *mut i32 {
-        // Codec=Cst (C-struct based), see doc to use other codecs
-        fn cst_decode(self) -> crate::api::PhotoLabel {
-            let wrap = unsafe { flutter_rust_bridge::for_generated::box_from_leak_ptr(self) };
-            CstDecode::<crate::api::PhotoLabel>::cst_decode(*wrap).into()
         }
     }
     impl CstDecode<u32> for *mut u32 {
@@ -2840,8 +2724,7 @@ mod io {
                 raw_file: self.raw_file.cst_decode(),
                 copy: self.copy.cst_decode(),
                 name: self.name.cst_decode(),
-                rating: self.rating.cst_decode(),
-                label: self.label.cst_decode(),
+                aspect_ratio: self.aspect_ratio.cst_decode(),
                 smart_preview: self.smart_preview.cst_decode(),
                 other_versions: self.other_versions.cst_decode(),
             }
@@ -2900,6 +2783,7 @@ mod io {
                 minimum: Default::default(),
                 maximum: Default::default(),
                 neutral: Default::default(),
+                initial: Default::default(),
                 changed: Default::default(),
             }
         }
@@ -2983,8 +2867,7 @@ mod io {
                 raw_file: core::ptr::null_mut(),
                 copy: core::ptr::null_mut(),
                 name: core::ptr::null_mut(),
-                rating: Default::default(),
-                label: core::ptr::null_mut(),
+                aspect_ratio: core::ptr::null_mut(),
                 smart_preview: Default::default(),
                 other_versions: Default::default(),
             }
@@ -3265,26 +3148,6 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__set_label(
-        port_: i64,
-        raw_file: *mut wire_cst_list_prim_u_8_strict,
-        copy: *mut u32,
-        label: *mut i32,
-    ) {
-        wire__crate__api__set_label_impl(port_, raw_file, copy, label)
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__set_rating(
-        port_: i64,
-        raw_file: *mut wire_cst_list_prim_u_8_strict,
-        copy: *mut u32,
-        rating: u8,
-    ) {
-        wire__crate__api__set_rating_impl(port_, raw_file, copy, rating)
-    }
-
-    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__thumbnail(
         port_: i64,
         raw_file: *mut wire_cst_list_prim_u_8_strict,
@@ -3361,14 +3224,12 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_i_64(value: i64) -> *mut i64 {
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_f_64(value: f64) -> *mut f64 {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_photo_label(
-        value: i32,
-    ) -> *mut i32 {
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_i_64(value: i64) -> *mut i64 {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
     }
 
@@ -3466,6 +3327,7 @@ mod io {
         minimum: f64,
         maximum: f64,
         neutral: f64,
+        initial: f64,
         changed: bool,
     }
     #[repr(C)]
@@ -3543,8 +3405,7 @@ mod io {
         raw_file: *mut wire_cst_list_prim_u_8_strict,
         copy: *mut u32,
         name: *mut wire_cst_list_prim_u_8_strict,
-        rating: u8,
-        label: *mut i32,
+        aspect_ratio: *mut f64,
         smart_preview: i32,
         other_versions: u32,
     }
@@ -3640,8 +3501,8 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                6,
-                "Expected 6 elements, got {}",
+                7,
+                "Expected 7 elements, got {}",
                 self_.length()
             );
             crate::api::AdjustmentState {
@@ -3650,7 +3511,8 @@ mod web {
                 minimum: self_.get(2).cst_decode(),
                 maximum: self_.get(3).cst_decode(),
                 neutral: self_.get(4).cst_decode(),
-                changed: self_.get(5).cst_decode(),
+                initial: self_.get(5).cst_decode(),
+                changed: self_.get(6).cst_decode(),
             }
         }
     }
@@ -3835,18 +3697,17 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                7,
-                "Expected 7 elements, got {}",
+                6,
+                "Expected 6 elements, got {}",
                 self_.length()
             );
             crate::api::Photo {
                 raw_file: self_.get(0).cst_decode(),
                 copy: self_.get(1).cst_decode(),
                 name: self_.get(2).cst_decode(),
-                rating: self_.get(3).cst_decode(),
-                label: self_.get(4).cst_decode(),
-                smart_preview: self_.get(5).cst_decode(),
-                other_versions: self_.get(6).cst_decode(),
+                aspect_ratio: self_.get(3).cst_decode(),
+                smart_preview: self_.get(4).cst_decode(),
+                other_versions: self_.get(5).cst_decode(),
             }
         }
     }
@@ -4055,14 +3916,6 @@ mod web {
             self.unchecked_into::<flutter_rust_bridge::for_generated::js_sys::Uint8Array>()
                 .to_vec()
                 .into()
-        }
-    }
-    impl CstDecode<crate::api::PhotoLabel>
-        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
-    {
-        // Codec=Cst (C-struct based), see doc to use other codecs
-        fn cst_decode(self) -> crate::api::PhotoLabel {
-            (self.unchecked_into_f64() as i32).cst_decode()
         }
     }
     impl CstDecode<crate::api::SmartPreviewStatus>
@@ -4311,26 +4164,6 @@ mod web {
         copy: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) {
         wire__crate__api__read_photo_impl(port_, raw_file, copy)
-    }
-
-    #[wasm_bindgen]
-    pub fn wire__crate__api__set_label(
-        port_: flutter_rust_bridge::for_generated::MessagePort,
-        raw_file: String,
-        copy: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
-        label: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
-    ) {
-        wire__crate__api__set_label_impl(port_, raw_file, copy, label)
-    }
-
-    #[wasm_bindgen]
-    pub fn wire__crate__api__set_rating(
-        port_: flutter_rust_bridge::for_generated::MessagePort,
-        raw_file: String,
-        copy: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
-        rating: u8,
-    ) {
-        wire__crate__api__set_rating_impl(port_, raw_file, copy, rating)
     }
 
     #[wasm_bindgen]

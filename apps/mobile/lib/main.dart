@@ -9,6 +9,7 @@ import 'cloud/background_sync.dart';
 import 'cloud/onedrive_account.dart';
 import 'cloud/photo_sync.dart';
 import 'library/library_page.dart';
+import 'look/app_theme.dart';
 import 'src/rust/frb_generated.dart';
 
 Future<void> main() async {
@@ -64,7 +65,8 @@ class PhoneApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Rohditor',
-      theme: ThemeData.dark(),
+      debugShowCheckedModeBanner: false,
+      theme: appTheme(),
       home: LibraryPage(
         thumbnailFolder: thumbnailFolder,
         account: account,

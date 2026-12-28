@@ -9,7 +9,7 @@ import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The Rohditor version the Rust library was built from.
 String version() => RustLib.instance.api.crateApiVersion();
@@ -54,28 +54,6 @@ Future<String> thumbnail({
   cacheFolder: cacheFolder,
 );
 
-/// Give a photo zero to five stars.
-Future<void> setRating({
-  required String rawFile,
-  int? copy,
-  required int rating,
-}) => RustLib.instance.api.crateApiSetRating(
-  rawFile: rawFile,
-  copy: copy,
-  rating: rating,
-);
-
-/// Set the color label of a photo, or take it away.
-Future<void> setLabel({
-  required String rawFile,
-  int? copy,
-  PhotoLabel? label,
-}) => RustLib.instance.api.crateApiSetLabel(
-  rawFile: rawFile,
-  copy: copy,
-  label: label,
-);
-
 /// List a folder of the user's OneDrive, or the top folder without an id.
 ///
 /// `access_token` is asked before every request. It returns null when the user has to sign in, and
@@ -104,7 +82,7 @@ Future<CloudSync> prepareCloudSync({
 Future<OpenPhoto> openPhoto({required String rawFile, int? copy}) =>
     RustLib.instance.api.crateApiOpenPhoto(rawFile: rawFile, copy: copy);
 
-/// A slider of the phone app. They all change settings that apply after the smart preview.
+/// What the phone app can change. All are settings that apply after the smart preview.
 enum Adjustment {
   exposure,
   contrast,
@@ -115,7 +93,7 @@ enum Adjustment {
   saturation,
 }
 
-/// Where a slider stands.
+/// The value of an adjustment, and the values it can have.
 class AdjustmentState {
   final Adjustment adjustment;
   final double value;
@@ -124,6 +102,9 @@ class AdjustmentState {
 
   /// The value without an effect, from which the shown percentages count.
   final double neutral;
+
+  /// The value that a reset gives, such as the camera's temperature.
+  final double initial;
 
   /// Whether the value is another one than a reset gives.
   final bool changed;
@@ -134,6 +115,7 @@ class AdjustmentState {
     required this.minimum,
     required this.maximum,
     required this.neutral,
+    required this.initial,
     required this.changed,
   });
 
@@ -144,6 +126,7 @@ class AdjustmentState {
       minimum.hashCode ^
       maximum.hashCode ^
       neutral.hashCode ^
+      initial.hashCode ^
       changed.hashCode;
 
   @override
@@ -156,6 +139,7 @@ class AdjustmentState {
           minimum == other.minimum &&
           maximum == other.maximum &&
           neutral == other.neutral &&
+          initial == other.initial &&
           changed == other.changed;
 }
 
@@ -262,7 +246,7 @@ class CloudSyncSettings {
           previewCacheMegabytes == other.previewCacheMegabytes;
 }
 
-/// Why a photo can be shown but not edited, rated or labelled.
+/// Why a photo can be shown but not edited.
 enum EditLock {
   /// A newer version wrote its sidecar, which this one would damage.
   newerVersion,
@@ -310,9 +294,8 @@ class Photo {
   /// The file name to show, with the copy number.
   final String name;
 
-  /// Zero to five stars.
-  final int rating;
-  final PhotoLabel? label;
+  /// Width by height as the edit crops and turns it. `None` without a usable smart preview here.
+  final double? aspectRatio;
   final SmartPreviewStatus smartPreview;
 
   /// How many other versions there are, from edits on two devices that could not be merged.
@@ -322,8 +305,7 @@ class Photo {
     required this.rawFile,
     this.copy,
     required this.name,
-    required this.rating,
-    this.label,
+    this.aspectRatio,
     required this.smartPreview,
     required this.otherVersions,
   });
@@ -333,8 +315,7 @@ class Photo {
       rawFile.hashCode ^
       copy.hashCode ^
       name.hashCode ^
-      rating.hashCode ^
-      label.hashCode ^
+      aspectRatio.hashCode ^
       smartPreview.hashCode ^
       otherVersions.hashCode;
 
@@ -346,14 +327,10 @@ class Photo {
           rawFile == other.rawFile &&
           copy == other.copy &&
           name == other.name &&
-          rating == other.rating &&
-          label == other.label &&
+          aspectRatio == other.aspectRatio &&
           smartPreview == other.smartPreview &&
           otherVersions == other.otherVersions;
 }
-
-/// The color label of a photo.
-enum PhotoLabel { red, yellow, green, blue, purple }
 
 /// A rendered photo, ready to draw.
 class RenderedPhoto {

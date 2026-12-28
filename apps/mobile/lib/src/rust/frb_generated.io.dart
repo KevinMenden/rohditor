@@ -96,10 +96,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock dco_decode_box_autoadd_edit_lock(dynamic raw);
 
   @protected
-  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+  double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
-  PhotoLabel dco_decode_box_autoadd_photo_label(dynamic raw);
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -159,19 +159,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock? dco_decode_opt_box_autoadd_edit_lock(dynamic raw);
 
   @protected
-  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
-  PhotoLabel? dco_decode_opt_box_autoadd_photo_label(dynamic raw);
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   Photo dco_decode_photo(dynamic raw);
-
-  @protected
-  PhotoLabel dco_decode_photo_label(dynamic raw);
 
   @protected
   RenderedPhoto dco_decode_rendered_photo(dynamic raw);
@@ -269,10 +266,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock sse_decode_box_autoadd_edit_lock(SseDeserializer deserializer);
 
   @protected
-  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  PhotoLabel sse_decode_box_autoadd_photo_label(SseDeserializer deserializer);
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -340,21 +337,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EditLock? sse_decode_opt_box_autoadd_edit_lock(SseDeserializer deserializer);
 
   @protected
-  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  PhotoLabel? sse_decode_opt_box_autoadd_photo_label(
-    SseDeserializer deserializer,
-  );
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   Photo sse_decode_photo(SseDeserializer deserializer);
-
-  @protected
-  PhotoLabel sse_decode_photo_label(SseDeserializer deserializer);
 
   @protected
   RenderedPhoto sse_decode_rendered_photo(SseDeserializer deserializer);
@@ -421,15 +413,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  ffi.Pointer<ffi.Int64> cst_encode_box_autoadd_i_64(PlatformInt64 raw) {
+  ffi.Pointer<ffi.Double> cst_encode_box_autoadd_f_64(double raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return wire.cst_new_box_autoadd_i_64(cst_encode_i_64(raw));
+    return wire.cst_new_box_autoadd_f_64(cst_encode_f_64(raw));
   }
 
   @protected
-  ffi.Pointer<ffi.Int32> cst_encode_box_autoadd_photo_label(PhotoLabel raw) {
+  ffi.Pointer<ffi.Int64> cst_encode_box_autoadd_i_64(PlatformInt64 raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return wire.cst_new_box_autoadd_photo_label(cst_encode_photo_label(raw));
+    return wire.cst_new_box_autoadd_i_64(cst_encode_i_64(raw));
   }
 
   @protected
@@ -531,17 +523,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   }
 
   @protected
-  ffi.Pointer<ffi.Int64> cst_encode_opt_box_autoadd_i_64(PlatformInt64? raw) {
+  ffi.Pointer<ffi.Double> cst_encode_opt_box_autoadd_f_64(double? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_i_64(raw);
+    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_f_64(raw);
   }
 
   @protected
-  ffi.Pointer<ffi.Int32> cst_encode_opt_box_autoadd_photo_label(
-    PhotoLabel? raw,
-  ) {
+  ffi.Pointer<ffi.Int64> cst_encode_opt_box_autoadd_i_64(PlatformInt64? raw) {
     // Codec=Cst (C-struct based), see doc to use other codecs
-    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_photo_label(raw);
+    return raw == null ? ffi.nullptr : cst_encode_box_autoadd_i_64(raw);
   }
 
   @protected
@@ -566,6 +556,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wireObj.minimum = cst_encode_f_64(apiObj.minimum);
     wireObj.maximum = cst_encode_f_64(apiObj.maximum);
     wireObj.neutral = cst_encode_f_64(apiObj.neutral);
+    wireObj.initial = cst_encode_f_64(apiObj.initial);
     wireObj.changed = cst_encode_bool(apiObj.changed);
   }
 
@@ -632,8 +623,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wireObj.raw_file = cst_encode_String(apiObj.rawFile);
     wireObj.copy = cst_encode_opt_box_autoadd_u_32(apiObj.copy);
     wireObj.name = cst_encode_String(apiObj.name);
-    wireObj.rating = cst_encode_u_8(apiObj.rating);
-    wireObj.label = cst_encode_opt_box_autoadd_photo_label(apiObj.label);
+    wireObj.aspect_ratio = cst_encode_opt_box_autoadd_f_64(apiObj.aspectRatio);
     wireObj.smart_preview = cst_encode_smart_preview_status(
       apiObj.smartPreview,
     );
@@ -745,9 +735,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int cst_encode_i_32(int raw);
 
   @protected
-  int cst_encode_photo_label(PhotoLabel raw);
-
-  @protected
   int cst_encode_smart_preview_status(SmartPreviewStatus raw);
 
   @protected
@@ -850,14 +837,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_i_64(
-    PlatformInt64 self,
-    SseSerializer serializer,
-  );
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_photo_label(
-    PhotoLabel self,
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
     SseSerializer serializer,
   );
 
@@ -940,14 +924,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_i_64(
-    PlatformInt64? self,
-    SseSerializer serializer,
-  );
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_photo_label(
-    PhotoLabel? self,
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
     SseSerializer serializer,
   );
 
@@ -956,9 +937,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_photo(Photo self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_photo_label(PhotoLabel self, SseSerializer serializer);
 
   @protected
   void sse_encode_rendered_photo(RenderedPhoto self, SseSerializer serializer);
@@ -1053,6 +1031,17 @@ class RustLibWire implements BaseWire {
   late final _cst_new_box_autoadd_edit_lock = _cst_new_box_autoadd_edit_lockPtr
       .asFunction<ffi.Pointer<ffi.Int32> Function(int)>();
 
+  ffi.Pointer<ffi.Double> cst_new_box_autoadd_f_64(double value) {
+    return _cst_new_box_autoadd_f_64(value);
+  }
+
+  late final _cst_new_box_autoadd_f_64Ptr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Double> Function(ffi.Double)>>(
+        'frbgen_rohditor_mobile_cst_new_box_autoadd_f_64',
+      );
+  late final _cst_new_box_autoadd_f_64 = _cst_new_box_autoadd_f_64Ptr
+      .asFunction<ffi.Pointer<ffi.Double> Function(double)>();
+
   ffi.Pointer<ffi.Int64> cst_new_box_autoadd_i_64(int value) {
     return _cst_new_box_autoadd_i_64(value);
   }
@@ -1063,18 +1052,6 @@ class RustLibWire implements BaseWire {
       );
   late final _cst_new_box_autoadd_i_64 = _cst_new_box_autoadd_i_64Ptr
       .asFunction<ffi.Pointer<ffi.Int64> Function(int)>();
-
-  ffi.Pointer<ffi.Int32> cst_new_box_autoadd_photo_label(int value) {
-    return _cst_new_box_autoadd_photo_label(value);
-  }
-
-  late final _cst_new_box_autoadd_photo_labelPtr =
-      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Int32> Function(ffi.Int32)>>(
-        'frbgen_rohditor_mobile_cst_new_box_autoadd_photo_label',
-      );
-  late final _cst_new_box_autoadd_photo_label =
-      _cst_new_box_autoadd_photo_labelPtr
-          .asFunction<ffi.Pointer<ffi.Int32> Function(int)>();
 
   ffi.Pointer<ffi.Uint32> cst_new_box_autoadd_u_32(int value) {
     return _cst_new_box_autoadd_u_32(value);
@@ -1393,66 +1370,6 @@ class RustLibWire implements BaseWire {
           int,
           ffi.Pointer<wire_cst_list_prim_u_8_strict>,
           ffi.Pointer<ffi.Uint32>,
-        )
-      >();
-
-  void wire__crate__api__set_label(
-    int port_,
-    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
-    ffi.Pointer<ffi.Uint32> copy,
-    ffi.Pointer<ffi.Int32> label,
-  ) {
-    return _wire__crate__api__set_label(port_, raw_file, copy, label);
-  }
-
-  late final _wire__crate__api__set_labelPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Void Function(
-            ffi.Int64,
-            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
-            ffi.Pointer<ffi.Uint32>,
-            ffi.Pointer<ffi.Int32>,
-          )
-        >
-      >('frbgen_rohditor_mobile_wire__crate__api__set_label');
-  late final _wire__crate__api__set_label = _wire__crate__api__set_labelPtr
-      .asFunction<
-        void Function(
-          int,
-          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
-          ffi.Pointer<ffi.Uint32>,
-          ffi.Pointer<ffi.Int32>,
-        )
-      >();
-
-  void wire__crate__api__set_rating(
-    int port_,
-    ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
-    ffi.Pointer<ffi.Uint32> copy,
-    int rating,
-  ) {
-    return _wire__crate__api__set_rating(port_, raw_file, copy, rating);
-  }
-
-  late final _wire__crate__api__set_ratingPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Void Function(
-            ffi.Int64,
-            ffi.Pointer<wire_cst_list_prim_u_8_strict>,
-            ffi.Pointer<ffi.Uint32>,
-            ffi.Uint8,
-          )
-        >
-      >('frbgen_rohditor_mobile_wire__crate__api__set_rating');
-  late final _wire__crate__api__set_rating = _wire__crate__api__set_ratingPtr
-      .asFunction<
-        void Function(
-          int,
-          ffi.Pointer<wire_cst_list_prim_u_8_strict>,
-          ffi.Pointer<ffi.Uint32>,
-          int,
         )
       >();
 
@@ -1895,6 +1812,9 @@ final class wire_cst_adjustment_state extends ffi.Struct {
   @ffi.Double()
   external double neutral;
 
+  @ffi.Double()
+  external double initial;
+
   @ffi.Bool()
   external bool changed;
 
@@ -1905,6 +1825,7 @@ final class wire_cst_adjustment_state extends ffi.Struct {
     required double minimum,
     required double maximum,
     required double neutral,
+    required double initial,
     required bool changed,
   }) => $allocator<wire_cst_adjustment_state>()
     ..ref.adjustment = adjustment
@@ -1912,6 +1833,7 @@ final class wire_cst_adjustment_state extends ffi.Struct {
     ..ref.minimum = minimum
     ..ref.maximum = maximum
     ..ref.neutral = neutral
+    ..ref.initial = initial
     ..ref.changed = changed;
 }
 
@@ -2098,10 +2020,7 @@ final class wire_cst_photo extends ffi.Struct {
 
   external ffi.Pointer<wire_cst_list_prim_u_8_strict> name;
 
-  @ffi.Uint8()
-  external int rating;
-
-  external ffi.Pointer<ffi.Int32> label;
+  external ffi.Pointer<ffi.Double> aspect_ratio;
 
   @ffi.Int32()
   external int smart_preview;
@@ -2114,16 +2033,14 @@ final class wire_cst_photo extends ffi.Struct {
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> raw_file,
     required ffi.Pointer<ffi.Uint32> copy,
     required ffi.Pointer<wire_cst_list_prim_u_8_strict> name,
-    required int rating,
-    required ffi.Pointer<ffi.Int32> label,
+    required ffi.Pointer<ffi.Double> aspect_ratio,
     required int smart_preview,
     required int other_versions,
   }) => $allocator<wire_cst_photo>()
     ..ref.raw_file = raw_file
     ..ref.copy = copy
     ..ref.name = name
-    ..ref.rating = rating
-    ..ref.label = label
+    ..ref.aspect_ratio = aspect_ratio
     ..ref.smart_preview = smart_preview
     ..ref.other_versions = other_versions;
 }

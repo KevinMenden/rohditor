@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rohditor_mobile/edit/dial.dart';
 import 'package:rohditor_mobile/library/photo_tile.dart';
 import 'package:rohditor_mobile/main.dart' as app;
 import 'package:rohditor_mobile/viewer/viewer_page.dart';
@@ -49,14 +50,14 @@ void main() {
     );
     await screenshot('2-viewer');
 
-    await tester.tap(find.byTooltip('Edit'));
+    await tester.tap(find.text('Edit'));
     await _waitFor(
       tester,
-      'the sliders',
-      () => find.byType(Slider).evaluate().isNotEmpty,
+      'the dial',
+      () => find.byType(Dial).evaluate().isNotEmpty,
     );
     final unedited = tester.widget<RawImage>(opened).image;
-    await tester.drag(find.byType(Slider), const Offset(60, 0));
+    await tester.drag(find.byType(Dial), const Offset(-60, 0));
     // A render that fails takes the photo away, which fails here too.
     await _waitFor(
       tester,

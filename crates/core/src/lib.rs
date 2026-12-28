@@ -54,7 +54,8 @@ pub use analysis::{ClipFlags, ClippingMask, HEADROOM_STOP_SCALE, HeadroomMap, Hi
 pub use base_render::{
     CPU_WORKING_SET_LIMIT_BYTES, DetailProvenance, FALSE_COLOR_ALGORITHM_VERSION, LocalDetailImage,
     NOISE_REDUCTION_ALGORITHM_VERSION, detail_is_active, local_detail_variant_index,
-    local_detail_variants, render_from_smart_preview, smart_preview_dimensions,
+    local_detail_variants, render_from_smart_preview, smart_preview_aspect_ratio,
+    smart_preview_dimensions,
 };
 #[cfg(feature = "raw")]
 pub use camera_look::{

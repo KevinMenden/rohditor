@@ -160,7 +160,6 @@ void main() {
   Photo photo(SmartPreviewStatus status) => Photo(
     rawFile: '/photos/a.ARW',
     name: 'a.ARW',
-    rating: 0,
     smartPreview: status,
     otherVersions: 0,
   );
