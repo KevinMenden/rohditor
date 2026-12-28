@@ -90,6 +90,7 @@ impl Session {
                 PhotoPreset { photo, outcome }
             })
             .collect();
+        open_photo_first(&mut targets, &mut slots);
         // Trying again works once what kept the edits from being saved is gone.
         self.saves.retry();
         if targets.is_empty() {
@@ -228,5 +229,15 @@ impl Session {
         let outcome = document.apply_toned_preset(preset, tone);
         self.queue_preview();
         outcome
+    }
+}
+
+/// Move the open photo to the front of the batch. Its edits were copied into the request and must
+/// not change until it is measured, so it should not wait for the others.
+fn open_photo_first(targets: &mut [PresetTarget], slots: &mut [usize]) {
+    let open = (targets.iter()).position(|target| matches!(target, PresetTarget::Open { .. }));
+    if let Some(index) = open {
+        targets[..=index].rotate_right(1);
+        slots[..=index].rotate_right(1);
     }
 }

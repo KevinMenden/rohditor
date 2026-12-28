@@ -501,13 +501,30 @@ fn auto_tone_measures_the_photo_without_the_look() {
     let preset = warm_look().with_auto_tone(true);
     let mut base = edited();
     base.color.vibrance = 0.3;
-    let measured = preset.without_look(&base);
+    let options = ApplyOptions::default();
+    let measured = preset.without_look(&base, &options);
     assert_eq!(measured.light, EditRecipe::default().light);
     assert_eq!(measured.presence, EditRecipe::default().presence);
     // What the preset does not cover is part of the photo.
     assert_eq!(measured.color, base.color);
-    let applied = preset.apply(&base, &ApplyOptions::default());
-    assert_eq!(preset.without_look(&applied), measured);
+    let applied = preset.apply(&base, &options);
+    assert_eq!(preset.without_look(&applied, &options), measured);
+}
+
+#[test]
+fn auto_tone_measures_sections_that_are_not_applied_but_never_its_own_values() {
+    let preset = warm_look().with_auto_tone(true);
+    let mut base = edited();
+    base.light.exposure_ev = 3.0;
+    let options = ApplyOptions {
+        sections: Some(vec![RecipeSection::Presence]),
+        ..ApplyOptions::default()
+    };
+    let measured = preset.without_look(&base, &options);
+    // The photo keeps its own contrast, so it is part of what is measured.
+    assert_eq!(measured.light.contrast, base.light.contrast);
+    assert_eq!(measured.light.exposure_ev, 0.0);
+    assert_eq!(measured.presence, EditRecipe::default().presence);
 }
 
 #[test]

@@ -256,3 +256,29 @@ fn a_preset_without_auto_tone_decodes_nothing() {
     assert_eq!(saved(&folder, "a.arw").unwrap().light.exposure_ev, 2.0);
     assert_eq!(outcomes(&run_all(&request)), [PresetOutcome::Unchanged]);
 }
+
+#[test]
+fn the_tone_the_photo_had_before_does_not_matter() {
+    let shoot = (Shoot::new().with_photo("plain.arw", 0.3)).with_photo("pushed.arw", 0.3);
+    let mut pushed = EditRecipe::default();
+    pushed.light.exposure_ev = 3.0;
+    pushed.light.blacks = 0.5;
+    save_recipe(&shoot.id("pushed.arw"), &pushed).unwrap();
+    // A preset that leaves the Tone section to the photo.
+    let mut recipe = EditRecipe::default();
+    recipe.color.saturation = 0.5;
+    let preset =
+        (Preset::new("Color", &recipe, &[RecipeSection::Saturation]).unwrap()).with_auto_tone(true);
+    let (folder, request) = shoot.request(&preset, &["plain.arw", "pushed.arw"]);
+
+    assert_eq!(
+        outcomes(&run_all(&request)),
+        vec![PresetOutcome::Applied; 2]
+    );
+    let light = |name| saved(&folder, name).unwrap().light;
+    assert_eq!(light("pushed.arw"), light("plain.arw"));
+    assert_eq!(
+        outcomes(&run_all(&request)),
+        vec![PresetOutcome::Unchanged; 2]
+    );
+}

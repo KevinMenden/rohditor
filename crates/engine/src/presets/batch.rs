@@ -257,7 +257,7 @@ impl PresetBatchRequest {
         edits: &EditRecipe,
         cancel: &CancellationToken,
     ) -> Result<Option<EditRecipe>, PipelineError> {
-        let measured = self.preset.without_look(edits);
+        let measured = self.preset.without_look(edits, &ApplyOptions::default());
         let (luts, _) = self.luts.load_for(&measured);
         self.meter.auto_tone(path, frame, &measured, &luts, cancel)
     }

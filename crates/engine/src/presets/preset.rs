@@ -96,11 +96,23 @@ impl Preset {
     }
 
     /// What Auto tone measures for a photo with the edits `base`: the photo without the look,
-    /// which is `base` with the preset's sections at their starting values. So a look that is
-    /// meant to be dark stays dark, and applying the preset again measures the same picture.
+    /// which is `base` with the sections that `options` applies, and the
+    /// [`AUTO_TONE_PARAMETERS`], at their starting values. So a look that is meant to be dark
+    /// stays dark, and applying the preset again measures the same picture.
     #[must_use]
-    pub fn without_look(&self, base: &EditRecipe) -> EditRecipe {
-        copy_sections(base, &unsaved_photo_recipe(), &self.sections)
+    pub fn without_look(&self, base: &EditRecipe, options: &ApplyOptions) -> EditRecipe {
+        let start = unsaved_photo_recipe();
+        let without = copy_sections(base, &start, &self.applied_sections(options));
+        with_auto_tone_of(&without, &start)
+    }
+
+    /// The preset's sections that `options` lets through.
+    fn applied_sections(&self, options: &ApplyOptions) -> Vec<RecipeSection> {
+        let requested = options.sections.as_deref();
+        (self.sections.iter().copied())
+            .filter(|section| requested.is_none_or(|requested| requested.contains(section)))
+            .filter(|section| !options.unavailable.contains(section))
+            .collect()
     }
 
     pub fn name(&self) -> &str {
@@ -120,14 +132,7 @@ impl Preset {
     /// [`with_auto_tone_of`]): its [`AUTO_TONE_PARAMETERS`] are kept, whatever the amount.
     #[must_use]
     pub fn apply(&self, base: &EditRecipe, options: &ApplyOptions) -> EditRecipe {
-        let requested = options.sections.as_deref();
-        let sections: Vec<RecipeSection> = self
-            .sections
-            .iter()
-            .copied()
-            .filter(|section| requested.is_none_or(|requested| requested.contains(section)))
-            .filter(|section| !options.unavailable.contains(section))
-            .collect();
+        let sections = self.applied_sections(options);
         let look = blend_sections(base, &self.recipe, &sections, options.amount);
         if self.auto_tone {
             with_auto_tone_of(&look, base)

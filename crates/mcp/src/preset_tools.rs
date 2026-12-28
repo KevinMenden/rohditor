@@ -305,7 +305,7 @@ pub(crate) async fn apply_to_photos(
                     measure_tone(
                         host.as_ref(),
                         path,
-                        |edits| preset.without_look(edits),
+                        |edits| preset.without_look(edits, &options),
                         cancel,
                     )
                 })
