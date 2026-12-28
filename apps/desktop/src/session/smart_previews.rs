@@ -50,6 +50,7 @@ impl Session {
         }
         // They follow the saved edits, and the open photo may be in the folder.
         self.save_now();
+        self.saves.retry();
         self.folder_previews = Some(ActiveFolder {
             progress: FolderPreviews::Running {
                 done: 0,
