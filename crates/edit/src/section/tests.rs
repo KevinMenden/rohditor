@@ -361,6 +361,16 @@ fn a_curve_with_ends_moved_inwards_does_not_jump_at_full_strength() {
 }
 
 #[test]
+fn a_blended_curve_is_valid_when_a_point_nearly_leaves_room_for_the_corner() {
+    let curve = ToneCurve {
+        points: vec![[0.2, 0.0], [0.21995, 0.5], [1.0, 1.0]],
+    };
+    curve.validate().expect("valid");
+    // Validates the blend.
+    blended_curve(&ToneCurve::default(), &curve, 0.5);
+}
+
+#[test]
 fn blend_switches_non_numeric_fields_at_half_strength() {
     let base = EditRecipe::default();
     let preset = fully_edited();

@@ -29,6 +29,7 @@
 //! Interpolating two valid values gives a valid value, so a blend of valid
 //! recipes is valid.
 
+use crate::tone_curve::SPACING_TOLERANCE;
 use crate::{
     BlackAndWhiteAdjustments, CaptureSharpening, ChannelCurves, ClipAdjustments,
     ColorGradingAdjustments, Defringe, EffectsAdjustments, FalseColorSuppression, Grain,
@@ -112,7 +113,9 @@ fn continued_to_the_edges(curve: &ToneCurve) -> Vec<[f32; 2]> {
     ];
     for (moved, input) in corners {
         let index = points.partition_point(|point| point[0] < input);
-        let near = |point: &[f32; 2]| (point[0] - input).abs() < 0.99 * TONE_CURVE_MIN_SPACING;
+        let near = |point: &[f32; 2]| {
+            (point[0] - input).abs() < TONE_CURVE_MIN_SPACING - SPACING_TOLERANCE
+        };
         if moved && has_room(&points) && !points.iter().any(near) {
             points.insert(index, [input, curve.evaluate(input)]);
         }

@@ -29,7 +29,7 @@ pub const TONE_CURVE_MIN_SPACING: f32 = 0.01;
 pub const TONE_CURVE_GRAB_RADIUS: f32 = 0.05;
 /// Rounding allowance on the spacing, so a point moved right up to its
 /// neighbour stays valid.
-const SPACING_TOLERANCE: f32 = 1.0e-5;
+pub(crate) const SPACING_TOLERANCE: f32 = 1.0e-5;
 /// Number of samples in [`ToneCurveLut`].
 pub const TONE_CURVE_LUT_SIZE: usize = 4_096;
 
