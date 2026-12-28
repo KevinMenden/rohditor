@@ -13,10 +13,14 @@ use rohditor_core::{
 };
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{
-    ColorAdjustments, CurveChannel, DetailSettings, EditRecipe, EffectsAdjustments,
-    GeometryAdjustments, HSL_CHANNEL_COUNT, HighlightMethod, LensProfileSelection,
-    LightAdjustments, LocalAdjustments, MaskLayer, PresenceAdjustments, RenderingAdjustments,
-    RenderingProfileSelection, RetouchSpot, WhiteBalance,
+    BlackAndWhiteAdjustments, CameraTone, CaptureSharpening, ChannelCurves, ClipAdjustments,
+    ColorAdjustments, ColorGradingAdjustments, Defringe, DetailSettings, EditRecipe,
+    EffectsAdjustments, FalseColorSuppression, GeometryAdjustments, Grain, HSL_CHANNEL_COUNT,
+    HighlightAdjustments, HighlightMethod, HslAdjustments, HslChannelAdjustments, Keystone,
+    LensProfileSelection, LightAdjustments, LocalAdjustments, LutLook, MaskLayer, NoiseReduction,
+    NormalizedCropRect, OpposedAdjustments, OpticsAdjustments, PresenceAdjustments, RawAdjustments,
+    RenderingAdjustments, RenderingProfileSelection, RetouchAdjustments, RetouchSpot, ToneCurve,
+    Vignette, WhiteBalance,
 };
 use rohditor_image::Orientation;
 use rohditor_neural::ModelId;
@@ -109,8 +113,10 @@ impl PreviewCacheKeys {
         plugin_provenance: String,
         lut: Option<LutKey>,
     ) -> Self {
-        // Every part of the recipe, by the key that holds it. A part added to the recipe does not
-        // compile here before it is given a key; else the preview would keep showing old pixels.
+        // Every part of the recipe, by the key that holds it. The keys take the structs they read
+        // apart in the same way, or hold them whole (masks and retouch spots). So a setting added to
+        // the recipe does not compile before it is given a key; else the preview would keep showing
+        // old pixels.
         let EditRecipe {
             // `reconstructed_key` and `demosaiced_key` read these through the whole recipe.
             raw: _,
@@ -203,6 +209,7 @@ fn demosaiced_key(
     reconstructed: ReconstructedCameraRgbKey,
     recipe: &EditRecipe,
 ) -> DemosaicedBaseKey {
+    let RetouchAdjustments { spots } = &recipe.retouch;
     DemosaicedBaseKey {
         reconstructed,
         recipe_schema_version: recipe.schema_version,
@@ -213,7 +220,7 @@ fn demosaiced_key(
             .map(DetailKey::from_settings)
             .collect(),
         retouch: RetouchKey {
-            spots: recipe.retouch.spots.clone(),
+            spots: spots.clone(),
             version: rohditor_retouch::RETOUCH_ALGORITHM_VERSION,
         },
     }
@@ -247,11 +254,26 @@ fn plugin_input_key(
         black_and_white,
         grading,
     } = color;
+    let RenderingAdjustments {
+        profile,
+        // Read through `matched_tone`.
+        camera_tone: _,
+    } = rendering;
+    let ToneCurve { points } = tone_curve;
+    let ChannelCurves { red, green, blue } = channel_curves;
+    let HslAdjustments { channels } = hsl;
+    let BlackAndWhiteAdjustments { enabled, mixer } = black_and_white;
+    let ColorGradingAdjustments {
+        shadows: shadow_tint,
+        midtones: midtone_tint,
+        highlights: highlight_tint,
+    } = grading;
     PluginInputKey {
         demosaiced,
-        rendering_profile: RenderingProfileKey::from(rendering.profile),
+        rendering_profile: RenderingProfileKey::from(*profile),
         camera_tone_bits: rendering.matched_tone().map(|tone| {
-            tone.knots
+            let CameraTone { knots } = tone.as_ref();
+            knots
                 .iter()
                 .flatten()
                 .map(|value| value.to_bits())
@@ -263,37 +285,37 @@ fn plugin_input_key(
         shadows_bits: shadows.to_bits(),
         whites_bits: whites.to_bits(),
         blacks_bits: blacks.to_bits(),
-        tone_curve_bits: tone_curve
-            .points
+        tone_curve_bits: points
             .iter()
             .flatten()
             .map(|value| value.to_bits())
             .collect(),
-        channel_curve_bits: CurveChannel::ALL
-            .iter()
-            .flat_map(|&channel| &channel_curves.curve(channel).points)
+        channel_curve_bits: [red, green, blue]
+            .into_iter()
+            .flat_map(|ToneCurve { points }| points)
             .flatten()
             .map(|value| value.to_bits())
             .collect(),
         saturation_bits: saturation.to_bits(),
         vibrance_bits: vibrance.to_bits(),
-        hsl_bits: hsl
-            .channels
+        hsl_bits: channels
             .iter()
-            .flat_map(|channel| [channel.hue, channel.saturation, channel.luminance])
+            .flat_map(
+                |&HslChannelAdjustments {
+                     hue,
+                     saturation,
+                     luminance,
+                 }| [hue, saturation, luminance],
+            )
             .map(f32::to_bits)
             .collect(),
-        black_and_white: black_and_white
-            .enabled
-            .then(|| black_and_white.mixer.map(f32::to_bits)),
+        black_and_white: enabled.then(|| mixer.map(f32::to_bits)),
         lut,
         local: LocalKey::from_local(local),
-        grading_bits: grading
-            .shadows
+        grading_bits: [shadow_tint, midtone_tint, highlight_tint]
             .into_iter()
-            .chain(grading.midtones)
-            .chain(grading.highlights)
-            .map(f32::to_bits)
+            .flatten()
+            .map(|value| value.to_bits())
             .collect(),
     }
 }
@@ -318,22 +340,26 @@ fn adjusted_key(
         straighten_degrees,
         crop,
     } = geometry;
+    let Keystone {
+        vertical,
+        horizontal,
+    } = keystone;
     AdjustedPreviewKey {
         plugin_input,
         plugin_provenance,
         presence_bits: [texture.to_bits(), clarity.to_bits(), dehaze.to_bits()],
         effects_bits: effects_bits(effects),
         orientation: orientation_override.unwrap_or(source_orientation),
-        keystone_bits: [keystone.vertical.to_bits(), keystone.horizontal.to_bits()],
+        keystone_bits: [vertical.to_bits(), horizontal.to_bits()],
         straighten_bits: straighten_degrees.to_bits(),
-        crop_bits: crop.map(|crop| {
-            [
-                crop.left.to_bits(),
-                crop.top.to_bits(),
-                crop.right.to_bits(),
-                crop.bottom.to_bits(),
-            ]
-        }),
+        crop_bits: crop.map(
+            |NormalizedCropRect {
+                 left,
+                 top,
+                 right,
+                 bottom,
+             }| [left, top, right, bottom].map(f64::to_bits),
+        ),
         output_policy,
         output_policy_version: output_policy.algorithm_version(),
     }
@@ -379,8 +405,15 @@ pub(super) struct LutKey {
 impl LutKey {
     fn of(luts: &LutSet, recipe: &EditRecipe) -> Option<Self> {
         let (_, amount) = luts.active(recipe)?;
+        let LutLook {
+            // Only shown.
+            name: _,
+            content_hash,
+            // `LutSet::active` returns it.
+            amount: _,
+        } = recipe.lut.as_ref()?;
         Some(Self {
-            content_hash: recipe.lut.as_ref()?.content_hash.clone(),
+            content_hash: content_hash.clone(),
             amount_bits: amount.to_bits(),
         })
     }
@@ -403,31 +436,48 @@ impl DetailKey {
     }
 
     fn from_settings(settings: DetailSettings) -> Self {
-        let nr = settings.noise_reduction;
-        let sharpening = settings.capture_sharpening;
+        let DetailSettings {
+            false_color,
+            noise_reduction,
+            capture_sharpening,
+        } = settings;
+        let FalseColorSuppression { steps } = false_color;
+        let NoiseReduction {
+            chroma,
+            luminance,
+            luminance_detail,
+            // `neural_denoise` in `reconstructed_key`.
+            neural: _,
+        } = noise_reduction;
+        let CaptureSharpening {
+            // Read through `is_active`.
+            enabled: _,
+            amount,
+            radius,
+            noise_protection,
+        } = capture_sharpening;
         Self {
-            false_color: settings.false_color.is_active().then_some((
-                settings.false_color.steps,
-                rohditor_core::FALSE_COLOR_ALGORITHM_VERSION,
-            )),
-            noise_reduction: nr.is_active().then_some((
+            false_color: false_color
+                .is_active()
+                .then_some((steps, rohditor_core::FALSE_COLOR_ALGORITHM_VERSION)),
+            noise_reduction: noise_reduction.is_active().then_some((
                 [
-                    nr.chroma.to_bits(),
-                    nr.luminance.to_bits(),
+                    chroma.to_bits(),
+                    luminance.to_bits(),
                     // Parked while luminance reduction is off.
-                    if nr.luminance_active() {
-                        nr.luminance_detail.to_bits()
+                    if noise_reduction.luminance_active() {
+                        luminance_detail.to_bits()
                     } else {
                         0
                     },
                 ],
                 rohditor_core::NOISE_REDUCTION_ALGORITHM_VERSION,
             )),
-            capture_sharpening: sharpening.is_active().then_some((
+            capture_sharpening: capture_sharpening.is_active().then_some((
                 [
-                    sharpening.amount.to_bits(),
-                    sharpening.radius.to_bits(),
-                    sharpening.noise_protection.to_bits(),
+                    amount.to_bits(),
+                    radius.to_bits(),
+                    noise_protection.to_bits(),
                 ],
                 rohditor_core::CAPTURE_SHARPENING_ALGORITHM_VERSION,
             )),
@@ -447,7 +497,13 @@ pub(super) struct DefringeKey {
 
 impl DefringeKey {
     fn from_recipe(recipe: &EditRecipe) -> Option<Self> {
-        let d = recipe.defringe;
+        let defringe = recipe.defringe;
+        let Defringe {
+            purple_amount,
+            purple_hue,
+            green_amount,
+            green_hue,
+        } = defringe;
         // A color that is off ignores its hue range, so park the range.
         let hue = |active: bool, range: [f32; 2]| {
             if active {
@@ -457,13 +513,13 @@ impl DefringeKey {
             }
         };
         let (purple, green) = (
-            hue(d.purple_active(), d.purple_hue),
-            hue(d.green_active(), d.green_hue),
+            hue(defringe.purple_active(), purple_hue),
+            hue(defringe.green_active(), green_hue),
         );
-        d.is_active().then(|| Self {
+        defringe.is_active().then(|| Self {
             settings: [
-                d.purple_amount.to_bits(),
-                d.green_amount.to_bits(),
+                purple_amount.to_bits(),
+                green_amount.to_bits(),
                 purple[0],
                 purple[1],
                 green[0],
@@ -513,7 +569,13 @@ impl OpticsKey {
         database_fingerprint: Option<u64>,
         provenance: Option<&OpticsProvenance>,
     ) -> Self {
-        let profile = match &recipe.optics.profile {
+        let OpticsAdjustments {
+            profile,
+            distortion,
+            vignetting,
+            chromatic_aberration,
+        } = &recipe.optics;
+        let profile = match profile {
             LensProfileSelection::Off => OpticsProfileKey::Off,
             LensProfileSelection::Automatic => OpticsProfileKey::Automatic,
             LensProfileSelection::Embedded => OpticsProfileKey::Embedded,
@@ -526,9 +588,9 @@ impl OpticsKey {
             database_fingerprint,
             plan_content_fingerprint: provenance.map(|value| value.content_fingerprint),
             profile,
-            distortion: recipe.optics.distortion,
-            vignetting: recipe.optics.vignetting,
-            chromatic_aberration: recipe.optics.chromatic_aberration,
+            distortion: *distortion,
+            vignetting: *vignetting,
+            chromatic_aberration: *chromatic_aberration,
             applied: provenance.map_or(CorrectionComponents::none(), |value| value.applied),
             automatic_scale_bits: provenance.map(|value| value.scale.to_bits()),
             used_infinity_distance_fallback: provenance
@@ -578,10 +640,18 @@ pub(super) enum HighlightKey {
 
 impl HighlightKey {
     fn from_recipe(recipe: &EditRecipe) -> Self {
-        match recipe.raw.highlights.method {
+        let RawAdjustments { highlights } = recipe.raw;
+        let HighlightAdjustments {
+            method,
+            clip: ClipAdjustments { threshold },
+            opposed: OpposedAdjustments {
+                detection_threshold,
+            },
+        } = highlights;
+        match method {
             HighlightMethod::Off => Self::Off,
             HighlightMethod::Clip => Self::Clip {
-                threshold_bits: recipe.raw.highlights.clip.threshold.to_bits(),
+                threshold_bits: threshold.to_bits(),
                 white_balance: WhiteBalanceKey::from(recipe.color.white_balance),
                 camera_profile: matches!(
                     recipe.color.white_balance,
@@ -591,12 +661,7 @@ impl HighlightKey {
                 white_balance_algorithm_version: WHITE_BALANCE_ALGORITHM_VERSION,
             },
             HighlightMethod::Opposed => Self::Opposed {
-                detection_threshold_bits: recipe
-                    .raw
-                    .highlights
-                    .opposed
-                    .detection_threshold
-                    .to_bits(),
+                detection_threshold_bits: detection_threshold.to_bits(),
                 algorithm_version: OPPOSED_ALGORITHM_VERSION,
             },
         }
@@ -709,16 +774,28 @@ pub(super) struct AdjustedPreviewKey {
 
 fn effects_bits(effects: &EffectsAdjustments) -> Option<[u32; 8]> {
     let EffectsAdjustments { vignette, grain } = effects;
+    let Vignette {
+        amount,
+        midpoint,
+        roundness,
+        feather,
+        highlights,
+    } = *vignette;
+    let Grain {
+        amount: grain_amount,
+        size,
+        roughness,
+    } = *grain;
     effects.is_active().then(|| {
         [
-            vignette.amount,
-            vignette.midpoint,
-            vignette.roundness,
-            vignette.feather,
-            vignette.highlights,
-            grain.amount,
-            grain.size,
-            grain.roughness,
+            amount,
+            midpoint,
+            roundness,
+            feather,
+            highlights,
+            grain_amount,
+            size,
+            roughness,
         ]
         .map(f32::to_bits)
     })
@@ -736,9 +813,9 @@ impl Eq for LocalKey {}
 
 impl LocalKey {
     fn from_local(local: &LocalAdjustments) -> Self {
+        let LocalAdjustments { layers } = local;
         Self(
-            local
-                .layers
+            layers
                 .iter()
                 .filter(|layer| layer.is_active())
                 .map(|layer| MaskLayer {
