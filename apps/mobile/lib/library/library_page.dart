@@ -13,8 +13,7 @@ import '../viewer/viewer_page.dart';
 import 'library_header.dart';
 import 'photo_rows.dart';
 import 'photo_tile.dart';
-import 'thumbnail_cache.dart';
-import 'thumbnail_queue.dart';
+import 'thumbnails.dart';
 
 /// How often to look for new photos while a sync runs, since a first one can take long.
 const _rereadInterval = Duration(seconds: 3);
@@ -47,23 +46,15 @@ class LibraryPage extends StatefulWidget {
 }
 
 class _LibraryPageState extends State<LibraryPage> {
-  final _queue = ThumbnailQueue();
-  final _thumbnails = ThumbnailCache();
+  late final _thumbnails = Thumbnails(widget.thumbnailFolder);
   List<Photo>? _photos;
   String? _error;
-
-  /// Counts the times the folder was read. It is part of the versions of the tiles, so that a
-  /// changed edit gets a new thumbnail.
-  int _generation = 0;
 
   /// Counts the reads, to drop the answer of one that a later one has overtaken.
   int _reads = 0;
 
   /// Whether the latest read is still running.
   bool _reading = false;
-
-  /// Counts the changes to single photos in the viewer, for the same reason.
-  final _changes = <PhotoId, int>{};
 
   /// The folder and version of the photos that were read last.
   (String?, int)? _shown;
@@ -121,7 +112,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// Show a photo as it is after a change in the viewer, and leave the other tiles alone.
   void _photoChanged(Photo photo) {
-    _changes.update(_id(photo), (count) => count + 1, ifAbsent: () => 1);
+    _thumbnails.changed(photo);
     unawaited(_read(all: false));
     unawaited(widget.sync.sync());
   }
@@ -146,21 +137,25 @@ class _LibraryPageState extends State<LibraryPage> {
     if (!mounted || folder != widget.sync.photoFolder) return;
     setState(() {
       // Also when overtaken, because the later read may be for one photo only.
-      if (all) _generation++;
+      if (all) _thumbnails.allChanged();
       if (read != _reads) return;
       _photos = photos;
       _error = error;
     });
   }
 
+  /// Open [photo], with the others that can be opened beside it.
   void _open(Photo photo) {
+    final photos = _photos!.where(canOpen).toList();
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ViewerPage(
-            photo: photo,
+            photos: photos,
+            first: photos.indexOf(photo),
             sync: widget.sync,
-            onChanged: () {
+            thumbnails: _thumbnails,
+            onChanged: (photo) {
               if (mounted) _photoChanged(photo);
             },
           ),
@@ -281,24 +276,12 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget _tile(Photo photo) {
-    final id = _id(photo);
-    final version = (
-      _generation,
-      _changes[id],
-      // It may be downloaded while the library is shown.
-      photo.smartPreview,
-    );
-    return PhotoTile(
-      key: ValueKey((id, version)),
-      photo: photo,
-      version: version,
-      queue: _queue,
-      thumbnails: _thumbnails,
-      thumbnailFolder: widget.thumbnailFolder,
-      onOpen: () => _open(photo),
-    );
-  }
+  Widget _tile(Photo photo) => PhotoTile(
+    key: ValueKey((photo.rawFile, photo.copy, _thumbnails.version(photo))),
+    photo: photo,
+    thumbnails: _thumbnails,
+    onOpen: () => _open(photo),
+  );
 
   /// Why there are no photos.
   String _emptyText() {
@@ -313,8 +296,6 @@ class _LibraryPageState extends State<LibraryPage> {
             'computer, and photos you open or edit there show up here.';
   }
 }
-
-PhotoId _id(Photo photo) => (photo.rawFile, photo.copy);
 
 /// A text in place of the photos.
 class _Message extends StatelessWidget {

@@ -7,7 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:rohditor_mobile/edit/dial.dart';
 import 'package:rohditor_mobile/library/photo_tile.dart';
 import 'package:rohditor_mobile/main.dart' as app;
-import 'package:rohditor_mobile/viewer/viewer_page.dart';
+import 'package:rohditor_mobile/viewer/photo_view.dart';
 
 /// Folders of the Mac, whose files an app in the simulator can reach.
 const _samples = String.fromEnvironment('SAMPLES');
@@ -38,10 +38,16 @@ void main() {
     );
     await screenshot('1-library');
 
-    final opened = find.descendant(
-      of: find.byType(ViewerPage),
-      matching: find.byType(RawImage),
-    );
+    // Thumbnails are not stretched to fill their place, unlike renders. The first photo has only one
+    // photo beside it, which comes after it.
+    final opened = find
+        .descendant(
+          of: find.byType(PhotoView),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is RawImage && widget.fit == BoxFit.fill,
+          ),
+        )
+        .first;
     await tester.tap(find.byType(PhotoTile).first);
     await _waitFor(
       tester,

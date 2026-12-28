@@ -13,6 +13,24 @@ class PhotoTransform extends TransformationController {
 
   double get scale => value.getMaxScaleOnAxis();
 
+  bool get zoomed => scale > 1.01;
+
+  /// Whether the photo cannot be moved further to the right, because its left edge is in view.
+  bool get showsLeftEdge => _left >= -0.5;
+
+  /// Whether the photo cannot be moved further to the left.
+  bool get showsRightEdge =>
+      _left + _photo.width * scale <= _viewport.width + 0.5;
+
+  /// Where the photo starts in the viewport.
+  double get _left =>
+      value.getTranslation().x + _origin(_viewport, _photo).dx * scale;
+
+  /// The value at which the photo has this [scale], and what is at [spot] of the viewport now stays
+  /// there.
+  Matrix4 zoomedAt(Offset spot, double scale) =>
+      _matrix(scale, spot - toScene(spot) * scale);
+
   /// Set the size of the viewport and that of the photo fitted into it. When they change, as when
   /// the phone is turned, the same part of the photo stays in the middle.
   void layout(Size viewport, Size photo, double maxScale) {
