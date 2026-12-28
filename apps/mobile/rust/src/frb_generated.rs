@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 805277042;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 614820860;
 
 // Section: executor
 
@@ -162,6 +162,42 @@ fn wire__crate__cloud_sync__CloudSync_folder_impl(
         },
     )
 }
+fn wire__crate__cloud_sync__CloudSync_previews_in_cloud_impl(
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+    >,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CloudSync_previews_in_cloud",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(crate::cloud_sync::CloudSync::previews_in_cloud(
+                    &*api_that_guard,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__cloud_sync__CloudSync_run_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     that: impl CstDecode<
@@ -197,6 +233,44 @@ fn wire__crate__cloud_sync__CloudSync_run_impl(
                     std::result::Result::Ok(output_ok)
                 })())
             }
+        },
+    )
+}
+fn wire__crate__cloud_sync__CloudSync_set_open_folder_impl(
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>,
+    >,
+    path: impl CstDecode<Option<String>>,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::DcoCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "CloudSync_set_open_folder(dart_style=open_folder)",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_path = path.cst_decode();
+            transform_result_dco::<_, _, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    crate::cloud_sync::CloudSync::set_open_folder(&*api_that_guard, api_path);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -903,23 +977,32 @@ fn wire__crate__api__list_cloud_folder_impl(
         },
     )
 }
-fn wire__crate__api__list_photos_impl(
+fn wire__crate__api__list_folder_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
-    folder: impl CstDecode<String>,
+    main_folder: impl CstDecode<String>,
+    path: impl CstDecode<String>,
     previews_in_cloud: impl CstDecode<Vec<String>>,
+    thumbnail_folder: impl CstDecode<String>,
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "list_photos",
+            debug_name: "list_folder",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
-            let api_folder = folder.cst_decode();
+            let api_main_folder = main_folder.cst_decode();
+            let api_path = path.cst_decode();
             let api_previews_in_cloud = previews_in_cloud.cst_decode();
+            let api_thumbnail_folder = thumbnail_folder.cst_decode();
             move |context| {
                 transform_result_dco::<_, _, String>((move || {
-                    let output_ok = crate::api::list_photos(api_folder, api_previews_in_cloud)?;
+                    let output_ok = crate::api::list_folder(
+                        api_main_folder,
+                        api_path,
+                        api_previews_in_cloud,
+                        api_thumbnail_folder,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1417,6 +1500,18 @@ impl SseDecode for f64 {
     }
 }
 
+impl SseDecode for crate::api::FolderContents {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_subfolders = <Vec<crate::api::Subfolder>>::sse_decode(deserializer);
+        let mut var_photos = <Vec<crate::api::Photo>>::sse_decode(deserializer);
+        return crate::api::FolderContents {
+            subfolders: var_subfolders,
+            photos: var_photos,
+        };
+    }
+}
+
 impl SseDecode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1510,6 +1605,18 @@ impl SseDecode for Vec<crate::api::SkippedSidecar> {
     }
 }
 
+impl SseDecode for Vec<crate::api::Subfolder> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::Subfolder>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1554,11 +1661,33 @@ impl SseDecode for Option<i64> {
     }
 }
 
+impl SseDecode for Option<crate::api::Photo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::Photo>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<u32>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<String>>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -1573,6 +1702,7 @@ impl SseDecode for crate::api::Photo {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_aspectRatio = <Option<f64>>::sse_decode(deserializer);
         let mut var_smartPreview = <crate::api::SmartPreviewStatus>::sse_decode(deserializer);
+        let mut var_keptThumbnail = <Option<String>>::sse_decode(deserializer);
         let mut var_otherVersions = <u32>::sse_decode(deserializer);
         return crate::api::Photo {
             raw_file: var_rawFile,
@@ -1580,6 +1710,7 @@ impl SseDecode for crate::api::Photo {
             name: var_name,
             aspect_ratio: var_aspectRatio,
             smart_preview: var_smartPreview,
+            kept_thumbnail: var_keptThumbnail,
             other_versions: var_otherVersions,
         };
     }
@@ -1626,6 +1757,22 @@ impl SseDecode for crate::api::SmartPreviewStatus {
             5 => crate::api::SmartPreviewStatus::TooNew,
             6 => crate::api::SmartPreviewStatus::Unreadable,
             _ => unreachable!("Invalid variant for SmartPreviewStatus: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::Subfolder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_photos = <u32>::sse_decode(deserializer);
+        let mut var_cover = <Option<crate::api::Photo>>::sse_decode(deserializer);
+        return crate::api::Subfolder {
+            path: var_path,
+            name: var_name,
+            photos: var_photos,
+            cover: var_cover,
         };
     }
 }
@@ -1929,6 +2076,22 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::EditState> for crate::api::Ed
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::FolderContents {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.subfolders.into_into_dart().into_dart(),
+            self.photos.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FolderContents {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::FolderContents> for crate::api::FolderContents {
+    fn into_into_dart(self) -> crate::api::FolderContents {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::Photo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -1937,6 +2100,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::Photo {
             self.name.into_into_dart().into_dart(),
             self.aspect_ratio.into_into_dart().into_dart(),
             self.smart_preview.into_into_dart().into_dart(),
+            self.kept_thumbnail.into_into_dart().into_dart(),
             self.other_versions.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -2005,6 +2169,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::SmartPreviewStatus>
     for crate::api::SmartPreviewStatus
 {
     fn into_into_dart(self) -> crate::api::SmartPreviewStatus {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::Subfolder {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.path.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.photos.into_into_dart().into_dart(),
+            self.cover.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::Subfolder {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::Subfolder> for crate::api::Subfolder {
+    fn into_into_dart(self) -> crate::api::Subfolder {
         self
     }
 }
@@ -2247,6 +2429,14 @@ impl SseEncode for f64 {
     }
 }
 
+impl SseEncode for crate::api::FolderContents {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::Subfolder>>::sse_encode(self.subfolders, serializer);
+        <Vec<crate::api::Photo>>::sse_encode(self.photos, serializer);
+    }
+}
+
 impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2331,6 +2521,16 @@ impl SseEncode for Vec<crate::api::SkippedSidecar> {
     }
 }
 
+impl SseEncode for Vec<crate::api::Subfolder> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::Subfolder>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2371,12 +2571,32 @@ impl SseEncode for Option<i64> {
     }
 }
 
+impl SseEncode for Option<crate::api::Photo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::Photo>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<String>>::sse_encode(value, serializer);
         }
     }
 }
@@ -2389,6 +2609,7 @@ impl SseEncode for crate::api::Photo {
         <String>::sse_encode(self.name, serializer);
         <Option<f64>>::sse_encode(self.aspect_ratio, serializer);
         <crate::api::SmartPreviewStatus>::sse_encode(self.smart_preview, serializer);
+        <Option<String>>::sse_encode(self.kept_thumbnail, serializer);
         <u32>::sse_encode(self.other_versions, serializer);
     }
 }
@@ -2429,6 +2650,16 @@ impl SseEncode for crate::api::SmartPreviewStatus {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::Subfolder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.path, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <u32>::sse_encode(self.photos, serializer);
+        <Option<crate::api::Photo>>::sse_encode(self.cover, serializer);
     }
 }
 
@@ -2646,6 +2877,13 @@ mod io {
             unsafe { *flutter_rust_bridge::for_generated::box_from_leak_ptr(self) }
         }
     }
+    impl CstDecode<crate::api::Photo> for *mut wire_cst_photo {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::Photo {
+            let wrap = unsafe { flutter_rust_bridge::for_generated::box_from_leak_ptr(self) };
+            CstDecode::<crate::api::Photo>::cst_decode(*wrap).into()
+        }
+    }
     impl CstDecode<u32> for *mut u32 {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> u32 {
@@ -2697,6 +2935,15 @@ mod io {
                 adjustments: self.adjustments.cst_decode(),
                 can_undo: self.can_undo.cst_decode(),
                 can_redo: self.can_redo.cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::FolderContents> for wire_cst_folder_contents {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::FolderContents {
+            crate::api::FolderContents {
+                subfolders: self.subfolders.cst_decode(),
+                photos: self.photos.cst_decode(),
             }
         }
     }
@@ -2759,6 +3006,16 @@ mod io {
             vec.into_iter().map(CstDecode::cst_decode).collect()
         }
     }
+    impl CstDecode<Vec<crate::api::Subfolder>> for *mut wire_cst_list_subfolder {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Vec<crate::api::Subfolder> {
+            let vec = unsafe {
+                let wrap = flutter_rust_bridge::for_generated::box_from_leak_ptr(self);
+                flutter_rust_bridge::for_generated::vec_from_leak_ptr(wrap.ptr, wrap.len)
+            };
+            vec.into_iter().map(CstDecode::cst_decode).collect()
+        }
+    }
     impl CstDecode<crate::api::Photo> for wire_cst_photo {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> crate::api::Photo {
@@ -2768,6 +3025,7 @@ mod io {
                 name: self.name.cst_decode(),
                 aspect_ratio: self.aspect_ratio.cst_decode(),
                 smart_preview: self.smart_preview.cst_decode(),
+                kept_thumbnail: self.kept_thumbnail.cst_decode(),
                 other_versions: self.other_versions.cst_decode(),
             }
         }
@@ -2789,6 +3047,17 @@ mod io {
             crate::api::SkippedSidecar {
                 name: self.name.cst_decode(),
                 reason: self.reason.cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::Subfolder> for wire_cst_subfolder {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::Subfolder {
+            crate::api::Subfolder {
+                path: self.path.cst_decode(),
+                name: self.name.cst_decode(),
+                photos: self.photos.cst_decode(),
+                cover: self.cover.cst_decode(),
             }
         }
     }
@@ -2903,6 +3172,19 @@ mod io {
             Self::new_with_null_ptr()
         }
     }
+    impl NewWithNullPtr for wire_cst_folder_contents {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                subfolders: core::ptr::null_mut(),
+                photos: core::ptr::null_mut(),
+            }
+        }
+    }
+    impl Default for wire_cst_folder_contents {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
     impl NewWithNullPtr for wire_cst_photo {
         fn new_with_null_ptr() -> Self {
             Self {
@@ -2911,6 +3193,7 @@ mod io {
                 name: core::ptr::null_mut(),
                 aspect_ratio: core::ptr::null_mut(),
                 smart_preview: Default::default(),
+                kept_thumbnail: core::ptr::null_mut(),
                 other_versions: Default::default(),
             }
         }
@@ -2944,6 +3227,21 @@ mod io {
         }
     }
     impl Default for wire_cst_skipped_sidecar {
+        fn default() -> Self {
+            Self::new_with_null_ptr()
+        }
+    }
+    impl NewWithNullPtr for wire_cst_subfolder {
+        fn new_with_null_ptr() -> Self {
+            Self {
+                path: core::ptr::null_mut(),
+                name: core::ptr::null_mut(),
+                photos: Default::default(),
+                cover: core::ptr::null_mut(),
+            }
+        }
+    }
+    impl Default for wire_cst_subfolder {
         fn default() -> Self {
             Self::new_with_null_ptr()
         }
@@ -3006,11 +3304,26 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_previews_in_cloud(
+        that: usize,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_previews_in_cloud_impl(that)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_run(
         port_: i64,
         that: usize,
     ) {
         wire__crate__cloud_sync__CloudSync_run_impl(port_, that)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__cloud_sync__CloudSync_set_open_folder(
+        that: usize,
+        path: *mut wire_cst_list_prim_u_8_strict,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_set_open_folder_impl(that, path)
     }
 
     #[unsafe(no_mangle)]
@@ -3163,12 +3476,20 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__list_photos(
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__list_folder(
         port_: i64,
-        folder: *mut wire_cst_list_prim_u_8_strict,
+        main_folder: *mut wire_cst_list_prim_u_8_strict,
+        path: *mut wire_cst_list_prim_u_8_strict,
         previews_in_cloud: *mut wire_cst_list_String,
+        thumbnail_folder: *mut wire_cst_list_prim_u_8_strict,
     ) {
-        wire__crate__api__list_photos_impl(port_, folder, previews_in_cloud)
+        wire__crate__api__list_folder_impl(
+            port_,
+            main_folder,
+            path,
+            previews_in_cloud,
+            thumbnail_folder,
+        )
     }
 
     #[unsafe(no_mangle)]
@@ -3285,6 +3606,11 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_photo() -> *mut wire_cst_photo {
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(wire_cst_photo::new_with_null_ptr())
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_u_32(value: u32) -> *mut u32 {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(value)
     }
@@ -3370,6 +3696,20 @@ mod io {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(wrap)
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_list_subfolder(
+        len: i32,
+    ) -> *mut wire_cst_list_subfolder {
+        let wrap = wire_cst_list_subfolder {
+            ptr: flutter_rust_bridge::for_generated::new_leak_vec_ptr(
+                <wire_cst_subfolder>::new_with_null_ptr(),
+                len,
+            ),
+            len,
+        };
+        flutter_rust_bridge::for_generated::new_leak_box_ptr(wrap)
+    }
+
     #[repr(C)]
     #[derive(Clone, Copy)]
     pub struct wire_cst_adjustment_state {
@@ -3416,6 +3756,12 @@ mod io {
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
+    pub struct wire_cst_folder_contents {
+        subfolders: *mut wire_cst_list_subfolder,
+        photos: *mut wire_cst_list_photo,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct wire_cst_list_String {
         ptr: *mut *mut wire_cst_list_prim_u_8_strict,
         len: i32,
@@ -3452,12 +3798,19 @@ mod io {
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
+    pub struct wire_cst_list_subfolder {
+        ptr: *mut wire_cst_subfolder,
+        len: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct wire_cst_photo {
         raw_file: *mut wire_cst_list_prim_u_8_strict,
         copy: *mut u32,
         name: *mut wire_cst_list_prim_u_8_strict,
         aspect_ratio: *mut f64,
         smart_preview: i32,
+        kept_thumbnail: *mut wire_cst_list_prim_u_8_strict,
         other_versions: u32,
     }
     #[repr(C)]
@@ -3473,6 +3826,14 @@ mod io {
     pub struct wire_cst_skipped_sidecar {
         name: *mut wire_cst_list_prim_u_8_strict,
         reason: i32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct wire_cst_subfolder {
+        path: *mut wire_cst_list_prim_u_8_strict,
+        name: *mut wire_cst_list_prim_u_8_strict,
+        photos: u32,
+        cover: *mut wire_cst_photo,
     }
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -3670,6 +4031,26 @@ mod web {
             }
         }
     }
+    impl CstDecode<crate::api::FolderContents>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::FolderContents {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                2,
+                "Expected 2 elements, got {}",
+                self_.length()
+            );
+            crate::api::FolderContents {
+                subfolders: self_.get(0).cst_decode(),
+                photos: self_.get(1).cst_decode(),
+            }
+        }
+    }
     impl CstDecode<Vec<String>> for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> Vec<String> {
@@ -3734,6 +4115,18 @@ mod web {
                 .collect()
         }
     }
+    impl CstDecode<Vec<crate::api::Subfolder>>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> Vec<crate::api::Subfolder> {
+            self.dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap()
+                .iter()
+                .map(CstDecode::cst_decode)
+                .collect()
+        }
+    }
     impl CstDecode<Option<String>> for Option<String> {
         // Codec=Cst (C-struct based), see doc to use other codecs
         fn cst_decode(self) -> Option<String> {
@@ -3748,8 +4141,8 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                6,
-                "Expected 6 elements, got {}",
+                7,
+                "Expected 7 elements, got {}",
                 self_.length()
             );
             crate::api::Photo {
@@ -3758,7 +4151,8 @@ mod web {
                 name: self_.get(2).cst_decode(),
                 aspect_ratio: self_.get(3).cst_decode(),
                 smart_preview: self_.get(4).cst_decode(),
-                other_versions: self_.get(5).cst_decode(),
+                kept_thumbnail: self_.get(5).cst_decode(),
+                other_versions: self_.get(6).cst_decode(),
             }
         }
     }
@@ -3801,6 +4195,28 @@ mod web {
             crate::api::SkippedSidecar {
                 name: self_.get(0).cst_decode(),
                 reason: self_.get(1).cst_decode(),
+            }
+        }
+    }
+    impl CstDecode<crate::api::Subfolder>
+        for flutter_rust_bridge::for_generated::wasm_bindgen::JsValue
+    {
+        // Codec=Cst (C-struct based), see doc to use other codecs
+        fn cst_decode(self) -> crate::api::Subfolder {
+            let self_ = self
+                .dyn_into::<flutter_rust_bridge::for_generated::js_sys::Array>()
+                .unwrap();
+            assert_eq!(
+                self_.length(),
+                4,
+                "Expected 4 elements, got {}",
+                self_.length()
+            );
+            crate::api::Subfolder {
+                path: self_.get(0).cst_decode(),
+                name: self_.get(1).cst_decode(),
+                photos: self_.get(2).cst_decode(),
+                cover: self_.get(3).cst_decode(),
             }
         }
     }
@@ -4034,11 +4450,26 @@ mod web {
     }
 
     #[wasm_bindgen]
+    pub fn wire__crate__cloud_sync__CloudSync_previews_in_cloud(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_previews_in_cloud_impl(that)
+    }
+
+    #[wasm_bindgen]
     pub fn wire__crate__cloud_sync__CloudSync_run(
         port_: flutter_rust_bridge::for_generated::MessagePort,
         that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
     ) {
         wire__crate__cloud_sync__CloudSync_run_impl(port_, that)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__cloud_sync__CloudSync_set_open_folder(
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        path: Option<String>,
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+        wire__crate__cloud_sync__CloudSync_set_open_folder_impl(that, path)
     }
 
     #[wasm_bindgen]
@@ -4191,12 +4622,20 @@ mod web {
     }
 
     #[wasm_bindgen]
-    pub fn wire__crate__api__list_photos(
+    pub fn wire__crate__api__list_folder(
         port_: flutter_rust_bridge::for_generated::MessagePort,
-        folder: String,
+        main_folder: String,
+        path: String,
         previews_in_cloud: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        thumbnail_folder: String,
     ) {
-        wire__crate__api__list_photos_impl(port_, folder, previews_in_cloud)
+        wire__crate__api__list_folder_impl(
+            port_,
+            main_folder,
+            path,
+            previews_in_cloud,
+            thumbnail_folder,
+        )
     }
 
     #[wasm_bindgen]

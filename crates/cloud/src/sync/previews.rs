@@ -1,11 +1,14 @@
 //! The smart previews, which are only downloaded, into a cache with a size limit.
 //!
-//! The state knows every smart preview in the cloud. A sync downloads new ones while they fit, and
-//! only drops one for another when an update of one that is here needs the room. Opening a photo whose smart preview is not here downloads it in
-//! place of the ones that were not used for longest.
+//! The state knows every smart preview in the cloud. A sync downloads new ones while they fit, those
+//! of the folder that the user looks at first. It only drops one for another when that folder or an
+//! update of one that is here needs the room. Opening a photo whose smart preview is not here
+//! downloads it. What makes room is what was not used for longest.
 
+use std::cmp::Reverse;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::PoisonError;
 
 use rohditor_sidecar::write_transactionally;
 
@@ -35,12 +38,7 @@ impl SyncFolder<'_> {
             // Only now, so that a failed download costs nothing.
             self.shrink_cache(state, self.preview_cache_bytes.saturating_sub(size), &id)?;
         }
-        state.preview_uses += 1;
-        let last_use = state.preview_uses;
-        if let Some(downloaded) = (state.previews.get_mut(&id)).and_then(|p| p.downloaded.as_mut())
-        {
-            downloaded.last_use = last_use;
-        }
+        state.note_use(&id);
         Ok(path)
     }
 
@@ -73,11 +71,16 @@ impl SyncFolder<'_> {
         limit: u64,
         keep: &ItemId,
     ) -> Result<(), SyncError> {
+        let open_folder = self.open_folder();
         let mut downloaded: Vec<_> = (state.previews.iter_mut())
             .filter(|(id, known)| *id != keep && known.downloaded.is_some())
             .map(|(_, known)| known)
             .collect();
-        downloaded.sort_by_key(|known| known.downloaded.as_ref().map(|d| d.last_use));
+        downloaded.sort_by_key(|known| {
+            let last_use = known.downloaded.as_ref().map(|d| d.last_use);
+            // Those on the screen go last.
+            (known.is_in(open_folder.as_deref()), last_use)
+        });
         let mut total: u64 = downloaded.iter().map(|known| known.local_size()).sum();
         for known in downloaded {
             if total <= limit {
@@ -89,9 +92,24 @@ impl SyncFolder<'_> {
         }
         Ok(())
     }
+
+    fn open_folder(&self) -> Option<String> {
+        let open_folder = self.open_folder.lock();
+        open_folder.unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }
 
 impl KnownPreview {
+    /// Whether it is directly in `folder`.
+    fn is_in(&self, folder: Option<&str>) -> bool {
+        folder == Some(local::folder_of(&self.path))
+    }
+
+    /// Whether it is in a folder below `folder`.
+    fn is_below(&self, folder: Option<&str>) -> bool {
+        folder.is_some_and(|folder| folder.is_empty() || Path::new(&self.path).starts_with(folder))
+    }
+
     fn local_size(&self) -> u64 {
         self.downloaded.as_ref().map_or(0, |d| d.size)
     }
@@ -162,7 +180,9 @@ impl Run<'_> {
         Ok(true)
     }
 
-    /// Update the downloaded smart previews, then download others while they fit.
+    /// Download the new smart previews of the open folder, then those below it, then the others, each
+    /// time after the updates of those that are here. New ones only come while they fit, but in the
+    /// open folder also in place of those of other folders.
     pub(super) fn fill_preview_cache(&mut self) -> Result<(), SyncError> {
         let limit = self.target.preview_cache_bytes;
         for known in self.state.previews.values_mut() {
@@ -178,30 +198,59 @@ impl Run<'_> {
             .filter(|(_, known)| {
                 (known.downloaded.as_ref()).is_none_or(|d| d.version != known.version)
             })
-            .map(|(id, known)| (known.downloaded.is_none(), known.path.clone(), id.clone()))
+            .map(|(id, _)| id.clone())
             .collect();
-        wanted.sort();
-        for (_, name, id) in wanted {
+        let mut open_folder = self.target.open_folder();
+        self.sort_wanted(&mut wanted, open_folder.as_deref());
+        while let Some(id) = wanted.pop() {
             self.check_cancelled()?;
-            let used: u64 = (self.state.previews.iter())
-                .filter(|(other, _)| **other != id)
-                .map(|(_, known)| known.local_size())
-                .sum();
             let Some(known) = self.state.previews.get(&id) else {
                 continue;
             };
             let (is_here, size) = (known.downloaded.is_some(), known.size);
+            let is_open = known.is_in(open_folder.as_deref());
+            let name = known.path.clone();
+            // In the open folder, only its other smart previews keep their room.
+            let used: u64 = (self.state.previews.iter())
+                .filter(|(other, _)| **other != id)
+                .filter(|(_, known)| !is_open || known.is_in(open_folder.as_deref()))
+                .map(|(_, known)| known.local_size())
+                .sum();
             // An update always comes, or the photo would stay out of date.
             if (is_here || used.saturating_add(size) <= limit)
                 && self.target.download(self.state, &id)?
             {
+                if is_open {
+                    self.state.note_use(&id);
+                }
                 let room = limit.saturating_sub(size);
                 self.target.shrink_cache(self.state, room, &id)?;
                 self.report.previews.push(name);
                 self.file_came();
             }
+            // The user can go to another folder meanwhile.
+            let now_open = self.target.open_folder();
+            if now_open != open_folder {
+                open_folder = now_open;
+                self.sort_wanted(&mut wanted, open_folder.as_deref());
+            }
         }
         Ok(())
+    }
+
+    /// Sort smart previews so that the one to download first is the last.
+    fn sort_wanted(&self, wanted: &mut [ItemId], open_folder: Option<&str>) {
+        wanted.sort_by_cached_key(|id| {
+            let order = self.state.previews.get(id).map(|known| {
+                (
+                    !known.is_in(open_folder),
+                    !known.is_below(open_folder),
+                    known.downloaded.is_none(),
+                    known.path.clone(),
+                )
+            });
+            Reverse(order)
+        });
     }
 
     /// Take account of the smart previews here that the state does not know as downloaded. They are

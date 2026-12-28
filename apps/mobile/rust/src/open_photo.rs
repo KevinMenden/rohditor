@@ -241,7 +241,7 @@ mod tests {
 
     use super::*;
     use crate::api::{AdjustmentState, SmartPreviewStatus};
-    use crate::library::list;
+    use crate::library;
     use crate::test_support::{HEIGHT, WIDTH, write_smart_preview, write_unedited_smart_preview};
 
     fn mean(photo: &RenderedPhoto) -> f64 {
@@ -302,7 +302,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_unedited_smart_preview(&id, Some(0.25));
-        let status = || list(folder.path(), &[]).expect("list")[0].smart_preview;
+        let status = || library::read(&id).smart_preview;
         assert_eq!(status(), SmartPreviewStatus::Current);
 
         let photo = OpenPhoto::load(&id).expect("open");

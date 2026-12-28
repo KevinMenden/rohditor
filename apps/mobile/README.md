@@ -1,7 +1,7 @@
 # Phone app
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
-of a folder with their edits, except rejected ones, and one of them at a time to zoom into, edit lightly
+of a folder and its subfolders with their edits, except rejected ones, and one of them at a time to zoom into, edit lightly
 and share to other apps, with a swipe or the filmstrip to the next. Several can be selected and shared
 together. It syncs them with a folder in OneDrive and its subfolders, also while it is not open.
 
