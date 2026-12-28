@@ -192,6 +192,8 @@ class ViewedPhoto extends ChangeNotifier {
         _loadStarted = false;
         notifyListeners();
       } catch (error) {
+        // Try again when the user comes back to it.
+        _previewKept = false;
         debugPrint('viewer: noting the use of ${photo.name}: $error');
       }
       return;
