@@ -1,13 +1,52 @@
 //! Fitting a photo's **Camera look** for the Matched rendering profile, for the open photo (in
-//! the background, see `coordinator`) and for photos that are exported without being opened.
+//! the background, see `coordinator`) and for photos that are exported or rendered without being
+//! opened.
+
+use std::path::Path;
 
 use rohditor_core::{
     CameraLook, CameraLookError, CancellationToken, CpuPipeline, match_camera_look,
 };
-use rohditor_edit::CameraProfileSelection;
+use rohditor_edit::{CameraProfileSelection, EditRecipe, RenderingProfileSelection};
 use rohditor_raw::{EncodedPreview, RawError, RawFrame};
 
-use crate::camera_look_cache::CameraLookCacheEntry;
+use crate::camera_look_cache::{CameraLookCache, CameraLookCacheEntry};
+
+/// Give `recipe` the camera look of the photo at `source` when it wants one and does not hold it,
+/// as opening the photo in the editor does. That is every unedited photo, and an edit saved before
+/// its fit was done. The look comes from `cache` when the photo was fitted before, and goes into
+/// it otherwise. `preview` reads the embedded JPEG. A failed or cancelled fit leaves the typical
+/// camera look.
+pub fn fit_missing_look(
+    cache: Option<&CameraLookCache>,
+    pipeline: &CpuPipeline,
+    source: &Path,
+    frame: &RawFrame,
+    preview: impl FnOnce() -> Result<Option<EncodedPreview>, RawError>,
+    recipe: &mut EditRecipe,
+    cancellation: &CancellationToken,
+) {
+    let matched = matches!(
+        recipe.rendering.profile,
+        RenderingProfileSelection::RohditorMatched { .. }
+    );
+    if !matched || recipe.rendering.camera_tone.is_some() {
+        return;
+    }
+    let camera_profile = &recipe.color.camera_profile;
+    let stored = cache.and_then(|cache| cache.entry(source, &frame.info, camera_profile));
+    match camera_look(
+        stored.as_ref(),
+        pipeline,
+        frame,
+        preview,
+        camera_profile,
+        cancellation,
+    ) {
+        Ok(look) => look.store_in(&mut recipe.rendering),
+        Err(error) => tracing::warn!(%error, "rendering with the typical camera look"),
+    }
+}
 
 /// The look of `frame`: the one in `stored`, or a new fit to its embedded JPEG, which goes into
 /// it. `preview` reads that JPEG with the decoder. The error is for the user, and the photo then
@@ -63,10 +102,7 @@ const fn is_about_the_photo(error: &CameraLookError) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
-    use crate::camera_look_cache::CameraLookCache;
 
     #[test]
     fn a_refusal_is_stored_but_a_failed_read_is_not() {

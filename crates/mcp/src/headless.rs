@@ -9,6 +9,7 @@ use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info_for,
 };
+use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::luts::LutStore;
 use rohditor_engine::mask_inference::MaskModelProvider;
@@ -57,6 +58,14 @@ impl HeadlessHost {
             saving_preset: Mutex::new(()),
             export_backend: ExportBackend::PreferGpu,
         }
+    }
+
+    /// Keep fitted camera looks in `cache`, which the editor shares; without it every render of a
+    /// photo whose edit holds no look fits it again.
+    #[must_use]
+    pub fn with_camera_look_cache(mut self, cache: Option<CameraLookCache>) -> Self {
+        self.disk = self.disk.with_camera_look_cache(cache);
+        self
     }
 
     /// Make AI masks with the models of `provider`; without it `add_mask` is refused.
@@ -268,7 +277,7 @@ impl PhotoHost for HeadlessHost {
             backend: self.export_backend,
             recipe: RecipeSource::Sidecar,
             noise_cache: None,
-            camera_look_cache: None,
+            camera_look_cache: self.disk.camera_look_cache().cloned(),
             upscaler: None,
             credits: settings::load(self.config_directory.as_deref())
                 .settings

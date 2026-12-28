@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use rohditor_core::{CancellationToken, CpuPipeline, LutSet, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
+use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::{self, NewStyleSkill, StyleSkill, StyleSkills};
@@ -167,6 +168,14 @@ impl LiveHost {
     #[must_use]
     pub fn with_shared_render_options(mut self, options: Arc<Mutex<RenderOptions>>) -> Self {
         self.disk = self.disk.with_shared_render_options(options);
+        self
+    }
+
+    /// Keep fitted camera looks in `cache`, which the editor shares; without it every render of a
+    /// photo whose edit holds no look fits it again.
+    #[must_use]
+    pub fn with_camera_look_cache(mut self, cache: Option<CameraLookCache>) -> Self {
+        self.disk = self.disk.with_camera_look_cache(cache);
         self
     }
 

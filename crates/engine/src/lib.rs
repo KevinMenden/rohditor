@@ -13,7 +13,7 @@
 pub mod albums;
 pub mod autosave;
 pub mod batch_export;
-mod camera_look;
+pub mod camera_look;
 pub mod camera_look_cache;
 pub mod camera_profiles;
 pub mod catalog;

@@ -212,6 +212,7 @@ impl AgentBridge {
                 )
                 .with_shared_render_options(Arc::clone(&self.render_options))
                 .with_config_directory(session.config_directory().map(Path::to_path_buf))
+                .with_camera_look_cache(session.camera_look_cache().cloned())
                 .with_mask_models(session.mask_models());
                 match SocketServer::start(socket.to_path_buf(), Arc::new(host)) {
                     Ok(server) => self.server = Some(server),
