@@ -101,6 +101,7 @@ void main() {
           sync: sync,
           thumbnails: Thumbnails('/thumbs'),
           onChanged: (photo) => changed.add(photo.name),
+          tileOf: (_) => null,
         ),
       ),
     );
