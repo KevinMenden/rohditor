@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueNom,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -478445329;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -701005521;
 
 // Section: executor
 
@@ -607,6 +607,48 @@ fn wire__crate__open_photo__OpenPhoto_render_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         crate::open_photo::OpenPhoto::render(&*api_that_guard, api_long_edge)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__open_photo__OpenPhoto_render_original_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    that: impl CstDecode<
+        RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<OpenPhoto>>,
+    >,
+    long_edge: impl CstDecode<u32>,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::DcoCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "OpenPhoto_render_original",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let api_that = that.cst_decode();
+            let api_long_edge = long_edge.cst_decode();
+            move |context| {
+                transform_result_dco::<_, _, String>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::open_photo::OpenPhoto::render_original(
+                        &*api_that_guard,
+                        api_long_edge,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -3057,6 +3099,15 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_render_original(
+        port_: i64,
+        that: usize,
+        long_edge: u32,
+    ) {
+        wire__crate__open_photo__OpenPhoto_render_original_impl(port_, that, long_edge)
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_rohditor_mobile_wire__crate__open_photo__OpenPhoto_reset_adjustment(
         that: usize,
         adjustment: i32,
@@ -4073,6 +4124,15 @@ mod web {
         long_edge: u32,
     ) {
         wire__crate__open_photo__OpenPhoto_render_impl(port_, that, long_edge)
+    }
+
+    #[wasm_bindgen]
+    pub fn wire__crate__open_photo__OpenPhoto_render_original(
+        port_: flutter_rust_bridge::for_generated::MessagePort,
+        that: flutter_rust_bridge::for_generated::wasm_bindgen::JsValue,
+        long_edge: u32,
+    ) {
+        wire__crate__open_photo__OpenPhoto_render_original_impl(port_, that, long_edge)
     }
 
     #[wasm_bindgen]

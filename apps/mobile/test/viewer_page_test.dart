@@ -10,6 +10,7 @@ import 'package:rohditor_mobile/edit/adjustment_format.dart';
 import 'package:rohditor_mobile/edit/dial.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
+import 'package:rohditor_mobile/viewer/hold_detector.dart';
 import 'package:rohditor_mobile/viewer/viewer_page.dart';
 
 import 'fake_rust.dart';
@@ -313,6 +314,166 @@ void main() {
     await tester.pumpAndSettle();
     return rust.opened.single;
   }
+
+  group('holding the photo', () {
+    const original = _fitted - 5;
+    const edited = _fitted - 3;
+
+    int? shownWidth(WidgetTester tester) =>
+        tester.widget<RawImage>(find.byType(RawImage)).image?.width;
+
+    /// Put a finger down and keep it still for long enough.
+    Future<TestGesture> hold(WidgetTester tester) async {
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byType(InteractiveViewer)),
+      );
+      await tester.pump(holdDelay);
+      await tester.pump();
+      return finger;
+    }
+
+    /// Give a render the time to be decoded and shown.
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        for (var tries = 0; tries < 10; tries++) {
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pump();
+    }
+
+    testWidgets('shows the original until the finger is lifted', (
+      tester,
+    ) async {
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      final before = photoRect(tester);
+      final photo = rust.opened.single;
+
+      var finger = await hold(tester);
+      await settle(tester);
+      expect(shownWidth(tester), original);
+      expect(find.text('Original'), findsOneWidget);
+      expect(photoRect(tester), before);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(shownWidth(tester), edited);
+      expect(find.text('Original'), findsNothing);
+      expect(find.text('Edit').hitTestable(), findsOneWidget, reason: 'no tap');
+
+      // It is there at once the second time.
+      finger = await hold(tester);
+      expect(shownWidth(tester), original);
+      expect(photo.renderedOriginals, [_fitted]);
+
+      // Until the system runs out of memory.
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      expect(shownWidth(tester), edited);
+      await finger.up();
+      finger = await hold(tester);
+      await settle(tester);
+      expect(shownWidth(tester), original);
+      expect(photo.renderedOriginals, [_fitted, _fitted]);
+      await finger.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('works while editing', (tester) async {
+      final photo = await showDial(tester);
+      await tester.drag(find.byType(Dial), const Offset(-60, 0));
+      await tester.pumpAndSettle();
+      await settle(tester);
+      final finger = await hold(tester);
+      await settle(tester);
+      expect(shownWidth(tester), original);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(shownWidth(tester), edited);
+      expect(photo.exposure, greaterThan(0));
+      expect(rust.written, hasLength(1));
+    });
+
+    testWidgets('a finger that moves or a second one shows the edit', (
+      tester,
+    ) async {
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      final photo = rust.opened.single;
+      final center = tester.getCenter(find.byType(InteractiveViewer));
+
+      // Too early for a hold.
+      var finger = await tester.startGesture(center);
+      await finger.moveBy(const Offset(0, 30));
+      await tester.pump(holdDelay * 2);
+      await finger.up();
+      finger = await tester.startGesture(center);
+      var second = await tester.startGesture(center + const Offset(40, 0));
+      await tester.pump(holdDelay * 2);
+      await second.up();
+      await tester.pump(holdDelay * 2);
+      await finger.up();
+      expect(photo.renderedOriginals, isEmpty);
+
+      // Both also end a hold, and then zoom and move the photo.
+      finger = await hold(tester);
+      await settle(tester);
+      expect(shownWidth(tester), original);
+      second = await tester.startGesture(center + const Offset(40, 0));
+      await tester.pump();
+      expect(shownWidth(tester), edited);
+      for (var step = 0; step < 5; step++) {
+        await second.moveBy(const Offset(20, 0));
+        await tester.pump();
+      }
+      await second.up();
+      await finger.up();
+      await tester.pump();
+      expect(scale(tester), greaterThan(1.5));
+      await waitForRender(tester, 2560);
+
+      finger = await hold(tester);
+      expect(shownWidth(tester), original);
+      final left = photoRect(tester).left;
+      for (var step = 0; step < 5; step++) {
+        await finger.moveBy(const Offset(-20, 0));
+        await tester.pump();
+      }
+      expect(find.text('Original'), findsNothing);
+      expect(photoRect(tester).left, lessThan(left));
+      await finger.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('an original that is ready too late is not shown', (
+      tester,
+    ) async {
+      await show(tester);
+      await waitForRender(tester, _fitted);
+      final photo = rust.opened.single;
+      final render = photo.hold = Completer<void>();
+      final finger = await hold(tester);
+      expect(shownWidth(tester), edited);
+      expect(find.text('Original'), findsNothing);
+      await finger.up();
+      render.complete();
+      await settle(tester);
+      expect(shownWidth(tester), edited);
+
+      final again = await hold(tester);
+      expect(shownWidth(tester), original);
+      expect(photo.renderedOriginals, [_fitted]);
+
+      // A sync brings another edit, whose original may be cropped differently.
+      rust.outdated = true;
+      sync.bringPhotos();
+      await tester.pumpAndSettle();
+      expect(find.text('Original'), findsNothing);
+      await again.up();
+      await tester.pumpAndSettle();
+    });
+  });
 
   VoidCallback? pressed(WidgetTester tester, String tooltip) => tester
       .widget<IconButton>(

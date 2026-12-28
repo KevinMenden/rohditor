@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use rohditor_core::{
-    CancellationToken, OutputPolicy, PipelineError, render_from_smart_preview,
+    CancellationToken, OutputPolicy, PipelineError, before_recipe, render_from_smart_preview,
     smart_preview_dimensions, unedited_recipe,
 };
 use rohditor_edit::EditRecipe;
@@ -107,11 +107,25 @@ impl OpenPhoto {
         self.dimensions
     }
 
+    /// The **Before** of the photo, against its default recipe as on the desktop. Nothing that the
+    /// phone can change is in it, so it stays the same while the photo is open.
+    fn original_recipe(&self) -> EditRecipe {
+        before_recipe(locked(&self.history).recipe(), self.defaults.clone())
+    }
+
     pub(crate) fn render_rgb(&self, long_edge: u32) -> Result<DisplayRgbImage<u8>, PhotoError> {
         let recipe = locked(&self.history).recipe().clone();
+        self.render_recipe(&recipe, long_edge)
+    }
+
+    fn render_recipe(
+        &self,
+        recipe: &EditRecipe,
+        long_edge: u32,
+    ) -> Result<DisplayRgbImage<u8>, PhotoError> {
         Ok(render_from_smart_preview(
             &self.preview,
-            &recipe,
+            recipe,
             long_edge as usize,
             OutputPolicy::default(),
             &self.lut.set,
@@ -120,15 +134,11 @@ impl OpenPhoto {
     }
 
     pub(crate) fn render_rgba(&self, long_edge: u32) -> Result<RenderedPhoto, PhotoError> {
-        let started = Instant::now();
-        let image = self.render_rgb(long_edge)?;
-        let rgba = to_rgba(&image)?;
-        Ok(RenderedPhoto {
-            width: image.width() as u32,
-            height: image.height() as u32,
-            rgba,
-            render_micros: u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX),
-        })
+        timed_rgba(|| self.render_rgb(long_edge))
+    }
+
+    pub(crate) fn render_original_rgba(&self, long_edge: u32) -> Result<RenderedPhoto, PhotoError> {
+        timed_rgba(|| self.render_recipe(&self.original_recipe(), long_edge))
     }
 
     pub(crate) const fn lock_reason(&self) -> Option<EditLock> {
@@ -185,6 +195,21 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The image of `render` for Dart, with the time it took.
+fn timed_rgba(
+    render: impl FnOnce() -> Result<DisplayRgbImage<u8>, PhotoError>,
+) -> Result<RenderedPhoto, PhotoError> {
+    let started = Instant::now();
+    let image = render()?;
+    let rgba = to_rgba(&image)?;
+    Ok(RenderedPhoto {
+        width: image.width() as u32,
+        height: image.height() as u32,
+        rgba,
+        render_micros: u32::try_from(started.elapsed().as_micros()).unwrap_or(u32::MAX),
+    })
+}
+
 /// Opaque RGBA rows, the layout Flutter draws.
 fn to_rgba(image: &DisplayRgbImage<u8>) -> Result<Vec<u8>, ImageError> {
     let row = image.width() * 3;
@@ -210,8 +235,8 @@ mod tests {
     use rohditor_lut::{content_hash, shared_lut_path};
     use rohditor_sidecar::marks::{ColorLabel, PhotoMarks, PickFlag};
     use rohditor_sidecar::{
-        CHANGED_EDIT_NAME, load_edit, load_marks, load_recipe, load_snapshots, save_recipe,
-        sidecar_path, update_marks,
+        CHANGED_EDIT_NAME, create_copy, load_edit, load_marks, load_recipe, load_snapshots,
+        save_recipe, sidecar_path, update_marks,
     };
 
     use super::*;
@@ -430,6 +455,77 @@ mod tests {
             assert_eq!(saved.light.exposure_ev, exposure as f32);
             assert_eq!(saved.lut.as_ref(), Some(&look));
         }
+    }
+
+    /// The largest difference of a byte.
+    fn furthest(a: &RenderedPhoto, b: &RenderedPhoto) -> Option<u8> {
+        assert_eq!((a.width, a.height), (b.width, b.height));
+        let pairs = a.rgba.iter().zip(&b.rgba);
+        pairs.map(|(a, b)| a.abs_diff(*b)).max()
+    }
+
+    #[test]
+    fn the_original_keeps_the_crop_and_rotation_but_not_the_edit() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let mut edit = desktop_edit();
+        edit.geometry.straighten_degrees = 3.0;
+        edit.geometry.crop = Some(NormalizedCropRect {
+            left: 0.2,
+            top: 0.2,
+            right: 0.8,
+            bottom: 0.6,
+        });
+        save_recipe(&id, &edit).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+
+        let original = photo.original_recipe();
+        assert_eq!(original.geometry, edit.geometry);
+        // Already in the pixels of the smart preview.
+        assert_eq!(original.noise_reduction, edit.noise_reduction);
+        assert_eq!(original.light, photo.defaults.light);
+        assert_eq!(original.color, photo.defaults.color);
+        assert_eq!(original.presence, photo.defaults.presence);
+        assert!(original.local.layers.is_empty());
+
+        let before = photo.render_original_rgba(4000).expect("render");
+        assert_eq!((before.width, before.height), photo.dimensions());
+        photo.drag(Adjustment::Exposure, 2.0);
+        assert_eq!(photo.original_recipe(), original);
+        let edited = photo.render_rgba(4000).expect("render");
+        assert!(mean(&edited) > mean(&before) + 5.0);
+    }
+
+    #[test]
+    fn a_virtual_copy_has_an_original_with_its_own_crop() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        save_recipe(&id, &default_recipe(None)).expect("save");
+        let copy = create_copy(&id).expect("copy");
+        save_recipe(&copy, &desktop_edit()).expect("save");
+
+        let photo = OpenPhoto::load(&id).expect("open");
+        let copy = OpenPhoto::load(&copy).expect("open");
+        assert_eq!(copy.original_recipe().geometry, desktop_edit().geometry);
+        assert_ne!(copy.dimensions(), photo.dimensions());
+        let original = copy.render_original_rgba(4000).expect("render");
+        assert_eq!((original.width, original.height), copy.dimensions());
+    }
+
+    #[test]
+    fn the_original_of_an_unedited_photo_looks_the_same() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_unedited_smart_preview(&id, Some(0.25));
+        let photo = OpenPhoto::load(&id).expect("open");
+        assert_eq!(photo.original_recipe().noise_reduction.chroma, 0.25);
+        let shown = photo.render_rgba(4000).expect("render");
+        let original = photo.render_original_rgba(4000).expect("render");
+        // The original has the camera's white balance as a temperature and tint.
+        let furthest = furthest(&shown, &original);
+        assert!(furthest <= Some(1), "{furthest:?}");
     }
 
     #[test]
