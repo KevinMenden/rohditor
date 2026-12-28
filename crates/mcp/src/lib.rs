@@ -56,7 +56,7 @@ pub use headless::HeadlessHost;
 pub use host::{
     AGENT_LABEL_PREFIX, ChangedEdits, ExportRequest, HistoryOutcome, HostError, ListedPreset,
     PhotoEdits, PhotoEntry, PhotoHost, PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
-    is_agent_step,
+    RenderedPhoto, is_agent_step,
 };
 pub use info::{Marks, PhotoInfo, PhotoList, PhotoSummary};
 pub use live::{LiveApp, LiveAppState, LiveApplyOutcome, LiveDocumentSnapshot, LiveHost};

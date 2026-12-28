@@ -10,14 +10,13 @@ use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::{self, NewStyleSkill, StyleSkill, StyleSkills};
-use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 use rohditor_sidecar::{PhotoId, load_marks};
 
 use crate::disk::{DiskStore, checkpoint, sidecar_unreadable};
 use crate::host::{
     ChangedEdits, HistoryOutcome, HostError, PhotoEdits, PhotoHost, PhotoListing, PhotoRecord,
-    PresetListing, PreviewVariant,
+    PresetListing, PreviewVariant, RenderedPhoto,
 };
 use crate::jpeg::fit_long_edge;
 use crate::photo_path::{photo_path, same_photo};
@@ -296,10 +295,13 @@ impl PhotoHost for LiveHost {
         variant: PreviewVariant,
         max_long_edge: usize,
         cancel: &CancellationToken,
-    ) -> Result<DisplayRgbImage<u8>, HostError> {
+    ) -> Result<RenderedPhoto, HostError> {
         let id = self.resolve_photo(photo)?;
-        let image = match variant {
-            PreviewVariant::Camera => self.disk.camera_preview(id.path())?,
+        let mut rendered = match variant {
+            PreviewVariant::Camera => RenderedPhoto {
+                image: self.disk.camera_preview(id.path())?,
+                camera_tone: None,
+            },
             PreviewVariant::Edited | PreviewVariant::Unedited | PreviewVariant::Mask { .. } => {
                 if let Some(doc) = self.active_matching(&id)? {
                     let recipe = match variant {
@@ -326,8 +328,10 @@ impl PhotoHost for LiveHost {
                 }
             }
         };
-        fit_long_edge(image, max_long_edge)
-            .map_err(|error| HostError::failed("could not scale the preview of", id.path(), error))
+        rendered.image = fit_long_edge(rendered.image, max_long_edge).map_err(|error| {
+            HostError::failed("could not scale the preview of", id.path(), error)
+        })?;
+        Ok(rendered)
     }
 
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {

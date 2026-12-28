@@ -23,6 +23,7 @@ use rohditor_sidecar::{PhotoId, SidecarError, load_marks, load_recipe, save_reci
 
 use crate::host::{
     ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoListing, PhotoRecord, PreviewVariant,
+    RenderedPhoto,
 };
 use crate::masks::{MaskModels, mask_proxy, render_with_mask, segment};
 use crate::photo_path::photo_path;
@@ -231,7 +232,7 @@ impl DiskStore {
         recipe_override: Option<EditRecipe>,
         max_long_edge: usize,
         cancel: &CancellationToken,
-    ) -> Result<DisplayRgbImage<u8>, HostError> {
+    ) -> Result<RenderedPhoto, HostError> {
         self.develop_with(id, variant, recipe_override, cancel, |frame, recipe| {
             self.render_frame(id, frame, recipe, variant, max_long_edge, cancel)
         })
@@ -282,7 +283,7 @@ impl DiskStore {
         variant: PreviewVariant,
         max_long_edge: usize,
         cancel: &CancellationToken,
-    ) -> Result<DisplayRgbImage<u8>, HostError> {
+    ) -> Result<RenderedPhoto, HostError> {
         let path = id.path();
         let mut recipe = recipe.clone();
         fit_missing_look(
@@ -296,6 +297,7 @@ impl DiskStore {
         );
         checkpoint(cancel)?;
         let recipe = &recipe;
+        let camera_tone = recipe.rendering.camera_tone.clone();
         let options = PreviewOptions {
             render: self.render_options(),
             max_long_edge,
@@ -305,14 +307,18 @@ impl DiskStore {
         let PreviewVariant::Mask { layer } = variant else {
             let rendered =
                 (pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
-            return Ok(rendered.image);
+            return Ok(RenderedPhoto {
+                image: rendered.image,
+                camera_tone,
+            });
         };
-        render_with_mask(&pipeline, frame, recipe, options, layer, cancel)
+        let image = render_with_mask(&pipeline, frame, recipe, options, layer, cancel)
             .map_err(develop_failed)?
             .ok_or_else(|| HostError::NoMaskLayer {
                 path: photo_path(id),
                 layer,
-            })
+            })?;
+        Ok(RenderedPhoto { image, camera_tone })
     }
 
     /// The LUT of `recipe`, if it is installed now: the editor may have installed or removed

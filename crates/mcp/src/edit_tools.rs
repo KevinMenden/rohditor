@@ -498,8 +498,8 @@ fn auto_tone_photo(
     // and the change are separate steps, so a recipe changed in between (by another call, or
     // by the editor) is left as it is rather than given values for a histogram it no longer has.
     let measured = host.edits(path, cancel)?;
-    let image = host.render(path, PreviewVariant::Edited, STATS_LONG_EDGE, cancel)?;
-    let histogram = Histogram::from_display_rgb8(&image);
+    let rendered = host.render(path, PreviewVariant::Edited, STATS_LONG_EDGE, cancel)?;
+    let histogram = Histogram::from_display_rgb8(&rendered.image);
     let luts = host.luts(measured.recipe());
     let mut note = None;
     let mut change = |edits: &PhotoEdits| {
@@ -507,10 +507,16 @@ fn auto_tone_photo(
             note = Some(EDITS_CHANGED_NOTE.to_owned());
             return edits.recipe().clone();
         }
-        auto_tone(edits.recipe(), &histogram, &luts).unwrap_or_else(|| {
+        // Worked out with the camera look of the render, which the edit itself may not hold and
+        // does not get here.
+        let mut shown = edits.recipe().clone();
+        (shown.rendering.camera_tone).clone_from(&rendered.camera_tone);
+        let Some(mut next) = auto_tone(&shown, &histogram, &luts) else {
             note = Some(NO_MIDTONES_NOTE.to_owned());
-            edits.recipe().clone()
-        })
+            return edits.recipe().clone();
+        };
+        (next.rendering.camera_tone).clone_from(&edits.recipe().rendering.camera_tone);
+        next
     };
     let label = format!("{AGENT_LABEL_PREFIX}auto tone");
     let result = host.change_recipe(path, &label, &mut change, cancel)?;

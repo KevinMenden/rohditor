@@ -16,7 +16,9 @@ use rohditor_raw::{
 };
 use rohditor_sidecar::{PhotoId, load_recipe, save_recipe};
 
-use super::{BLACK, Shoot, fixture_info};
+use serde_json::json;
+
+use super::{BLACK, Shoot, call, connect, fixture_info, structured};
 use crate::{ExportRequest, HeadlessHost, PhotoHost, PreviewVariant, Roots};
 
 /// Landscape, and the size of both the sensor and the camera JPEG.
@@ -111,7 +113,7 @@ fn ramp_host(shoot: &Shoot, cache: Option<CameraLookCache>) -> (HeadlessHost, Ar
 fn pixels(host: &HeadlessHost, photo: &str, variant: PreviewVariant) -> Vec<u8> {
     let cancel = CancellationToken::new();
     let image = host.render(Path::new(photo), variant, 192, &cancel);
-    image.unwrap().data().to_vec()
+    image.unwrap().image.data().to_vec()
 }
 
 /// The look in the recipe that `photo` was exported with.
@@ -174,4 +176,34 @@ fn a_look_is_fitted_once_and_only_for_the_matched_profile() {
     assert_eq!(pixels(&host, "b.ARW", PreviewVariant::Unedited), first);
     assert!(exported_look(&host, "b.ARW").is_some());
     assert_eq!(previews.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_tone_solves_with_the_look_it_was_measured_with() {
+    let shoot = Shoot::new();
+    let (host, _) = ramp_host(&shoot, None);
+    let id = |name: &str| PhotoId::original(shoot.root.join(name));
+    let edits = host.edits(Path::new("b.ARW"), &CancellationToken::new());
+    let mut with_look = edits.unwrap().defaults;
+    with_look.rendering.camera_tone = exported_look(&host, "b.ARW");
+    assert!(with_look.rendering.camera_tone.is_some());
+    save_recipe(&id("day2/c.ARW"), &with_look).unwrap();
+
+    let client = connect(Arc::new(host)).await;
+    let photos = json!({"paths": ["b.ARW", "day2/c.ARW"]});
+    let results = structured(call(&client, "auto_adjust", photos).await);
+    let [without, with] = [0, 1].map(|index| &results["photos"][index]);
+    assert_eq!(without["changed"], true, "{results}");
+    assert_eq!(without["values"], with["values"]);
+
+    // The edit is saved without the look, and one that holds a look keeps it.
+    let look = |name| {
+        load_recipe(&id(name))
+            .unwrap()
+            .unwrap()
+            .rendering
+            .camera_tone
+    };
+    assert_eq!(look("b.ARW"), None);
+    assert_eq!(look("day2/c.ARW"), with_look.rendering.camera_tone);
 }

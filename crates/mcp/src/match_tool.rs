@@ -141,7 +141,9 @@ fn tones(
     path: &Path,
     cancel: &CancellationToken,
 ) -> Result<LuminanceHistogram, HostError> {
-    let image = host.render(path, PreviewVariant::Edited, STATS_LONG_EDGE, cancel)?;
+    let image = host
+        .render(path, PreviewVariant::Edited, STATS_LONG_EDGE, cancel)?
+        .image;
     Ok(luminance_histogram(&image, CropRect::full(&image)))
 }
 

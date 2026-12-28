@@ -11,14 +11,13 @@ use rohditor_core::{CancellationToken, LutSet};
 use rohditor_edit::{CameraProfileSelection, EditRecipe, RecipeSection, WhiteBalance};
 use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::presets::Preset;
-use rohditor_image::DisplayRgbImage;
 use rohditor_sidecar::{load_recipe, sidecar_path};
 use serde_json::{Value, json};
 
 use super::{Shoot, call, connect, error_text, structured};
 use crate::{
     ChangedEdits, ExportRequest, HeadlessHost, HostError, PARAMETERS_URI, PhotoEdits, PhotoHost,
-    PhotoListing, PhotoRecord, PresetListing, PreviewVariant,
+    PhotoListing, PhotoRecord, PresetListing, PreviewVariant, RenderedPhoto,
 };
 
 /// The entry for `name` in a `get_edits` report.
@@ -434,15 +433,15 @@ impl PhotoHost for ChangingHost {
         variant: PreviewVariant,
         max_long_edge: usize,
         cancel: &CancellationToken,
-    ) -> Result<DisplayRgbImage<u8>, HostError> {
-        let image = self.0.render(photo, variant, max_long_edge, cancel)?;
+    ) -> Result<RenderedPhoto, HostError> {
+        let rendered = self.0.render(photo, variant, max_long_edge, cancel)?;
         let mut brighten = |edits: &PhotoEdits| {
             let mut recipe = edits.recipe().clone();
             recipe.light.exposure_ev += 0.5;
             recipe
         };
         self.0.change_recipe(photo, "test", &mut brighten, cancel)?;
-        Ok(image)
+        Ok(rendered)
     }
 
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {

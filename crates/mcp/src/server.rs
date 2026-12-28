@@ -221,6 +221,7 @@ impl PhotoServer {
         let path = request.path.clone();
         let image = blocking(move |cancel| {
             host.render(Path::new(&path), preview, long_edge as usize, cancel)
+                .map(|photo| photo.image)
         })
         .await?;
         let jpeg = encode_jpeg(&image).map_err(|error| error.to_string())?;
@@ -259,6 +260,7 @@ impl PhotoServer {
                 STATS_LONG_EDGE,
                 cancel,
             )
+            .map(|photo| photo.image)
         })
         .await?;
         let histogram = Histogram::from_display_rgb8(&image);
