@@ -149,7 +149,7 @@ impl Model {
             plugin_adjustments: session.plugins().adjustments(),
             changing_snapshots: session.changing_snapshots(),
             default_demosaic,
-            demosaic_warning: demosaic.warning,
+            demosaic_warning: demosaic.warning.filter(|_| !linear),
             neural: demosaic.algorithm == DemosaicAlgorithm::Neural && !linear,
             linear,
         }

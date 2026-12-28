@@ -74,8 +74,8 @@ pub struct OtherEdits {
     pub lut: Option<LutSummary>,
     /// The highlight reconstruction method: `clip`, `off` or `opposed`.
     pub highlight_method: &'static str,
-    /// The demosaic the photo is developed with: `mhc`, `rcd`, `amaze` or `neural`; absent when
-    /// it follows the app's setting.
+    /// The demosaic the edit names: `mhc`, `rcd`, `amaze` or `neural` (without a loaded neural
+    /// model, AMaZE is used instead); absent when it follows the app's setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub demosaic: Option<&'static str>,
     /// The points of the luminance tone curve, as `[input, output]` from 0 to 1; absent when

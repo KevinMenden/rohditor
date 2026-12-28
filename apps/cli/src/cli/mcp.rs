@@ -45,7 +45,10 @@ pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
     );
     // For the photos whose edit asks for it; without a model they use another demosaic.
     let neural =
-        load_installed_with_plugins(directories.data.as_deref(), &settings, plugins.models()).ok();
+        load_installed_with_plugins(directories.data.as_deref(), &settings, plugins.models())
+            // Standard output carries the protocol.
+            .inspect_err(|error| eprintln!("neural demosaic unavailable: {error}"))
+            .ok();
     let camera_looks = directories.camera_look_cache().map(CameraLookCache::new);
     let host = HeadlessHost::new(
         roots,
