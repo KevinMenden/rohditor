@@ -712,7 +712,7 @@ fn source_scale_request_returns_full_crop_and_marks_one_to_one_diagnostics() {
     assert_eq!((event.1.width, event.1.height), (4, 4));
     assert_eq!(event.2.resolution, PreviewResolution::SourceScale);
     assert_eq!(event.2.algorithm, DemosaicAlgorithm::Amaze);
-    assert_eq!(event.2.cache_resident_bytes, 0);
+    assert!(event.2.cache_resident_bytes > 0);
 }
 
 fn open_job(document_id: u64) -> OpenJob {

@@ -137,20 +137,7 @@ impl PreviewCache {
     /// keys' lane whose explicit key no longer matches. The hits include the
     /// levels of the other lane that the request can reuse.
     pub fn prepare(&mut self, keys: &PreviewCacheKeys, frame: &Arc<RawFrame>) -> PreviewCacheHits {
-        let decoded = self
-            .decoded
-            .as_ref()
-            .is_some_and(|entry| entry.key == keys.decoded);
-        if !decoded {
-            self.spatial.clear_images();
-            self.decoded = Some(DecodedEntry {
-                key: keys.decoded.clone(),
-                frame: Arc::clone(frame),
-            });
-            self.local_detail.clear();
-            self.lanes = Default::default();
-        }
-
+        let decoded = self.prepare_decoded(keys, frame);
         let hits = PreviewCacheHits {
             decoded,
             reconstructed: self.reconstructed(keys).is_some(),
@@ -194,6 +181,56 @@ impl PreviewCache {
             own.adjusted = None;
         }
         hits
+    }
+
+    /// Install the current decoded source key and evict everything if it was another one. Returns
+    /// whether it was the same. The levels of the lanes stay, whatever their settings.
+    fn prepare_decoded(&mut self, keys: &PreviewCacheKeys, frame: &Arc<RawFrame>) -> bool {
+        let decoded = self
+            .decoded
+            .as_ref()
+            .is_some_and(|entry| entry.key == keys.decoded);
+        if !decoded {
+            self.spatial.clear_images();
+            self.decoded = Some(DecodedEntry {
+                key: keys.decoded.clone(),
+                frame: Arc::clone(frame),
+            });
+            self.local_detail.clear();
+            self.lanes = Default::default();
+        }
+        decoded
+    }
+
+    /// The reconstruction for a CPU source-scale preview, from the camera source and capture that
+    /// the fit view uses too. `keys` are those of `options`, which ask for the size of the source.
+    /// The levels of the lanes stay for the return to the fit view, and the result is not kept.
+    ///
+    /// `None` when the camera source cannot stay in memory next to a render of `render_bytes`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_source_scale(
+        &mut self,
+        pipeline: &CpuPipeline,
+        frame: &Arc<RawFrame>,
+        recipe: &EditRecipe,
+        options: PreviewOptions,
+        keys: &PreviewCacheKeys,
+        render_bytes: usize,
+        cancellation: &rohditor_core::CancellationToken,
+    ) -> Result<Option<ReconstructedPreview>, rohditor_core::PipelineError> {
+        self.prepare_decoded(keys, frame);
+        self.workspace = CpuPreviewWorkspace::default();
+        let retained = self
+            .resident_bytes()
+            .saturating_sub(self.spatial.resident_bytes());
+        if !self
+            .spatial
+            .fits_source_scale(frame, recipe, render_bytes, retained)
+        {
+            return Ok(None);
+        }
+        self.prepare_spatial(pipeline, frame, recipe, options, keys, false, cancellation)
+            .map(Some)
     }
 
     /// Drop the levels of `lane`, for instance when a comparison ends. The

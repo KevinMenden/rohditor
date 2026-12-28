@@ -174,6 +174,45 @@ impl SpatialCache {
             + self.neural.as_ref().map_or(0, |n| n.source.buffer_bytes())
     }
 
+    /// Whether a camera source of `bytes` may stay in memory next to `retained_bytes` of other
+    /// buffers. Reserves room for reference capture scratch, copy-on-write completion, optics, and
+    /// existing preview buffers.
+    fn retains(bytes: usize, retained_bytes: usize) -> bool {
+        bytes
+            .checked_mul(6)
+            .and_then(|n| n.checked_add(retained_bytes))
+            .is_some_and(|n| n <= rohditor_core::CPU_WORKING_SET_LIMIT_BYTES)
+            && bytes <= CACHE_BUDGET / 2
+    }
+
+    /// Whether a CPU source-scale preview can start from a kept camera source: the sources stay in
+    /// memory next to `retained_bytes` of other buffers, also while the preview renders with
+    /// `render_bytes`.
+    pub fn fits_source_scale(
+        &self,
+        frame: &RawFrame,
+        recipe: &EditRecipe,
+        render_bytes: usize,
+        retained_bytes: usize,
+    ) -> bool {
+        let source = (frame.info.width)
+            .saturating_mul(frame.info.height)
+            .saturating_mul(3 * size_of::<f32>());
+        let neural = self.neural.as_ref().map_or(0, |n| n.source.buffer_bytes());
+        let retained = retained_bytes.saturating_add(neural);
+        // The capture shares the camera source's image while no detail setting changes it.
+        let images = if rohditor_core::detail_is_active(recipe) {
+            2
+        } else {
+            1
+        };
+        let rendering = source
+            .saturating_mul(images)
+            .saturating_add(retained)
+            .saturating_add(render_bytes);
+        Self::retains(source, retained) && rendering <= rohditor_core::CPU_WORKING_SET_LIMIT_BYTES
+    }
+
     /// Whether the neural camera source for `key` is ready.
     pub fn has_neural(&self, key: &NeuralKey) -> bool {
         self.neural
@@ -240,14 +279,7 @@ impl SpatialCache {
             self.captured = None;
         }
 
-        // Reserve room for reference capture scratch, copy-on-write completion,
-        // optics, and existing preview buffers before retaining full images.
-        let bytes = source.buffer_bytes();
-        let retain = bytes
-            .checked_mul(6)
-            .and_then(|n| n.checked_add(retained_bytes))
-            .is_some_and(|n| n <= rohditor_core::CPU_WORKING_SET_LIMIT_BYTES)
-            && bytes <= CACHE_BUDGET / 2;
+        let retain = Self::retains(source.buffer_bytes(), retained_bytes);
         if !retain {
             self.source = None;
             self.captured = None;
@@ -794,6 +826,21 @@ mod tests {
         );
         assert!(cache.gpu_captured.is_none());
         assert!(cache.sensor_source.is_none());
+    }
+
+    #[test]
+    fn source_scale_starts_from_a_kept_source_only_while_everything_fits() {
+        const GIB: usize = 1 << 30;
+        let mut frame = crate::preview_cache::test_support::frame();
+        let mut fits = |megapixels: usize, render_bytes, retained_bytes| {
+            (frame.info.width, frame.info.height) = (1_000, megapixels * 1_000);
+            let recipe = EditRecipe::default();
+            SpatialCache::default().fits_source_scale(&frame, &recipe, render_bytes, retained_bytes)
+        };
+        assert!(fits(24, GIB / 2, GIB / 4));
+        assert!(!fits(24, 2 * GIB, 0), "the render needs the room");
+        assert!(!fits(24, 0, GIB), "the other buffers need the room");
+        assert!(!fits(61, 0, 0));
     }
 }
 

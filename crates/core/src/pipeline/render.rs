@@ -5,7 +5,7 @@ use super::local_detail;
 use super::memory::{LocalWorkHeld, memory_estimate};
 use super::prepare::{
     CpuPreviewWorkspace, DemosaicedBase, ReconstructedPreview, prepare_base,
-    prepare_demosaiced_preview, validate_base_recipe,
+    prepare_demosaiced_preview, prepare_demosaiced_preview_owned, validate_base_recipe,
 };
 use super::timings::StageTimings;
 use super::types::{ExportRenderResult, PreviewOptions, RenderOptions, RenderResult};
@@ -150,7 +150,13 @@ impl CpuPipeline {
             LocalWorkHeld::ThroughOutput,
             &CancellationToken::new(),
         )?;
-        let mut result = render_base(base, recipe, options, &self.assets)?;
+        let mut result = render_base(
+            base,
+            recipe,
+            options.output_policy,
+            &self.assets,
+            &CancellationToken::new(),
+        )?;
         result.timings.total = total_started.elapsed();
         Ok(result)
     }
@@ -371,7 +377,13 @@ impl CpuPipeline {
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
         let base = self.prepare_preview_base(frame, recipe, options, &CancellationToken::new())?;
-        let mut result = render_base(base, recipe, options.render, &self.assets)?;
+        let mut result = render_base(
+            base,
+            recipe,
+            options.render.output_policy,
+            &self.assets,
+            &CancellationToken::new(),
+        )?;
         result.timings.total = total_started.elapsed();
         Ok(result)
     }
@@ -391,7 +403,7 @@ impl CpuPipeline {
         cancellation: &CancellationToken,
     ) -> Result<RenderResult, PipelineError> {
         let total_started = Instant::now();
-        let mut base = prepare_base(
+        let base = prepare_base(
             self,
             frame,
             recipe,
@@ -399,42 +411,58 @@ impl CpuPipeline {
             LocalWorkHeld::ThroughOutput,
             cancellation,
         )?;
-        let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-        let local = base.local_work(recipe, &self.assets.plugins, cancellation)?;
-        let memory = memory_estimate(
-            &base,
-            size_of::<u8>(),
-            geometry,
-            geometry.output_dimensions(),
-            false,
-            local.bytes(),
-            LocalWorkHeld::ThroughOutput,
-        )?;
-        let rendered = render_output(
-            &mut base.image,
-            geometry,
+        let mut result = render_base(
+            base,
             recipe,
-            &local,
-            &self.assets,
             options.output_policy,
-            None,
+            &self.assets,
             cancellation,
         )?;
-        let histogram = Histogram::from_display_rgb8(&rendered.image);
-        base.timings.adjustments = rendered.adjustments;
-        base.timings.output_conversion = rendered.output_conversion;
-        base.timings.total = total_started.elapsed();
-        Ok(RenderResult {
-            image: rendered.image,
-            histogram,
-            timings: base.timings,
-            highlight_diagnostics: base.highlight_diagnostics,
-            detail: base.detail,
-            output_gamut_diagnostics: rendered.gamut_diagnostics,
-            highlight_stats: base.highlight_stats(),
-            optics_provenance: base.optics_provenance.clone(),
-            memory,
-        })
+        result.timings.total = total_started.elapsed();
+        Ok(result)
+    }
+
+    /// [`Self::render_source_scale_preview`] from a reconstruction at the size of the source, so
+    /// a caller that keeps the camera source does not develop it again. Recipes with **Local
+    /// detail** need copies that this does not make: they are refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PipelineError`] when the recipe is invalid or does not match the reconstruction,
+    /// the working set exceeds the configured limit, or the render is cancelled.
+    pub fn render_source_scale_from_reconstruction(
+        &self,
+        reconstructed: ReconstructedPreview,
+        recipe: &EditRecipe,
+        output_policy: OutputPolicy,
+        cancellation: &CancellationToken,
+    ) -> Result<RenderResult, PipelineError> {
+        let started = Instant::now();
+        let preparation = reconstructed.timings;
+        let mut base = prepare_demosaiced_preview_owned(reconstructed, recipe, cancellation)?;
+        base.timings.absorb_preparation(&preparation);
+        let mut result = render_base(base, recipe, output_policy, &self.assets, cancellation)?;
+        result.timings.total = preparation.total + started.elapsed();
+        Ok(result)
+    }
+
+    /// Bytes that the render step of a source-scale preview of `frame` holds at its peak, with the
+    /// RAW, known before anything is allocated. Developing the photo and local detail copies are
+    /// not in it.
+    #[must_use]
+    pub fn source_scale_render_bytes(&self, frame: &RawFrame, recipe: &EditRecipe) -> usize {
+        let (width, height) = (frame.info.width, frame.info.height);
+        let raw = size_of_val(&*frame.mosaic);
+        let display = width.saturating_mul(height).saturating_mul(3);
+        LocalWork::planned_render_bytes(
+            recipe,
+            &self.assets.plugins,
+            (width, height),
+            raw,
+            0,
+            false,
+        )
+        .saturating_add(display)
     }
 
     /// Render full-resolution output samples for a subsequent file export.
@@ -576,12 +604,13 @@ impl CpuPipeline {
 fn render_base(
     mut base: DemosaicedBase,
     recipe: &EditRecipe,
-    options: RenderOptions,
+    output_policy: OutputPolicy,
     assets: &LoadedAssets,
+    cancellation: &CancellationToken,
 ) -> Result<RenderResult, PipelineError> {
     validate_base_recipe(&base, recipe)?;
     let geometry = output_geometry(&base.image, base.source_orientation, recipe)?;
-    let local = base.local_work(recipe, &assets.plugins, &CancellationToken::new())?;
+    let local = base.local_work(recipe, &assets.plugins, cancellation)?;
     let memory = memory_estimate(
         &base,
         size_of::<u8>(),
@@ -598,9 +627,9 @@ fn render_base(
         recipe,
         &local,
         assets,
-        options.output_policy,
+        output_policy,
         None,
-        &CancellationToken::new(),
+        cancellation,
     )?;
     base.timings.adjustments = rendered.adjustments;
     base.timings.output_conversion = rendered.output_conversion;

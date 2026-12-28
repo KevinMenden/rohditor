@@ -1699,16 +1699,8 @@ fn process_source_scale_preview(
         revision = job.ticket.revision
     );
     let _guard = span.enter();
-    if job.backend != PreviewBackend::GpuBase {
-        preview_cache.clear_document(job.photo_id);
-    }
     sink.preview_progress(job.ticket, "Developing full-resolution 1:1 inspection");
-    let result =
-        if job.backend == PreviewBackend::GpuBase && rohditor_core::detail_is_active(&job.recipe) {
-            render_gpu_capture_source_scale(&job, pipeline, preview_cache, cancellation)
-        } else {
-            pipeline.render_source_scale_preview(&job.frame, &job.recipe, options, cancellation)
-        };
+    let result = render_source_scale(&job, pipeline, preview_cache, cancellation);
     match result {
         Ok(result) => {
             let mut diagnostics = WorkerPreviewDiagnostics::new(
@@ -1717,6 +1709,8 @@ fn process_source_scale_preview(
                 options.demosaic,
                 PreviewCacheHits {
                     decoded: true,
+                    // A kept camera source reports no time for its stages.
+                    reconstructed: result.timings.demosaic.is_zero(),
                     ..PreviewCacheHits::default()
                 },
             )
@@ -1773,7 +1767,10 @@ fn process_source_scale_preview(
     }
 }
 
-fn render_gpu_capture_source_scale(
+/// Render the 1:1 image from the camera source that the cache keeps, so an edit after the detail
+/// stage does not develop the RAW again. A photo that is too large for that, or has **Local
+/// detail** (whose full-size copies need the room), is developed from the RAW without the cache.
+fn render_source_scale(
     job: &PreviewJob,
     pipeline: &CpuPipeline,
     preview_cache: &mut PreviewCache,
@@ -1783,40 +1780,34 @@ fn render_gpu_capture_source_scale(
         max_long_edge: job.frame.info.width.max(job.frame.info.height),
         ..job.options
     };
-    let keys = PreviewCacheKeys::new_for_pipeline(
-        job.photo_id,
-        &job.frame,
-        &job.recipe,
-        options,
-        pipeline,
-    )
-    .for_lane(job.ticket.lane);
-    preview_cache.prepare(&keys, &job.frame);
-    let reconstructed = preview_cache.prepare_spatial(
-        pipeline,
-        &job.frame,
-        &job.recipe,
-        options,
-        &keys,
-        true,
-        cancellation,
-    )?;
-    let preparation = reconstructed.timings();
-    let base = pipeline.prepare_preview_base_from_reconstruction(
-        &reconstructed,
-        &job.recipe,
-        cancellation,
-    )?;
-    drop(reconstructed);
-    let mut result = pipeline.render_preview_from_base(
-        &base,
-        &job.recipe,
-        options.render.output_policy,
-        &mut rohditor_core::CpuPreviewWorkspace::default(),
-        cancellation,
-    )?;
-    result.timings.absorb_preparation(&preparation);
-    Ok(result)
+    if rohditor_core::local_detail_variants(&job.recipe).is_empty() {
+        let keys = PreviewCacheKeys::new_for_pipeline(
+            job.photo_id,
+            &job.frame,
+            &job.recipe,
+            options,
+            pipeline,
+        );
+        let reconstructed = preview_cache.prepare_source_scale(
+            pipeline,
+            &job.frame,
+            &job.recipe,
+            options,
+            &keys,
+            pipeline.source_scale_render_bytes(&job.frame, &job.recipe),
+            cancellation,
+        )?;
+        if let Some(reconstructed) = reconstructed {
+            return pipeline.render_source_scale_from_reconstruction(
+                reconstructed,
+                &job.recipe,
+                options.render.output_policy,
+                cancellation,
+            );
+        }
+    }
+    preview_cache.clear_document(job.photo_id);
+    pipeline.render_source_scale_preview(&job.frame, &job.recipe, options.render, cancellation)
 }
 
 fn process_gpu_base(
@@ -2433,3 +2424,7 @@ mod plugin_cache_tests;
 #[cfg(test)]
 #[path = "lut_tests.rs"]
 mod lut_tests;
+
+#[cfg(test)]
+#[path = "source_scale_tests.rs"]
+mod source_scale_tests;
