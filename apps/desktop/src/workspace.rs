@@ -29,6 +29,7 @@ use gpui::{
 
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_engine::batch_export::BatchSummary;
+use rohditor_engine::open_document::file_name;
 use rohditor_engine::tools::{
     CropToolSession, LineTool, MaskToolSession, Picker, ToneTarget, ToolKind,
 };
@@ -310,20 +311,10 @@ impl Workspace {
         let Some(source) = source else {
             return self.toast_failure(Err("Select or open a photo first.".to_owned()), cx);
         };
-        let copy = match rohditor_sidecar::create_copy(&source) {
+        let copy = match self.session.read(cx).create_copy(&source) {
             Ok(copy) => copy,
-            Err(error) => return self.toast_failure(Err(error.to_string()), cx),
+            Err(error) => return self.toast_failure(Err(error), cx),
         };
-        if let Some(recipe) = self
-            .session
-            .read(cx)
-            .document()
-            .filter(|d| d.photo_id() == source && d.is_dirty())
-            .map(|d| d.edits.recipe().clone())
-            && let Err(error) = rohditor_sidecar::save_recipe(&copy, &recipe)
-        {
-            return self.toast_failure(Err(error.to_string()), cx);
-        }
         self.library.update(cx, |library, cx| {
             library.refresh(cx);
             library.select_only(&copy, cx);
@@ -359,9 +350,12 @@ impl Workspace {
                 cx,
             );
         };
-        let label = target
-            .copy_label()
-            .unwrap_or_else(|| "virtual copy".to_owned());
+        // The open photo need not be in the folder shown, so say which file the copy belongs to.
+        let label = format!(
+            "{}, {}",
+            file_name(target.path()),
+            target.copy_label().unwrap_or_default()
+        );
         let (session, library, overlays) = (
             self.session.clone(),
             self.library.clone(),
@@ -999,6 +993,10 @@ impl Render for Workspace {
 impl Workspace {
     pub fn viewport(&self) -> &Entity<Viewport> {
         &self.viewport
+    }
+
+    pub fn overlays(&self) -> &Entity<Overlays> {
+        &self.overlays
     }
 
     pub fn agent_panel(&self) -> &Entity<AgentPanel> {
