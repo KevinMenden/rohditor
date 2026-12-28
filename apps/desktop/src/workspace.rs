@@ -53,8 +53,8 @@ use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{
-    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, PluginCommandFailed, SaveFailed,
-    Session, SettingsPasted,
+    BatchEnded, EditChangedOnDisk, MergeEnded, PluginCommandFailed, SaveFailed, Session,
+    SettingsPasted,
 };
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
@@ -411,26 +411,9 @@ impl Workspace {
     /// Use and save a demosaic algorithm. Neural without a loaded model is refused with a toast,
     /// as the settings dialog does not offer it then.
     fn set_demosaic(&mut self, algorithm: DemosaicAlgorithm, cx: &mut Context<Self>) {
-        let session = self.session.read(cx);
         if algorithm == DemosaicAlgorithm::Neural
-            && let Some(reason) = session.neural_unavailable()
+            && let Some(text) = self.session.read(cx).neural_refusal()
         {
-            let has_demosaic_model = matches!(
-                session.model_install(),
-                Some(ModelInstall::Installed {
-                    role: rohditor_engine::models::ModelRole::Demosaic,
-                    ..
-                })
-            ) || session
-                .models()
-                .for_role(rohditor_engine::models::ModelRole::Demosaic)
-                .next()
-                .is_some();
-            let text = if has_demosaic_model {
-                "Neural can be chosen after Rohditor restarts with the installed model.".to_owned()
-            } else {
-                format!("Neural is unavailable: {reason}. Install a model in the settings.")
-            };
             self.overlays.update(cx, |overlays, cx| {
                 overlays.toast(ToastKind::Error, text, cx);
             });

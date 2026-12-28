@@ -43,8 +43,8 @@ use std::thread;
 use std::time::Duration;
 
 use rohditor_core::{
-    BatchPlanner, CpuPipeline, ExportError, ExportNaming, ExportReport, ExportSettings,
-    NamingError, PhotoNameInfo, PlannedExport, PluginSet, RenderOptions,
+    BatchPlanner, CpuPipeline, DemosaicWarning, ExportError, ExportNaming, ExportReport,
+    ExportSettings, NamingError, PhotoNameInfo, PlannedExport, PluginSet, RenderOptions,
 };
 use rohditor_edit::{EditError, EditRecipe};
 use rohditor_gpu::ExportBackend;
@@ -72,7 +72,11 @@ pub struct BatchRequest {
     /// File names, destination folder and collision policy. Its collision
     /// policy replaces the one in `settings`, so the two can never disagree.
     pub naming: ExportNaming,
+    /// Their demosaic is the default for photos whose edit names no method.
     pub render_options: RenderOptions,
+    /// Develop every photo with the demosaic of `render_options`, even one whose edit names a
+    /// method.
+    pub ignore_recipe_demosaic: bool,
     /// Which processor renders; the GPU may fall back to the CPU, unless it
     /// is required.
     pub backend: ExportBackend,
@@ -157,6 +161,8 @@ pub enum FileOutcome {
         elapsed: Duration,
         /// Set when the photo was exported without the LUT of its recipe.
         lut_warning: Option<LutWarning>,
+        /// Set when the photo was developed with another demosaic than its recipe asks for.
+        demosaic_warning: Option<DemosaicWarning>,
     },
     /// The destination exists and the collision policy is to skip.
     SkippedExisting {
@@ -332,6 +338,7 @@ impl BatchExport {
             settings,
             recipe,
             request.render_options,
+            request.ignore_recipe_demosaic,
             request.backend,
             request.noise_cache.clone(),
             request.camera_look_cache.clone(),

@@ -7,9 +7,9 @@ use std::thread::{self, Scope, ScopedJoinHandle};
 use std::time::Instant;
 
 use rohditor_core::{
-    CPU_WORKING_SET_LIMIT_BYTES, DescriptiveMetadata, ExportError, ExportFormat, ExportImage,
-    ExportReport, ExportSettings, ExportSource, GainMapExportImage, PluginSet, PngBitDepth,
-    export_gain_map_image, export_image_with_plugins,
+    CPU_WORKING_SET_LIMIT_BYTES, DemosaicWarning, DescriptiveMetadata, ExportError, ExportFormat,
+    ExportImage, ExportReport, ExportSettings, ExportSource, GainMapExportImage, PluginSet,
+    PngBitDepth, export_gain_map_image, export_image_with_plugins,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFileInfo;
@@ -29,6 +29,7 @@ pub(super) struct DevelopedPhoto {
     pub(super) edit_recipe: EditRecipe,
     pub(super) processor: Processor,
     pub(super) lut_warning: Option<LutWarning>,
+    pub(super) demosaic_warning: Option<DemosaicWarning>,
     pub(super) started: Instant,
 }
 
@@ -70,6 +71,7 @@ impl WriteContext<'_, '_> {
                 processor: photo.processor,
                 elapsed: photo.started.elapsed(),
                 lut_warning: photo.lut_warning,
+                demosaic_warning: photo.demosaic_warning,
             },
             Err(stop) => stop.into(),
         }
@@ -250,6 +252,7 @@ mod tests {
             edit_recipe: EditRecipe::default(),
             processor: Processor::Cpu { gpu_error: None },
             lut_warning: None,
+            demosaic_warning: None,
             started: Instant::now(),
         };
         let cancel = AtomicBool::new(false);

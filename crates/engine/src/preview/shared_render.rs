@@ -16,7 +16,7 @@ use rohditor_gpu::{GpuPreviewFrame, GpuPreviewSource};
 use tracing::warn;
 
 use super::gpu::{GpuDocumentPreview, GpuDocumentSource};
-use super::routing::{gpu_base_algorithm_matches, gpu_supports_recipe};
+use super::routing::{BaseDemosaic, gpu_base_algorithm_matches, gpu_supports_recipe};
 use super::runtime::resident_worker_diagnostics;
 use super::{DocumentPreview, DocumentPreviewDiagnostics, PreviewRequest, PreviewRuntime};
 use crate::coordinator::{PreviewResolution, RenderCoordinator};
@@ -33,7 +33,7 @@ pub(super) enum SharedRender {
 
 /// A frame rendered from the source of the edit.
 pub(super) struct SharedFrame {
-    algorithm: DemosaicAlgorithm,
+    demosaic: BaseDemosaic,
     pub(super) frame: GpuPreviewFrame,
     pub(super) diagnostics: DocumentPreviewDiagnostics,
 }
@@ -42,7 +42,7 @@ impl SharedFrame {
     pub(super) fn into_document_preview(self, ticket: PreviewTicket) -> GpuDocumentPreview {
         GpuDocumentPreview {
             ticket,
-            algorithm: self.algorithm,
+            demosaic: self.demosaic,
             resolution: PreviewResolution::Fit,
             source: GpuDocumentSource::Shared,
             frame: self.frame,
@@ -52,7 +52,7 @@ impl SharedFrame {
 
 /// What the edit's preview has for the before.
 enum EditedSource<'a> {
-    Resident(&'a GpuPreviewSource, DemosaicAlgorithm),
+    Resident(&'a GpuPreviewSource, BaseDemosaic),
     Awaited,
     Unavailable(String),
 }
@@ -70,8 +70,11 @@ impl PreviewRuntime {
         let Some(runtime) = self.gpu.as_mut() else {
             return SharedRender::Unavailable(None);
         };
-        let (source, algorithm) = match edited_source(edited, edited_recipe, request) {
-            EditedSource::Resident(source, algorithm) => (source, algorithm),
+        let requested = coordinator
+            .resolve_demosaic(&request.recipe, request.options.render)
+            .algorithm;
+        let (source, demosaic) = match edited_source(edited, edited_recipe, request, requested) {
+            EditedSource::Resident(source, demosaic) => (source, demosaic),
             EditedSource::Awaited => return SharedRender::Awaited,
             EditedSource::Unavailable(reason) => return SharedRender::Unavailable(Some(reason)),
         };
@@ -87,9 +90,10 @@ impl PreviewRuntime {
                 // The before is only shown: what it holds must not push the edit out of the
                 // memory budget.
                 let frame = frame.into_display_only();
-                let worker = resident_worker_diagnostics(None, algorithm, frame.submission_time());
+                let worker =
+                    resident_worker_diagnostics(None, demosaic.algorithm, frame.submission_time());
                 SharedRender::Rendered(Box::new(SharedFrame {
-                    algorithm,
+                    demosaic,
                     diagnostics: DocumentPreviewDiagnostics::gpu(
                         worker,
                         None,
@@ -107,30 +111,28 @@ impl PreviewRuntime {
     }
 }
 
-/// The source of `edited` if it can serve `request`, or why it cannot.
+/// The source of `edited` if it can serve `request`, whose photo asks for the demosaic
+/// `requested`, or why it cannot.
 fn edited_source<'a>(
     edited: &'a DocumentPreview,
     edited_recipe: &EditRecipe,
     request: &PreviewRequest,
+    requested: DemosaicAlgorithm,
 ) -> EditedSource<'a> {
     let unavailable = |reason: &str| EditedSource::Unavailable(reason.to_owned());
     if let Some(reason) = cpu_only_stage_reason(&request.recipe) {
         return unavailable(reason);
     }
     let resident = edited.gpu.as_ref().and_then(|gpu| match &gpu.source {
-        GpuDocumentSource::Reduced(source) => Some((&**source, gpu.algorithm)),
+        GpuDocumentSource::Reduced(source) => Some((&**source, gpu.demosaic)),
         GpuDocumentSource::Full { .. } | GpuDocumentSource::Shared => None,
     });
-    if let Some((source, algorithm)) = resident
-        && gpu_base_algorithm_matches(
-            algorithm,
-            request.options.render.demosaic,
-            edited.neural_ready,
-        )
+    if let Some((source, demosaic)) = resident
+        && gpu_base_algorithm_matches(demosaic, requested, edited.neural_ready)
         && source.matches_recipe(&request.recipe)
         && source.optics_matches_recipe(&request.recipe.optics)
     {
-        return EditedSource::Resident(source, algorithm);
+        return EditedSource::Resident(source, demosaic);
     }
     if edited.source_scale_requested {
         return unavailable("the edit is shown at Source 1:1, without a fitted GPU source");

@@ -387,7 +387,7 @@ impl DocumentPreview {
     pub(super) fn install_gpu(&mut self, preview: GpuDocumentPreview, histogram_always: bool) {
         let ticket = preview.ticket;
         let resolution = preview.resolution;
-        let algorithm = preview.algorithm;
+        let algorithm = preview.demosaic.algorithm;
         self.gpu = Some(preview);
         self.mark_display_changed();
         let due = next_histogram(Instant::now(), self.histogram_started);

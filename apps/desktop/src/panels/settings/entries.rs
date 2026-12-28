@@ -296,8 +296,9 @@ impl Setting {
                  stays neutral grey."
             }
             Self::Demosaic => {
-                "How the sensor's color mosaic becomes full-color pixels, for the preview, 1:1 \
-                 and export. AMaZE is the default."
+                "The default for photos whose edit names no method: how the sensor's color mosaic \
+                 becomes full-color pixels, for the preview, 1:1 and export. Choose one for a \
+                 single photo in the Develop panel."
             }
             Self::NeuralModel => {
                 "Download Rohditor's Sky mask and upscale models, or install .dtmodel packages or \

@@ -12,8 +12,9 @@ macro_rules! copy_fields {
 }
 
 /// Every field that merges as a whole.
-const FIELDS: [(&str, CopyField); 15] = copy_fields![
+const FIELDS: [(&str, CopyField); 16] = copy_fields![
     raw,
+    demosaic,
     optics,
     rendering,
     false_color,
@@ -100,6 +101,7 @@ fn a_field_changed_differently_is_a_conflict_the_preferred_side_wins() {
     let base = fully_edited();
     let mut changed = base.clone();
     changed.raw.highlights.clip.threshold = 0.8;
+    changed.demosaic = Some(crate::DemosaicMethod::Neural);
     changed.optics.distortion = true;
     changed.rendering.camera_tone = None;
     changed.false_color.steps = 1;

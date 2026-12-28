@@ -29,6 +29,9 @@ pub enum RawCropPolicy {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RenderOptions {
     pub raw_crop_policy: RawCropPolicy,
+    /// What a photo whose recipe names no method is developed with, until
+    /// [`CpuPipeline::options_for`](crate::CpuPipeline::options_for) has put the recipe's own method
+    /// here. The pipeline runs this one as it is.
     pub demosaic: DemosaicAlgorithm,
     pub output_policy: OutputPolicy,
 }

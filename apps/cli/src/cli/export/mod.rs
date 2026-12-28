@@ -8,7 +8,7 @@ mod report;
 mod tests;
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use anyhow::{Context, Result, bail};
@@ -31,9 +31,12 @@ use report::{describe_file, write_summary};
 pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
     let directories = AppDirs::locate();
     let plugins = arguments.plugins.discover()?;
-    let pipeline = pipeline(arguments, &plugins)?.with_plugins(session_plugin_set(&plugins));
+    let files = resolve_inputs(&arguments.inputs, arguments.recursive)?;
+    let pipeline =
+        pipeline(arguments, &files, &plugins)?.with_plugins(session_plugin_set(&plugins));
     run(
         arguments,
+        &files,
         pipeline,
         &plugins,
         Arc::new(RawlerDecoder::default()),
@@ -42,8 +45,13 @@ pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
     )
 }
 
-/// The lens database and, when asked for, the neural demosaicer.
-fn pipeline(arguments: &ExportArguments, plugins: &PluginRegistry) -> Result<CpuPipeline> {
+/// The lens database and, when the arguments or the edits of `files` ask for it, the neural
+/// demosaicer.
+fn pipeline(
+    arguments: &ExportArguments,
+    files: &[PathBuf],
+    plugins: &PluginRegistry,
+) -> Result<CpuPipeline> {
     let pipeline = match OpticsService::load_bundled() {
         Ok(service) => CpuPipeline::new(Arc::new(service)),
         Err(error) => {
@@ -51,23 +59,30 @@ fn pipeline(arguments: &ExportArguments, plugins: &PluginRegistry) -> Result<Cpu
             CpuPipeline::default()
         }
     };
-    Ok(match arguments.demosaic {
-        CliDemosaic::Neural => pipeline.with_neural(arguments.neural.load(plugins)?),
-        _ => pipeline,
+    let neural = if matches!(arguments.demosaic, Some(CliDemosaic::Neural)) {
+        Some(arguments.neural.load(plugins)?)
+    } else if arguments.edits_ask_for_neural(files) {
+        arguments.neural.load_for_edits(plugins)?
+    } else {
+        None
+    };
+    Ok(match neural {
+        Some(neural) => pipeline.with_neural(neural),
+        None => pipeline,
     })
 }
 
-/// Export the inputs, logging progress to `log` and the written files to
+/// Export `files`, logging progress to `log` and the written files to
 /// stdout. Fails when any photo failed. `config_directory` holds the export presets.
 fn run(
     arguments: &ExportArguments,
+    files: &[PathBuf],
     pipeline: CpuPipeline,
     plugins: &PluginRegistry,
     decoder: Arc<dyn RawDecoder>,
     config_directory: Option<&Path>,
     log: &mut dyn Write,
 ) -> Result<()> {
-    let files = resolve_inputs(&arguments.inputs, arguments.recursive)?;
     let photos = files
         .iter()
         .map(|file| photo_info(decoder.as_ref(), file))

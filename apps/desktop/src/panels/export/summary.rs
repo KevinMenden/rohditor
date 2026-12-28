@@ -57,7 +57,22 @@ fn problems(summary: &BatchSummary) -> Vec<String> {
             )
         })
         .count();
+    let other_demosaic = (summary.files.iter())
+        .filter(|file| {
+            matches!(
+                file.outcome,
+                FileOutcome::Exported {
+                    demosaic_warning: Some(_),
+                    ..
+                }
+            )
+        })
+        .count();
     [
+        count(
+            other_demosaic,
+            "exported with AMaZE, because no model for the neural demosaic is loaded",
+        ),
         count(
             without_lut,
             "exported without the LUT of the edit, which could not be loaded",
@@ -177,6 +192,7 @@ mod tests {
             processor: Processor::Gpu,
             elapsed: Duration::ZERO,
             lut_warning: None,
+            demosaic_warning: None,
         }
     }
 

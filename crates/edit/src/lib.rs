@@ -4,6 +4,7 @@ mod camera_tone;
 mod channel_curves;
 mod color;
 mod defringe;
+mod demosaic;
 mod effects;
 mod false_color;
 mod geometry;
@@ -41,6 +42,7 @@ pub use camera_tone::*;
 pub use channel_curves::*;
 pub use color::*;
 pub use defringe::*;
+pub use demosaic::*;
 pub use effects::*;
 pub use false_color::*;
 pub use geometry::{

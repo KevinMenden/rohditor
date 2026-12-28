@@ -81,8 +81,9 @@ impl DevelopPanel {
         defaults: &EditRecipe,
         cx: &Context<Self>,
     ) -> bool {
-        // Linear data has no highlight reconstruction to choose.
-        let applies = !(self.model.linear && choice == Choice::HighlightMethod);
+        // Linear data is already demosaiced, and has no highlight reconstruction to choose.
+        let applies =
+            !(self.model.linear && matches!(choice, Choice::HighlightMethod | Choice::Demosaic));
         applies
             && choice.section() == section.section
             && (!self.edited_only || choice.is_changed(recipe, defaults))
@@ -194,8 +195,8 @@ fn listed_unasked(parameter: Parameter, recipe: &EditRecipe, defaults: &EditReci
 }
 
 /// Whether the parameter does something with the choices made in `recipe`,
-/// whether the `neural` demosaic develops the photo (a setting, not part of the
-/// recipe), and whether the photo is `linear` data, which skips highlight
+/// whether the `neural` demosaic develops the photo (which also depends on a setting
+/// and the loaded model), and whether the photo is `linear` data, which skips highlight
 /// handling.
 fn applies(parameter: Parameter, recipe: &EditRecipe, neural: bool, linear: bool) -> bool {
     if !parameter.applies(recipe) {

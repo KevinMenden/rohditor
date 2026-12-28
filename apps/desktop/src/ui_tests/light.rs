@@ -172,7 +172,7 @@ fn the_highlight_method_is_chosen_and_has_its_own_threshold() {
     assert_eq!(method(&mut harness), HighlightMethod::Off);
     assert_eq!(harness.lookup(CLIP), None);
     harness.keys("secondary-f");
-    type_text(&mut harness, "method");
+    type_text(&mut harness, "highlight reconstruction");
     // The group, the section, the dropdown.
     harness.keys("down down down enter down enter");
     harness.draw();

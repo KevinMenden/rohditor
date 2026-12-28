@@ -15,6 +15,8 @@ impl CpuPipeline {
     /// Develop the smart preview of a photo: its camera-native pixels after highlight handling,
     /// demosaic, detail, optics, defringe and area reduction, as `recipe` sets them.
     ///
+    /// `default_demosaic` is for a recipe that names no method.
+    ///
     /// The rest of the recipe is not in the pixels. White balance is a partial exception: with
     /// [`HighlightMethod::Clip`](rohditor_edit::HighlightMethod::Clip) the clipping levels follow
     /// it, so a later white balance finds highlights clipped for this one. The separate noise
@@ -28,21 +30,24 @@ impl CpuPipeline {
         &self,
         frame: &RawFrame,
         recipe: &EditRecipe,
-        demosaic: DemosaicAlgorithm,
+        default_demosaic: DemosaicAlgorithm,
         cancellation: &CancellationToken,
     ) -> Result<SmartPreview, PipelineError> {
         let options = PreviewOptions {
-            render: RenderOptions {
-                demosaic,
-                ..RenderOptions::default()
-            },
+            render: self.options_for(
+                recipe,
+                RenderOptions {
+                    demosaic: default_demosaic,
+                    ..RenderOptions::default()
+                },
+            ),
             max_long_edge: MAX_LONG_EDGE,
         };
         let (source_width, source_height) =
             raw_crop_dimensions(&frame.info, options.render.raw_crop_policy)?;
         let developed =
             self.prepare_preview_reconstruction(frame, recipe, options, cancellation)?;
-        let demosaic = self.demosaic_key(demosaic);
+        let demosaic = self.demosaic_key(options.render.demosaic);
         let metadata = SmartPreviewMetadata {
             camera: developed.calibration,
             source_orientation: developed.source_orientation,

@@ -3,11 +3,14 @@
 
 use std::sync::MutexGuard;
 
-use rohditor_edit::{HighlightMethod, MaskPoint, RetouchMode, RetouchSpot, WhiteBalance};
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::{
+    DemosaicMethod, HighlightMethod, MaskPoint, RetouchMode, RetouchSpot, WhiteBalance,
+};
 use rohditor_gpu::GpuDisplayReadback;
 
 use super::*;
-use crate::coordinator::test_support::sized_frame;
+use crate::coordinator::test_support::{flat_neural, sized_frame};
 use crate::preview::{ComparisonRoute, GpuUpload, PreviewRequest, WgpuContext};
 
 const SIZE: (usize, usize) = (48, 32);
@@ -24,6 +27,10 @@ struct Frontend {
 
 impl Frontend {
     fn new() -> Self {
+        Self::with(coordinator())
+    }
+
+    fn with(coordinator: RenderCoordinator) -> Self {
         let one_device = crate::preview_cache::test_support::gpu_test_guard();
         let adapter = rohditor_gpu::request_hardware_adapter().expect("GPU adapter");
         let (device, queue) =
@@ -35,7 +42,6 @@ impl Frontend {
             queue,
             target_format: wgpu::TextureFormat::Rgba8Unorm,
         };
-        let coordinator = coordinator();
         coordinator
             .configure_capture_device(
                 context.adapter.clone(),
@@ -158,6 +164,11 @@ impl Frontend {
                 self.document
                     .install_cpu_frame(ticket, resolution, *histogram, diagnostics);
                 self.follow();
+            }
+            // As the desktop app does.
+            WorkerEvent::NeuralDemosaicReady { .. } => {
+                self.document.preview.neural_ready = true;
+                self.queue();
             }
             WorkerEvent::GpuSpatialFailed { message, .. }
             | WorkerEvent::Failed { message, .. }
@@ -395,4 +406,66 @@ fn the_cpu_renders_the_before_again_when_the_gpu_is_switched_off() {
     assert!(frontend.worker_before.is_some());
     assert!(frontend.comparison().preview().gpu_display().is_none());
     assert!(frontend.comparison().is_current());
+}
+
+#[test]
+#[ignore = "requires a GPU adapter; the edit names its demosaic"]
+fn the_edit_and_the_before_are_developed_with_the_method_of_the_edit() {
+    let mut frontend = Frontend::new();
+    frontend.edit(|recipe| {
+        develop(recipe);
+        recipe.demosaic = Some(DemosaicMethod::Rcd);
+    });
+    frontend.settle();
+    let resident = frontend.document.preview.gpu().expect("resident");
+    assert_eq!(resident.demosaic.algorithm, DemosaicAlgorithm::Rcd);
+
+    assert!(frontend.compare(), "rendered at once");
+    assert_eq!(frontend.comparison().route(), &ComparisonRoute::Gpu);
+    let before = frontend.comparison().preview().gpu().expect("shared");
+    assert_eq!(before.demosaic.algorithm, DemosaicAlgorithm::Rcd);
+
+    // Later edits keep using the source, although the app's default is another method.
+    let requested = frontend.coordinator.preview_queue_stats().requested;
+    frontend.edit(|recipe| recipe.light.exposure_ev = 0.0);
+    frontend.settle();
+    assert_eq!(
+        frontend.coordinator.preview_queue_stats().requested,
+        requested
+    );
+    frontend.edit(|recipe| recipe.demosaic = None);
+    frontend.settle();
+    let resident = frontend.document.preview.gpu().expect("resident");
+    assert_eq!(resident.demosaic.algorithm, DemosaicAlgorithm::Amaze);
+    assert_eq!(frontend.comparison().route(), &ComparisonRoute::Gpu);
+}
+
+/// AMaZE is also what stands in for the neural demosaic, but its source must not keep the worker
+/// from starting the neural pass.
+#[test]
+#[ignore = "requires a GPU adapter; the edit chooses the neural demosaic"]
+fn choosing_neural_for_a_photo_shown_with_amaze_starts_the_pass() {
+    let coordinator = RenderCoordinator::with_neural(
+        crate::wake::noop(),
+        Some(flat_neural()),
+        crate::luts::LutLibrary::default(),
+    );
+    let mut frontend = Frontend::with(coordinator.unwrap());
+    frontend.edit(|recipe| recipe.demosaic = Some(DemosaicMethod::Amaze));
+    frontend.settle();
+    frontend.edit(|recipe| recipe.demosaic = Some(DemosaicMethod::Neural));
+    let deadline = Instant::now() + TIMEOUT;
+    let shown = |frontend: &Frontend| {
+        let resident = frontend.document.preview.gpu().expect("resident");
+        resident.demosaic.algorithm
+    };
+    while shown(&frontend) != DemosaicAlgorithm::Neural {
+        assert!(Instant::now() < deadline, "the neural pass never came");
+        frontend.settle();
+        let events: Vec<_> = frontend.coordinator.try_events().collect();
+        for event in events {
+            frontend.handle(event);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }

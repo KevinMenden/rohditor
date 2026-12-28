@@ -1,6 +1,6 @@
 //! Pure decisions about which backend and base can serve a preview request.
 
-use rohditor_core::{NEURAL_FALLBACK_DEMOSAIC, coverage_plane_components, local_detail_variants};
+use rohditor_core::{coverage_plane_components, local_detail_variants};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, GeometryAdjustments, OpticsAdjustments, RetouchAdjustments};
 
@@ -51,17 +51,29 @@ impl GpuRefusal {
     }
 }
 
+/// How a resident GPU base was demosaiced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BaseDemosaic {
+    /// What ran.
+    pub algorithm: DemosaicAlgorithm,
+    /// What the photo asked for. It differs while the base stands in for the neural pass.
+    pub requested: DemosaicAlgorithm,
+}
+
 /// Whether a resident GPU base can serve `requested`. While the background
 /// neural pass runs, its classic stand-in base keeps serving neural requests;
 /// once it is ready, the next request goes to the worker for the neural source.
+///
+/// A base that was asked for by its own name does not stand in: the worker has to see the first
+/// neural request, because that starts the pass.
 pub fn gpu_base_algorithm_matches(
-    resident: DemosaicAlgorithm,
+    base: BaseDemosaic,
     requested: DemosaicAlgorithm,
     neural_ready: bool,
 ) -> bool {
-    resident == requested
+    base.algorithm == requested
         || (requested == DemosaicAlgorithm::Neural
-            && resident == NEURAL_FALLBACK_DEMOSAIC
+            && base.requested == DemosaicAlgorithm::Neural
             && !neural_ready)
 }
 
@@ -83,26 +95,35 @@ mod tests {
 
     #[test]
     fn resident_gpu_bases_are_algorithm_specific() {
-        assert!(gpu_base_algorithm_matches(
-            DemosaicAlgorithm::Rcd,
-            DemosaicAlgorithm::Rcd,
-            false
-        ));
-        assert!(!gpu_base_algorithm_matches(
-            DemosaicAlgorithm::Rcd,
-            DemosaicAlgorithm::Amaze,
-            false
-        ));
+        use DemosaicAlgorithm::{Amaze, Neural, Rcd};
+        let base = |algorithm, requested| BaseDemosaic {
+            algorithm,
+            requested,
+        };
+        assert!(gpu_base_algorithm_matches(base(Rcd, Rcd), Rcd, false));
+        assert!(!gpu_base_algorithm_matches(base(Rcd, Rcd), Amaze, false));
         // The stand-in serves neural requests only until the neural pass is ready.
         assert!(gpu_base_algorithm_matches(
-            NEURAL_FALLBACK_DEMOSAIC,
-            DemosaicAlgorithm::Neural,
+            base(Amaze, Neural),
+            Neural,
             false
         ));
         assert!(!gpu_base_algorithm_matches(
-            NEURAL_FALLBACK_DEMOSAIC,
-            DemosaicAlgorithm::Neural,
+            base(Amaze, Neural),
+            Neural,
             true
+        ));
+        // It is as good as a base that was asked for by its name.
+        assert!(gpu_base_algorithm_matches(
+            base(Amaze, Neural),
+            Amaze,
+            false
+        ));
+        // But that base does not stand in: no neural pass was started for it.
+        assert!(!gpu_base_algorithm_matches(
+            base(Amaze, Amaze),
+            Neural,
+            false
         ));
     }
 

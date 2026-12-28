@@ -360,3 +360,7 @@ mod lut_tests;
 #[cfg(test)]
 #[path = "source_scale_tests.rs"]
 mod source_scale_tests;
+
+#[cfg(test)]
+#[path = "demosaic_tests.rs"]
+mod demosaic_tests;

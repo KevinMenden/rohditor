@@ -132,6 +132,9 @@ impl DevelopPanel {
         let notes =
             (open && section.section == RecipeSection::Optics).then(|| self.lens_notes(recipe));
         let lut_notes = (open && section.section == RecipeSection::Lut).then(|| self.lut_notes());
+        let demosaic_note = (open && section.section == RecipeSection::Demosaic)
+            .then(|| self.demosaic_note())
+            .flatten();
         let lut_amount = (open && lut_amount)
             .then(|| self.lut_amount(recipe, cx))
             .flatten();
@@ -152,6 +155,7 @@ impl DevelopPanel {
                 .children(curve_rows)
                 .children(choices)
                 .children(notes)
+                .children(demosaic_note)
                 .children(lut_notes)
                 .children(lut_amount)
                 .children(corrections)

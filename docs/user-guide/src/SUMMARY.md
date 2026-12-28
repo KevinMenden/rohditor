@@ -9,6 +9,7 @@
 # Editing
 
 - [Develop panel](editing/develop-panel.md)
+- [Demosaic](editing/demosaic.md)
 - [Black and white](editing/black-and-white.md)
 - [LUTs](editing/luts.md)
 - [Crop and geometry](editing/crop-and-geometry.md)

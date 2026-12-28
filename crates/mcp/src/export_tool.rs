@@ -16,10 +16,11 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResponse, CallToolResult};
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, tool, tool_router};
-use rohditor_core::{CollisionPolicy, ExportColorSpace, ExportFormat, OutputSize};
+use rohditor_core::{CollisionPolicy, DemosaicWarning, ExportColorSpace, ExportFormat, OutputSize};
 use rohditor_engine::batch_export::{BatchSummary, FileOutcome};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::export_options::{BitDepth, ExportKind, SizeMode};
+use rohditor_engine::luts::LutWarning;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -185,7 +186,8 @@ pub struct ExportedPhoto {
     /// Why the photo was not exported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// What the file lacks: the photo was exported without a LUT that is not installed.
+    /// What the file lacks: the photo was exported without a LUT that is not installed, or with
+    /// another demosaic because no neural model is loaded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
 }
@@ -207,7 +209,11 @@ impl ExportResults {
                     FileOutcome::Cancelled => ("cancelled", None, None),
                 };
                 let warning = match &report.outcome {
-                    FileOutcome::Exported { lut_warning, .. } => lut_warning.as_ref(),
+                    FileOutcome::Exported {
+                        lut_warning,
+                        demosaic_warning,
+                        ..
+                    } => join_warnings(lut_warning.as_ref(), *demosaic_warning),
                     _ => None,
                 };
                 ExportedPhoto {
@@ -215,7 +221,7 @@ impl ExportResults {
                     outcome,
                     file: file.map(|file| file.display().to_string()),
                     error,
-                    warning: warning.map(ToString::to_string),
+                    warning,
                 }
             })
             .collect();
@@ -227,6 +233,13 @@ impl ExportResults {
             photos,
         }
     }
+}
+
+fn join_warnings(lut: Option<&LutWarning>, demosaic: Option<DemosaicWarning>) -> Option<String> {
+    let texts: Vec<_> = (lut.map(ToString::to_string).into_iter())
+        .chain(demosaic.map(|warning| format!("{warning}.")))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join(" "))
 }
 
 #[tool_router(router = export_tools, vis = "pub(crate)")]

@@ -1,7 +1,7 @@
 //! Noise reduction, sharpening, moiré and defringe.
 
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::{EditRecipe, Parameter};
+use rohditor_edit::{DemosaicMethod, EditRecipe, Parameter};
 use rohditor_engine::open_document::NoiseSuggestion;
 
 use super::*;
@@ -58,14 +58,22 @@ fn auto_restores_the_suggested_noise_reduction() {
     harness.capture("noise");
 }
 
-/// The neural denoise slider is listed only while the neural demosaic is selected (a
-/// setting, not part of the recipe), and lowers the strength.
+/// The neural denoise slider is listed only while the neural demosaic develops the photo, here
+/// by the setting, and lowers the strength.
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn the_neural_denoise_slider_needs_the_neural_demosaic() {
-    let Some(mut harness) = opened_tall("neural-denoise") else {
+    let Some((photo, _)) = scratch_photos("neural-denoise") else {
         return;
     };
+    let mut harness = Harness::with_neural_model(size(px(1440.0), px(1800.0)));
+    harness.with_session(|session, cx| {
+        session.change_settings(
+            |settings| settings.set_demosaic(DemosaicAlgorithm::Amaze),
+            cx,
+        );
+    });
+    harness.open(photo);
     harness.find("adjustment:ChromaNoiseReduction");
     assert_eq!(harness.lookup("adjustment:NeuralDenoise"), None);
     harness.with_session(|session, cx| {
@@ -80,6 +88,93 @@ fn the_neural_denoise_slider_needs_the_neural_demosaic() {
     assert!(strength < 1.0, "{strength}");
     harness.wait_until("the edited preview", settled);
     harness.capture("neural-denoise");
+}
+
+/// The photo's own method, or the app's setting. Renders on the CPU, so that it needs no GPU.
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_demosaic_of_a_photo_is_chosen_in_the_panel() {
+    let Some((photo, _)) = scratch_photos("photo-demosaic") else {
+        return;
+    };
+    let mut harness = Harness::start(size(px(1440.0), px(1800.0)), || None);
+    harness.open(photo);
+    let method = |harness: &mut Harness| recipe(harness).demosaic;
+    let choose = |harness: &mut Harness, entry: &str| {
+        harness.click("dropdown:photo-demosaic");
+        harness.click(&format!("menu:{entry}"));
+        harness.draw();
+    };
+    assert_eq!(method(&mut harness), None);
+    choose(&mut harness, "RCD");
+    assert_eq!(method(&mut harness), Some(DemosaicMethod::Rcd));
+    harness.wait_until("the RCD preview", |session| {
+        frame_shown(session)
+            && session.preview_settled()
+            && session.document().is_some_and(|document| {
+                (document.preview.diagnostics)
+                    .is_some_and(|shown| shown.worker.algorithm == DemosaicAlgorithm::Rcd)
+            })
+    });
+    harness.capture("photo-demosaic");
+
+    // The setting does not reach the photo, and shows in the menu.
+    harness.with_session(|session, cx| {
+        session.change_settings(
+            |settings| settings.set_demosaic(DemosaicAlgorithm::MalvarHeCutler),
+            cx,
+        );
+    });
+    harness.draw();
+    assert_eq!(method(&mut harness), Some(DemosaicMethod::Rcd));
+    harness.click("dropdown:photo-demosaic");
+    harness.find("menu:App default (Malvar-He-Cutler)");
+    harness.capture("photo-demosaic-menu");
+    harness.keys("escape");
+
+    // Without a model Neural is refused.
+    choose(&mut harness, "Neural");
+    assert_eq!(method(&mut harness), Some(DemosaicMethod::Rcd));
+    harness.capture("photo-demosaic-refused");
+    assert_eq!(harness.lookup("demosaic-problem"), None);
+
+    // An edit from elsewhere can still name it. It is kept, and the panel says what is used.
+    harness.with_session(|session, cx| {
+        session.set_photo_demosaic(Some(DemosaicMethod::Neural), cx);
+    });
+    harness.draw();
+    harness.find("demosaic-problem");
+    assert_eq!(harness.lookup("adjustment:NeuralDenoise"), None);
+    harness.capture("photo-demosaic-fallback");
+    harness.keys("secondary-z");
+    assert_eq!(method(&mut harness), Some(DemosaicMethod::Rcd));
+    assert_eq!(harness.lookup("demosaic-problem"), None);
+
+    harness.click("button:reset-Demosaic");
+    assert_eq!(method(&mut harness), None);
+}
+
+/// The strength belongs to the method that develops this photo, not to the setting.
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_neural_denoise_slider_follows_the_method_of_the_photo() {
+    let Some((photo, _)) = scratch_photos("neural-photo") else {
+        return;
+    };
+    let mut harness = Harness::with_neural_model(size(px(1440.0), px(1800.0)));
+    harness.open(photo);
+    harness.find("adjustment:NeuralDenoise");
+    harness.click("dropdown:photo-demosaic");
+    harness.click("menu:RCD");
+    harness.draw();
+    assert_eq!(harness.lookup("adjustment:NeuralDenoise"), None);
+    harness.with_session(|session, cx| {
+        session.change_settings(|settings| settings.set_demosaic(DemosaicAlgorithm::Rcd), cx);
+    });
+    harness.click("dropdown:photo-demosaic");
+    harness.click("menu:Neural");
+    harness.draw();
+    harness.find("adjustment:NeuralDenoise");
 }
 
 /// Dragging the strength changes the shown photo: the resident GPU base was made at

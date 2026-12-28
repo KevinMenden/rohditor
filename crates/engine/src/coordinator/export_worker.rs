@@ -226,6 +226,7 @@ fn process_export(
     };
     let (luts, lut_warning) = luts.load_for(&job.recipe);
     let pipeline = pipeline.with_luts(luts);
+    let demosaic_warning = pipeline.demosaic_warning(&job.frame, &job.recipe, job.render_options);
     let developed = match gain_map_headroom(&job.settings) {
         Some(headroom_stops) => {
             develop_gain_map_export(&job, headroom_stops, reporter, &pipeline, exporter)
@@ -241,6 +242,9 @@ fn process_export(
         Ok(report) => {
             if let Some(warning) = lut_warning {
                 reporter.warning(format!("Exported without its LUT. {warning}"));
+            }
+            if let Some(warning) = demosaic_warning {
+                reporter.warning(format!("Exported with another demosaic. {warning}."));
             }
             commit_export(job, reporter.sink, report, processor, started);
         }

@@ -82,6 +82,7 @@ pub struct ExportRequest<'a> {
     pub pipeline: &'a CpuPipeline,
     pub frame: &'a RawFrame,
     pub recipe: &'a EditRecipe,
+    /// The demosaic is for a recipe that names no method of its own.
     pub options: RenderOptions,
     /// Size, dithering, output sharpening, color space and (through the format) bit depth.
     pub settings: &'a ExportSettings,
@@ -238,6 +239,7 @@ impl FallbackExporter {
             options,
             settings,
         } = request;
+        let options = pipeline.options_for(recipe, options);
         let attempt = self.try_gpu(backend, recipe, on_fallback, |gpu| {
             gpu.render(
                 pipeline,
@@ -292,6 +294,7 @@ impl FallbackExporter {
             options,
             settings,
         } = request;
+        let options = pipeline.options_for(recipe, options);
         let attempt = self.try_gpu(backend, recipe, on_fallback, |gpu| {
             gpu.render_gain_map(
                 pipeline,
@@ -385,7 +388,9 @@ impl FallbackExporter {
 mod tests {
     use rohditor_image::Orientation;
 
-    use rohditor_core::OutputSize;
+    use rohditor_core::{ExportImage, OutputSize};
+    use rohditor_demosaic::DemosaicAlgorithm;
+    use rohditor_edit::DemosaicMethod;
 
     use super::*;
     use crate::preview::test_support::synthetic_frame;
@@ -459,6 +464,56 @@ mod tests {
 
         let (result, _) = render(ExportBackend::RequireGpu);
         assert!(matches!(result, Err(ExportRenderError::GpuRequired(_))));
+    }
+
+    /// The pixels of an export with the method `own` in its edit and `default` as the
+    /// app's setting.
+    fn exported(
+        backend: ExportBackend,
+        own: Option<DemosaicMethod>,
+        default: DemosaicAlgorithm,
+    ) -> Vec<u8> {
+        let recipe = EditRecipe {
+            demosaic: own,
+            ..EditRecipe::default()
+        };
+        let frame = crate::masks::test_recipes::colored_frame(64, 48, Orientation::Normal);
+        let (pipeline, settings) = (CpuPipeline::default(), ExportSettings::default());
+        let mut request = request(backend, &pipeline, &frame, &recipe, &settings);
+        request.options.demosaic = default;
+        let mut exporter = FallbackExporter::default();
+        if backend == ExportBackend::RequireGpu {
+            // Also a software adapter, which the exporter itself refuses.
+            exporter.gpu = crate::export::tests::processor(false).map(Ok);
+        }
+        let rendered = exporter.render(request, |_| {}).expect("export");
+        let image = match &rendered {
+            ExportRender::Gpu { result, .. } => &result.image,
+            ExportRender::Cpu { result, .. } => &result.image,
+        };
+        match image {
+            ExportImage::Rgb8(image) => image.data().to_vec(),
+            ExportImage::Rgb16(_) => panic!("an 8-bit export was asked for"),
+        }
+    }
+
+    fn assert_the_edits_method_wins(backend: ExportBackend) {
+        let (rcd, amaze) = (DemosaicAlgorithm::Rcd, DemosaicAlgorithm::Amaze);
+        let own = exported(backend, Some(DemosaicMethod::Rcd), amaze);
+        assert_eq!(own, exported(backend, None, rcd));
+        assert_ne!(own, exported(backend, None, amaze));
+    }
+
+    #[test]
+    fn a_cpu_export_uses_the_demosaic_of_the_edit() {
+        assert_the_edits_method_wins(ExportBackend::Cpu);
+    }
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn a_gpu_export_uses_the_demosaic_of_the_edit() {
+        let _guard = crate::preview::test_support::gpu_test_guard();
+        assert_the_edits_method_wins(ExportBackend::RequireGpu);
     }
 
     /// A gain-map export takes the same route: a CPU-only stage renders the CPU reference and

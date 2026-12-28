@@ -70,7 +70,8 @@ fn with_estimated_noise(
     pipeline: &CpuPipeline,
     request: &MergeRequest,
 ) -> EditRecipe {
-    let options = noise_estimate_options(request.render_options);
+    // The merged photo keeps the demosaic method of its base.
+    let options = noise_estimate_options(pipeline.options_for(&recipe, request.render_options));
     let profile = estimate_noise_profile(pipeline, merged, &EditRecipe::default(), options)
         .unwrap_or_else(|error| {
             tracing::warn!(%error, "noise estimate failed; noise reduction stays off");

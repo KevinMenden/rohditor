@@ -206,10 +206,15 @@ pub const GROUPS: [Group; 5] = [
     Group {
         id: GroupId::Detail,
         sections: &[
+            // A choice.
+            Section {
+                section: RecipeSection::Demosaic,
+                adjustments: &[],
+            },
             Section {
                 section: RecipeSection::NoiseReduction,
                 adjustments: &[
-                    // Listed only while the neural demosaic is selected.
+                    // Listed only while the neural demosaic develops the photo.
                     Adjustment::amount(Parameter::NeuralDenoise, "Neural denoise"),
                     Adjustment::amount(Parameter::ChromaNoiseReduction, "Color"),
                     Adjustment::amount(Parameter::LuminanceNoiseReduction, "Luminance"),
@@ -300,6 +305,10 @@ pub fn sections() -> impl Iterator<Item = &'static Section> {
 /// What a section does, where its title does not say it all.
 pub const fn section_hint(section: RecipeSection) -> Option<&'static str> {
     match section {
+        RecipeSection::Demosaic => Some(
+            "How the sensor's color mosaic becomes full-color pixels in this photo. The app \
+             default is chosen in the settings. Best judged at 1:1.",
+        ),
         RecipeSection::NoiseReduction => Some(
             "Removes color noise, then luminance noise. More luminance detail keeps more fine \
              texture, and some grain. With the neural demosaic, less neural denoise puts part of \

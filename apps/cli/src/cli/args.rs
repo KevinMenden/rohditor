@@ -401,7 +401,7 @@ mod tests {
         let Command::Develop(DevelopArguments { demosaic, .. }) = parsed.command else {
             panic!("expected develop command");
         };
-        assert!(matches!(demosaic, CliDemosaic::MalvarHeCutler));
+        assert!(matches!(demosaic, Some(CliDemosaic::MalvarHeCutler)));
 
         let rcd = Cli::try_parse_from([
             "rohditor-cli",
@@ -415,8 +415,11 @@ mod tests {
         let Command::Develop(DevelopArguments { demosaic, .. }) = rcd.command else {
             panic!("expected develop command");
         };
-        assert!(matches!(demosaic, CliDemosaic::Rcd));
-        assert_eq!(DemosaicAlgorithm::from(demosaic), DemosaicAlgorithm::Rcd);
+        assert!(matches!(demosaic, Some(CliDemosaic::Rcd)));
+        assert_eq!(
+            demosaic.map(DemosaicAlgorithm::from),
+            Some(DemosaicAlgorithm::Rcd)
+        );
 
         let amaze = Cli::try_parse_from([
             "rohditor-cli",
@@ -430,8 +433,11 @@ mod tests {
         let Command::Develop(DevelopArguments { demosaic, .. }) = amaze.command else {
             panic!("expected develop command");
         };
-        assert!(matches!(demosaic, CliDemosaic::Amaze));
-        assert_eq!(DemosaicAlgorithm::from(demosaic), DemosaicAlgorithm::Amaze);
+        assert!(matches!(demosaic, Some(CliDemosaic::Amaze)));
+        assert_eq!(
+            demosaic.map(DemosaicAlgorithm::from),
+            Some(DemosaicAlgorithm::Amaze)
+        );
 
         let defaulted = Cli::try_parse_from(["rohditor-cli", "develop", "input.arw", "output.jpg"])
             .expect("development defaults parse");
@@ -443,7 +449,8 @@ mod tests {
         else {
             panic!("expected develop command");
         };
-        assert!(matches!(demosaic, CliDemosaic::Amaze));
+        // Left to the edit, or else the default.
+        assert!(demosaic.is_none());
         assert!(matches!(
             highlight_reconstruction,
             CliHighlightMethod::Opposed

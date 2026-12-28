@@ -7,8 +7,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::plugin_edit::validate_plugin_edits;
 use crate::raw::legacy_raw_adjustments;
 use crate::{
-    CaptureSharpening, ColorAdjustments, Defringe, EDIT_RECIPE_SCHEMA_VERSION, EditError,
-    EffectsAdjustments, FalseColorSuppression, GeometryAdjustments, LightAdjustments,
+    CaptureSharpening, ColorAdjustments, Defringe, DemosaicMethod, EDIT_RECIPE_SCHEMA_VERSION,
+    EditError, EffectsAdjustments, FalseColorSuppression, GeometryAdjustments, LightAdjustments,
     LocalAdjustments, LutLook, NoiseReduction, OpticsAdjustments, PluginEdit, PresenceAdjustments,
     RawAdjustments, RenderingAdjustments, RetouchAdjustments, WhiteBalance,
 };
@@ -31,7 +31,7 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// were no plugin adjustments; up to 25 there were no retouch spots; up to 26
 /// the lens profile could not be the embedded one; up to 27
 /// Matched had a chroma fit, which is ignored; up to 29 there was no black and
-/// white mode; up to 30 there was no LUT.
+/// white mode; up to 30 there was no LUT; up to 31 there was no demosaic method.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 /// First schema version with the current process versions of Standard (3) and Matched (2).
 const SCHEMA_RENDERING_PROCESS: u32 = 29;
@@ -42,6 +42,9 @@ pub struct EditRecipe {
     pub schema_version: u32,
     #[serde(default)]
     pub raw: RawAdjustments,
+    /// `None` follows the app's default method.
+    #[serde(default)]
+    pub demosaic: Option<DemosaicMethod>,
     #[serde(default)]
     pub optics: OpticsAdjustments,
     pub rendering: RenderingAdjustments,
@@ -79,6 +82,7 @@ impl Default for EditRecipe {
         Self {
             schema_version: EDIT_RECIPE_SCHEMA_VERSION,
             raw: RawAdjustments::default(),
+            demosaic: None,
             optics: OpticsAdjustments::default(),
             rendering: RenderingAdjustments::default(),
             false_color: FalseColorSuppression::default(),
@@ -149,6 +153,8 @@ struct RecipeFields {
     schema_version: u32,
     #[serde(default)]
     raw: RawAdjustments,
+    #[serde(default)]
+    demosaic: Option<DemosaicMethod>,
     #[serde(default)]
     optics: OpticsAdjustments,
     #[serde(default)]
@@ -279,6 +285,7 @@ impl<'de> Deserialize<'de> for EditRecipe {
         let mut recipe = Self {
             schema_version: migrated_schema_version(from),
             raw: fields.raw,
+            demosaic: fields.demosaic,
             optics: fields.optics,
             rendering: fields.rendering.unwrap_or_default(),
             false_color: fields.false_color,

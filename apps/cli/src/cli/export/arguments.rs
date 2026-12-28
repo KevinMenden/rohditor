@@ -9,6 +9,7 @@ use rohditor_core::{
     ExportSettings, FileNameTemplate, JPEG_QUALITY_DEFAULT, JPEG_QUALITY_MAX, JPEG_QUALITY_MIN,
     OutputSharpening, OutputSize, PhotoNameInfo, PluginSet, RenderOptions, TiffCompression,
 };
+use rohditor_edit::DemosaicMethod;
 use rohditor_engine::batch_export::{BatchRequest, RecipeSource};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::luts::LutStore;
@@ -18,7 +19,7 @@ use rohditor_sidecar::load_recipe_file;
 
 use super::format::{CliFormat, parse_format, plugin_format};
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
-use crate::cli::model::{NeuralArgs, load_upscaler};
+use crate::cli::model::{NeuralArgs, edit_asks_for_neural, load_upscaler};
 use crate::cli::plugin::PluginsDirArgs;
 use crate::cli::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut,
@@ -161,9 +162,10 @@ pub(in crate::cli) struct ExportArguments {
     #[arg(long, value_enum, default_value_t = ExportProcessor::Auto)]
     processor: ExportProcessor,
 
-    /// CPU demosaic algorithm.
-    #[arg(long, value_enum, default_value_t = CliDemosaic::Amaze)]
-    pub(super) demosaic: CliDemosaic,
+    /// Demosaic algorithm for every photo (default: the one the edit of a photo names, else
+    /// amaze).
+    #[arg(long, value_enum)]
+    pub(super) demosaic: Option<CliDemosaic>,
 
     #[command(flatten)]
     pub(super) neural: NeuralArgs,
@@ -196,6 +198,20 @@ pub(in crate::cli) struct ExportArguments {
 }
 
 impl ExportArguments {
+    /// Whether some photo of `files` is developed with the neural demosaic because its edit, or
+    /// the one of `--recipe`, asks for it. `--demosaic` wins over the edits.
+    pub(super) fn edits_ask_for_neural(&self, files: &[PathBuf]) -> bool {
+        if self.demosaic.is_some() {
+            return false;
+        }
+        match &self.recipe {
+            // A file that cannot be loaded is reported by [`Self::request`].
+            Some(path) => load_recipe_file(path)
+                .is_ok_and(|recipe| recipe.demosaic == Some(DemosaicMethod::Neural)),
+            None => files.iter().any(|file| edit_asks_for_neural(file)),
+        }
+    }
+
     /// Everything but the photos: format and size, naming, recipe and render
     /// choices. Rejects inconsistent options before any file is touched. `config_directory`
     /// is where the desktop app keeps its settings and export presets, `plugins` provide models,
@@ -232,9 +248,10 @@ impl ExportArguments {
             naming,
             render_options: RenderOptions {
                 raw_crop_policy: self.crop.into(),
-                demosaic: self.demosaic.into(),
+                demosaic: self.demosaic.unwrap_or(CliDemosaic::Amaze).into(),
                 output_policy: self.output_gamut.into(),
             },
+            ignore_recipe_demosaic: self.demosaic.is_some(),
             backend: self.processor.into(),
             recipe,
             // The command line does not keep estimates and fits between runs.

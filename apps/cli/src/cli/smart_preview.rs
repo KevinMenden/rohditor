@@ -17,7 +17,7 @@ use rohditor_engine::smart_previews::{RefreshError, SmartPreviews, is_rejected, 
 use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::RawlerDecoder;
 
-use super::model::NeuralArgs;
+use super::model::{NeuralArgs, edit_asks_for_neural};
 use super::plugin::PluginsDirArgs;
 use super::values::CliDemosaic;
 
@@ -40,8 +40,8 @@ pub(super) struct SmartPreviewArguments {
     #[arg(long)]
     force: bool,
 
-    /// Demosaic algorithm (default: the one chosen in the editor's settings, so that the editor
-    /// does not write the files again).
+    /// Demosaic algorithm for the photos whose edit names none (default: the one chosen in the
+    /// editor's settings, so that the editor does not write the files again).
     #[arg(long, value_enum)]
     demosaic: Option<CliDemosaic>,
 
@@ -63,7 +63,12 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
     }
     let directories = AppDirs::locate();
     let settings = settings::load(directories.config.as_deref()).settings;
-    let (demosaic, neural) = demosaic(arguments, &settings)?;
+    let (demosaic, mut neural) = demosaic(arguments, &settings)?;
+    if neural.is_none() && files.iter().any(|file| edit_asks_for_neural(file)) {
+        neural = arguments
+            .neural
+            .load_for_edits(&PluginsDirArgs::default().discover()?)?;
+    }
     let previews = SmartPreviews {
         pipeline: session_pipeline(neural),
         decoder: Arc::new(RawlerDecoder::default()),

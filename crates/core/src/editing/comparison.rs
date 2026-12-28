@@ -8,7 +8,7 @@ use rohditor_edit::EditRecipe;
 ///
 /// - Geometry and optics, so both images frame the same pixels and a split
 ///   view lines up.
-/// - The RAW-stage and detail settings (highlight handling, false color, noise
+/// - The RAW-stage and detail settings (highlight handling, demosaic method, false color, noise
 ///   reduction, capture sharpening, defringe), so both renders share one
 ///   reconstruction instead of doubling the sensor work.
 ///
@@ -26,6 +26,7 @@ use rohditor_edit::EditRecipe;
 pub fn before_recipe(current: &EditRecipe, baseline: EditRecipe) -> EditRecipe {
     let mut before = EditRecipe {
         raw: current.raw,
+        demosaic: current.demosaic,
         optics: current.optics.clone(),
         false_color: current.false_color,
         noise_reduction: current.noise_reduction,
@@ -46,8 +47,8 @@ pub fn before_recipe(current: &EditRecipe, baseline: EditRecipe) -> EditRecipe {
 mod tests {
     use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
     use rohditor_edit::{
-        CameraProfileSelection, HighlightMethod, LensProfileSelection, LinearGradient,
-        LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
+        CameraProfileSelection, DemosaicMethod, HighlightMethod, LensProfileSelection,
+        LinearGradient, LocalSettings, MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
         NormalizedCropRect, PluginEdit, PluginParamValue, RenderingProfileSelection, RetouchMode,
         RetouchSpot, WhiteBalance,
     };
@@ -83,6 +84,7 @@ mod tests {
             tint: 0.15,
         };
         recipe.raw.highlights.method = HighlightMethod::Clip;
+        recipe.demosaic = Some(DemosaicMethod::Rcd);
         recipe.noise_reduction.luminance = 0.4;
         recipe.optics.profile = LensProfileSelection::Off;
         recipe.geometry.crop = Some(NormalizedCropRect {
@@ -104,6 +106,7 @@ mod tests {
         assert_eq!(before.geometry, current.geometry);
         assert_eq!(before.optics, current.optics);
         assert_eq!(before.raw, current.raw);
+        assert_eq!(before.demosaic, current.demosaic);
         assert_eq!(before.noise_reduction, current.noise_reduction);
 
         assert_eq!(before.light, default.light);

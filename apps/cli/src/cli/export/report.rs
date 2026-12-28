@@ -15,14 +15,16 @@ pub(super) fn describe_file(number: usize, total: usize, file: &FileReport) -> S
             processor,
             elapsed,
             lut_warning,
+            demosaic_warning,
             ..
         } => format!(
-            "exported {source} -> {} ({}, {}, {:.1} s){}",
+            "exported {source} -> {} ({}, {}, {:.1} s){}{}",
             destination.display(),
             recipe_label(*recipe),
             processor,
             elapsed.as_secs_f64(),
-            (lut_warning.as_ref()).map_or_else(String::new, |warning| format!(". {warning}"))
+            (lut_warning.as_ref()).map_or_else(String::new, |warning| format!(". {warning}")),
+            demosaic_warning.map_or_else(String::new, |warning| format!(". {warning}"))
         ),
         FileOutcome::SkippedExisting { destination } => {
             format!("skipped {source}: {} already exists", destination.display())

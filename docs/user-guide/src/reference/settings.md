@@ -19,7 +19,7 @@ settings apply to all photos; the edits of one photo are in the
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| **Demosaic algorithm** | How the sensor's color mosaic becomes a full-color photo: Malvar-He-Cutler, RCD, AMaZE or Neural. Neural also removes noise and needs a model that you install yourself. | AMaZE |
+| **Demosaic algorithm** | How the sensor's color mosaic becomes a full-color photo: Malvar-He-Cutler, RCD, AMaZE or Neural. Neural also removes noise and needs a model that you install yourself. This is the default: a photo can use another one, see [Demosaic](../editing/demosaic.md). | AMaZE |
 | **Output gamut mapping** | What happens to colors that the output color space cannot hold. **Clip** cuts them off. **Chroma compress** makes them less saturated but keeps their hue and lightness. | Clip |
 
 ## Neural Models

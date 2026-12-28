@@ -244,6 +244,24 @@ impl Session {
         self.settings_file.neural.as_ref().err().map(String::as_str)
     }
 
+    /// Why the neural demosaic cannot be chosen, to tell the user who chose it; `None` when its
+    /// model is loaded.
+    pub fn neural_refusal(&self) -> Option<String> {
+        let reason = self.neural_unavailable()?;
+        let installed = matches!(
+            self.model_install(),
+            Some(ModelInstall::Installed {
+                role: ModelRole::Demosaic,
+                ..
+            })
+        ) || self.models().for_role(ModelRole::Demosaic).next().is_some();
+        Some(if installed {
+            "Neural can be chosen after Rohditor restarts with the installed model.".to_owned()
+        } else {
+            format!("Neural is unavailable: {reason}. Install a model in the settings.")
+        })
+    }
+
     /// The neural model the render worker uses in this run.
     pub fn neural_model(&self) -> Option<ModelId> {
         self.settings_file.neural.as_ref().ok().copied()

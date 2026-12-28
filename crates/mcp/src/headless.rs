@@ -278,6 +278,7 @@ impl PhotoHost for HeadlessHost {
             settings: request.settings,
             naming,
             render_options: self.disk.render_options(),
+            ignore_recipe_demosaic: false,
             backend: self.export_backend,
             recipe: RecipeSource::Sidecar,
             noise_cache: None,

@@ -220,9 +220,9 @@ pub(in crate::cli) struct DevelopArguments {
     #[arg(long, value_enum, default_value_t = CliCropPolicy::Recommended)]
     pub(in crate::cli) crop: CliCropPolicy,
 
-    /// CPU demosaic algorithm.
-    #[arg(long, value_enum, default_value_t = CliDemosaic::Amaze)]
-    pub(in crate::cli) demosaic: CliDemosaic,
+    /// Demosaic algorithm (default: the one the edit of `--recipe` names, else amaze).
+    #[arg(long, value_enum)]
+    pub(in crate::cli) demosaic: Option<CliDemosaic>,
 
     #[command(flatten)]
     pub(in crate::cli) neural: NeuralArgs,

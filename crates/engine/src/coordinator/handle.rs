@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
-use rohditor_core::{CpuPipeline, ExportSettings, PluginSet, PreviewOptions, RenderOptions};
+use rohditor_core::{
+    CpuPipeline, ExportSettings, PluginSet, PreviewOptions, RenderOptions, ResolvedDemosaic,
+};
 use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 
@@ -32,9 +34,21 @@ pub struct RenderCoordinator {
     camera_look_cache: Option<CameraLookCache>,
     /// The installed LUTs, which previews and exports apply.
     luts: LutLibrary,
+    /// Whether the worker's pipeline has a neural demosaic model.
+    neural_loaded: bool,
 }
 
 impl RenderCoordinator {
+    /// The demosaic that develops `recipe`: its own method, or else the one of `options`.
+    #[must_use]
+    pub fn resolve_demosaic(
+        &self,
+        recipe: &EditRecipe,
+        options: RenderOptions,
+    ) -> ResolvedDemosaic {
+        rohditor_core::resolve_demosaic(recipe, options.demosaic, self.neural_loaded)
+    }
+
     /// Keep noise estimates in `cache` from now on, so a photo is profiled once.
     pub fn use_noise_cache(&mut self, cache: NoiseCache) {
         self.noise_cache = Some(cache);
@@ -167,6 +181,7 @@ impl RenderCoordinator {
         let sink = EventSink::new(event_sender, wake);
         let stopped_sink = sink.clone();
         let worker_luts = luts.clone();
+        let neural_loaded = pipeline.neural().is_some();
         let worker = thread::Builder::new()
             .name("rohditor-cpu-worker".to_owned())
             .spawn(move || {
@@ -201,6 +216,7 @@ impl RenderCoordinator {
             noise_cache: None,
             camera_look_cache: None,
             luts,
+            neural_loaded,
         })
     }
 

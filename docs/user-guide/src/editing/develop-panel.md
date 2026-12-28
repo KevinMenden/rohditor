@@ -20,7 +20,7 @@ camera and lens.
 | --- | --- |
 | **Light** | Brightness, contrast, tone curve, texture, clarity and dehaze |
 | **Color** | White balance, saturation, single colors (Color mixer), color grading, [LUTs](luts.md) and [black and white](black-and-white.md) |
-| **Detail** | Noise reduction, sharpening and false color |
+| **Detail** | [Demosaic](demosaic.md), noise reduction, sharpening and false color |
 | **Effects** | Vignette and film grain |
 | **Camera & lens** | Color profile, highlight reconstruction, lens corrections and color fringes |
 | **Plugins** | The [adjustments of plugins](../plugins/plugin-adjustments.md), once one is installed |

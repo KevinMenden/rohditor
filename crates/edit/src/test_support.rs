@@ -7,15 +7,19 @@ use rohditor_image::Orientation;
 use serde_json::Value;
 
 use crate::{
-    CameraProfileSelection, CameraTone, EditRecipe, HighlightMethod, HslChannelAdjustments,
-    LensProfileSelection, LocalSettings, MaskLayer, MaskPoint, NormalizedCropRect, PluginEdit,
-    PluginParamValue, RenderingProfileSelection, RetouchMode, RetouchSpot, ToneCurve, WhiteBalance,
+    CameraProfileSelection, CameraTone, DemosaicMethod, EditRecipe, HighlightMethod,
+    HslChannelAdjustments, LensProfileSelection, LocalSettings, MaskLayer, MaskPoint,
+    NormalizedCropRect, PluginEdit, PluginParamValue, RenderingProfileSelection, RetouchMode,
+    RetouchSpot, ToneCurve, WhiteBalance,
 };
 
 /// A valid recipe whose every serialized value differs from the defaults, with
 /// different values in every field so that a mix-up between fields shows.
 pub(crate) fn fully_edited() -> EditRecipe {
-    let mut recipe = EditRecipe::default();
+    let mut recipe = EditRecipe {
+        demosaic: Some(DemosaicMethod::Rcd),
+        ..EditRecipe::default()
+    };
 
     let light = &mut recipe.light;
     light.exposure_ev = 0.7;

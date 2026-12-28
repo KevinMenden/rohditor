@@ -63,6 +63,7 @@ fn every_number_of_a_recipe_is_a_parameter() {
         "recipe.color.white_balance",
         "recipe.color.black_and_white.enabled",
         "recipe.raw.highlights.method",
+        "recipe.demosaic",
         "recipe.rendering",
         "recipe.optics",
         "recipe.geometry",

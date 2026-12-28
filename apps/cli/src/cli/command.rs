@@ -150,7 +150,7 @@ impl Runner {
 
         let live = CancellationToken::new();
         let options = PreviewOptions {
-            render: self.settings.render_options(),
+            render: (self.pipeline).options_for(&recipe, self.settings.render_options()),
             ..PreviewOptions::default()
         };
         let base = (self.pipeline)
