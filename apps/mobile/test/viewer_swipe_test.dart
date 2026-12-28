@@ -333,11 +333,21 @@ void main() {
     await settle(tester);
     expect(offset(), before + 40);
 
+    // It can be used while the photos still come to rest.
+    await swipe(tester, -150);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(offset() % 40, isNot(0));
+    await tester.tapAt(strip + const Offset(160, 0));
+    await settle(tester);
+    final tapped = offset();
+    expect(tapped, greaterThanOrEqualTo(before + 160));
+    expect(find.text('${tapped ~/ 40 + 1} of 30'), findsOneWidget);
+
     final semantics = tester.ensureSemantics();
     await tester.pumpAndSettle();
     tester.semantics.increase(find.semantics.byFlag(SemanticsFlag.isSlider));
     await settle(tester);
-    expect(offset(), before + 80);
+    expect(offset(), tapped + 40);
     semantics.dispose();
   });
 
@@ -371,11 +381,20 @@ void main() {
     expect(open(), contains('1.ARW'), reason: 'it is still being saved');
     expect(changed, isEmpty);
 
+    // Back beside it, it is not opened from the old sidecar.
+    int openings() =>
+        rust.opened.where((photo) => photo.rawFile.endsWith('/1.ARW')).length;
+    await swipe(tester, 150);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(openings(), 1);
+
     hold.complete();
     await settle(tester);
+    expect(openings(), 2);
     expect(rust.written.last, 'exposure 0.0, contrast 0.0');
     expect(changed, ['1.ARW']);
-    expect(open(), unorderedEquals(['2.ARW', '3.ARW']));
+    expect(open(), unorderedEquals(['1.ARW', '2.ARW', '3.ARW']));
   });
 
   testWidgets('only a photo that stays open is downloaded', (tester) async {
@@ -396,6 +415,7 @@ void main() {
     }
     expect(find.text('3 of 3'), findsOneWidget);
     expect(sync.previews, ['1.ARW']);
+    expect(find.byTooltip('Share').hitTestable(), findsNothing);
     // The progress indicator turns until the download has begun.
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));

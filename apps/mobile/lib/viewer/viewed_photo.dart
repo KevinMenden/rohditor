@@ -26,7 +26,9 @@ class ViewedPhoto extends ChangeNotifier {
     required this._screen,
     required this._say,
     required this._onChanged,
-  }) : _photosVersion = _sync.photosVersion {
+    Future<void>? saved,
+  }) : _photosVersion = _sync.photosVersion,
+       _written = saved ?? Future.value() {
     transform.addListener(_renderIfNeeded);
     _sync.addListener(_syncChanged);
   }
@@ -74,6 +76,9 @@ class ViewedPhoto extends ChangeNotifier {
     unawaited(_renderIfNeeded());
   }
 
+  /// Completes when all changes so far are saved.
+  Future<void> get saved => _written;
+
   bool _disposed = false;
   bool _loadStarted = false;
   bool _previewKept = false;
@@ -90,8 +95,8 @@ class ViewedPhoto extends ChangeNotifier {
   int _photosVersion;
 
   /// Completes when everything is written to the sidecar. Writes run one after the other, so that
-  /// the last change wins.
-  Future<void> _written = Future.value();
+  /// the last change wins. Begins with those of the last time that the photo was open.
+  Future<void> _written;
   bool _changed = false;
 
   /// Whether the other version was asked for and is not open yet.
@@ -146,6 +151,8 @@ class ViewedPhoto extends ChangeNotifier {
   Future<void> load() async {
     _loadStarted = true;
     try {
+      await _written;
+      if (_disposed) return;
       final open = await openPhoto(rawFile: _photo.rawFile, copy: _photo.copy);
       if (_disposed) return open.dispose();
       _open = open;

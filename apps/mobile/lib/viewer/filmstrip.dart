@@ -76,9 +76,16 @@ class _FilmstripState extends State<Filmstrip> {
     if (index != widget.position.nearest) widget.onChoose(index);
   }
 
+  /// Let the user move the strip. A row of photos that still comes to rest stops, since [_follow]
+  /// would take the strip back.
+  void _takeOver() {
+    _leads = true;
+    widget.onChoose(widget.position.nearest);
+  }
+
   bool _scrolled(ScrollNotification notification) {
     if (notification is ScrollStartNotification) {
-      if (notification.dragDetails != null) _leads = true;
+      if (notification.dragDetails != null) _takeOver();
     } else if (notification is ScrollEndNotification) {
       _leads = false;
     }
@@ -90,7 +97,9 @@ class _FilmstripState extends State<Filmstrip> {
     if (index < 0 || index >= _count) return;
     final duration = motion(context);
     if (duration == Duration.zero) return widget.onChoose(index);
-    _leads = true;
+    // Nothing scrolls then, and so nothing would end the lead.
+    if (_scroll.offset == index * _slot) return;
+    _takeOver();
     unawaited(
       _scroll.animateTo(index * _slot, duration: duration, curve: motionCurve),
     );

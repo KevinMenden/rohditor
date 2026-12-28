@@ -67,6 +67,9 @@ class _ViewerPageState extends State<ViewerPage>
   final _viewed = <int, ViewedPhoto>{};
   late int _index = widget.first;
 
+  /// When everything is saved of the photos that were closed, by their index.
+  final _saved = <int, Future<void>>{};
+
   /// Whether the photos beside the open one are loaded too. Not when memory runs low, until the user
   /// goes to another photo.
   bool _loadsNeighbors = true;
@@ -173,6 +176,8 @@ class _ViewerPageState extends State<ViewerPage>
       photo: photo,
       sync: widget.sync,
       screen: _screen,
+      // It may have been closed a moment ago.
+      saved: _saved[index],
       say: _say,
       onChanged: () {
         onChanged(photo);
@@ -186,6 +191,7 @@ class _ViewerPageState extends State<ViewerPage>
     final viewed = _viewed.remove(index);
     if (viewed == null) return;
     _photos[index] = viewed.photo;
+    _saved[index] = viewed.saved;
     // The widgets that show it are gone after this frame.
     WidgetsBinding.instance.addPostFrameCallback((_) => viewed.dispose());
   }
@@ -408,8 +414,11 @@ class _ViewerPageState extends State<ViewerPage>
             ),
           ),
         // Keeps its height while the photo loads, so that nothing jumps with each swipe.
-        Visibility.maintain(
+        Visibility(
           visible: open != null,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: _actions(edit),
