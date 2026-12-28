@@ -41,7 +41,8 @@ pub enum DocumentEvent {
     NoiseEstimated {
         recipe_changed: bool,
     },
-    /// A plugin crashed and is off now: refresh the plugin snapshot, then queue a preview.
+    /// A plugin crashed or a command failed, so a plugin may be off now: refresh the plugin
+    /// snapshot, then queue a preview.
     PluginCrashed,
     /// Show the picture embedded in the RAW file until the first preview arrives.
     ShowEmbedded(WorkerImage),

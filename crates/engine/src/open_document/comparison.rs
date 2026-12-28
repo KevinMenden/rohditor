@@ -201,7 +201,7 @@ impl OpenDocument {
     /// handed back. Progress and failures of the before arrive as
     /// [`WorkerEvent::Progress`] and [`WorkerEvent::Failed`] of
     /// [`JobKind::Comparison`](crate::coordinator::JobKind::Comparison) and
-    /// belong to [`Self::job_progress`] and [`Self::job_failed`].
+    /// belong to [`Self::worker_event`].
     ///
     /// A candidate's decode, noise and look results carry its own document id,
     /// so the frontend passes those events here too.

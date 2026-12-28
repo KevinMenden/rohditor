@@ -135,7 +135,7 @@ pub enum WorkerEvent {
     GpuSpatialFailed {
         ticket: PreviewTicket,
         message: String,
-        /// The GPU works but cannot take this recipe ([`GpuPreviewError::is_routing`]).
+        /// The GPU works but cannot take this recipe ([`GpuPreviewError::is_routing`](rohditor_gpu::GpuPreviewError::is_routing)).
         routing: bool,
     },
     WhiteBalanceSampleReady {
