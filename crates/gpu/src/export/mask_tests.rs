@@ -1,6 +1,6 @@
 //! CPU/GPU mask parity at full resolution, and what brush layers cost an export.
 use super::memory_tests::measure;
-use super::tests::processor;
+use super::tests::{processor, render_from_cpu_sensor_stages};
 use super::*;
 use crate::masks::test_recipes::{
     brush, colored_frame, component, layer, mask_recipes, with_unique_ids,
@@ -159,15 +159,14 @@ fn slow_exported_masks_match_cpu_at_full_resolution_with_orientation_and_crop() 
     }
 }
 
-/// The prepared path takes the CPU's own reconstruction, so it isolates the color pass and its
-/// masks from small GPU/CPU sensor differences. It also has its own band loop and bindings.
+/// Starting from the CPU's own demosaiced source isolates the color pass and its masks from small
+/// GPU/CPU sensor differences.
 #[test]
-#[ignore = "requires a GPU adapter; mask parity on a CPU-prepared source, without the GPU sensor stages"]
-fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
+#[ignore = "requires a GPU adapter; mask parity on a CPU-demosaiced source, without the GPU sensor stages"]
+fn slow_export_masks_match_cpu_without_sensor_differences() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export device");
     let cpu = CpuPipeline::default();
-    let token = CancellationToken::new();
     for orientation in [
         Orientation::Normal,
         Orientation::Rotate90,
@@ -185,9 +184,6 @@ fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
                 bottom: 0.95,
             });
             let options = RenderOptions::default();
-            let prepared = cpu
-                .prepare_export_source(&frame, &recipe, options, &token)
-                .expect("prepared source");
             let mut worst = (0.0_f64, 0.0_f64);
             for depth in [OutputBitDepth::Eight, OutputBitDepth::Sixteen] {
                 let expected = cpu
@@ -202,28 +198,18 @@ fn slow_prepared_export_masks_match_cpu_without_sensor_differences() {
                         ExportColorSpace::Srgb,
                     )
                     .expect("CPU export");
-                let actual = gpu
-                    .render_prepared(
-                        cpu.luts(),
-                        &prepared,
-                        &recipe,
-                        options.output_policy,
-                        depth,
-                        DitherMode::None,
-                        &token,
-                    )
-                    .expect("GPU export");
-                let comparison = Comparison::exports(&actual.image, &expected.image);
+                let actual = render_from_cpu_sensor_stages(&mut gpu, &cpu, &frame, &recipe, depth);
+                let comparison = Comparison::exports(&actual, &expected.image);
                 if depth == OutputBitDepth::Sixteen {
                     worst = (comparison.max(), comparison.mean());
                 }
                 comparison.assert_within(
                     format!("{name} {orientation:?} {depth:?}"),
-                    tolerances::export_masks_prepared(depth),
+                    tolerances::export_masks_after_sensor(depth),
                 );
             }
             eprintln!(
-                "prepared {name} {orientation:?}: 16-bit max {} mean {:.3}",
+                "CPU sensor stages, {name} {orientation:?}: 16-bit max {} mean {:.3}",
                 worst.0, worst.1
             );
         }

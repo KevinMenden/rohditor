@@ -122,38 +122,6 @@ impl Samples {
 
 impl GpuExportProcessor {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn read_bands(
-        &self,
-        width: usize,
-        height: usize,
-        depth: OutputBitDepth,
-        color_space: DisplayColorSpace,
-        dithering: DitherMode,
-        cancellation: &CancellationToken,
-        output: &wgpu::Buffer,
-        staging: &wgpu::Buffer,
-        band_parameters: &wgpu::Buffer,
-        bindings: &wgpu::BindGroup,
-        coverage: &mut BandCoverage,
-    ) -> Result<ExportImage, GpuPreviewError> {
-        self.read_bands_with_pipeline(
-            width,
-            height,
-            BandOutput::Display(depth),
-            color_space,
-            dithering,
-            cancellation,
-            output,
-            staging,
-            band_parameters,
-            &self.pipeline,
-            &[(0, bindings)],
-            coverage,
-        )
-        .map(BandImage::into_display)
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn read_bands_with_pipeline(
         &self,
         width: usize,
