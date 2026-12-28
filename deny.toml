@@ -58,8 +58,8 @@ confidence-threshold = 0.9
 ignore = true
 
 [bans]
-# Stands in for RUSTSEC-2026-0724 while it is ignored above.
-deny = [{ crate = "zbus@<5.19.1" }, { crate = "zbus@>=6.0.0, <6.9.0" }]
+# Stands in for RUSTSEC-2026-0724 while it is ignored above. Ranges need ":", not "@".
+deny = [{ crate = "zbus:<5.19.1" }, { crate = "zbus:>=6.0.0, <6.9.0" }]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
