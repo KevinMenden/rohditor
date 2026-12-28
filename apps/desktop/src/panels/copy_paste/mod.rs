@@ -4,4 +4,4 @@ mod form;
 mod summary;
 
 pub use form::{CopyForm, Purpose};
-pub use summary::PasteSummaryDialog;
+pub use summary::paste_summary;

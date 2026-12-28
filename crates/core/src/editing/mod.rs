@@ -17,7 +17,7 @@ mod scene_proxy;
 mod tone_sampling;
 mod white_balance;
 
-pub use auto_tone::auto_tone;
+pub use auto_tone::{AUTO_TONE_PARAMETERS, auto_tone};
 #[cfg(feature = "raw")]
 pub use auto_white_balance::{auto_white_balance, auto_white_balance_sample};
 pub use comparison::before_recipe;

@@ -20,11 +20,19 @@
 mod tone_stages;
 mod tones;
 
-use rohditor_edit::{EXPOSURE_EV_RANGE, EditRecipe, LightAdjustments};
+use rohditor_edit::{EXPOSURE_EV_RANGE, EditRecipe, LightAdjustments, Parameter};
 
 use crate::{Histogram, LutSet, base_rendering_lut};
 use tone_stages::ToneStages;
 use tones::Tones;
+
+/// The values Auto tone decides. It keeps every other one.
+pub const AUTO_TONE_PARAMETERS: [Parameter; 4] = [
+    Parameter::Exposure,
+    Parameter::Shadows,
+    Parameter::Highlights,
+    Parameter::Blacks,
+];
 
 /// Display code the median is drawn towards, near the middle of the camera
 /// JPEG medians in the private corpus. Below 18% gray (code 118) on purpose.

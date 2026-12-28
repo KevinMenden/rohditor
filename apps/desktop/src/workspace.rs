@@ -12,6 +12,7 @@ mod merge;
 mod notifications;
 mod peek;
 mod plugin_commands;
+mod preset_batch;
 mod retouch;
 mod smart_previews;
 mod tools;
@@ -35,19 +36,19 @@ use rohditor_engine::tools::{
 use rohditor_image::Orientation;
 
 use crate::actions::{
-    ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone,
-    AutoWhiteBalance, COMPARE_CONTEXT, CROPPING_CONTEXT, CancelTool, ChooseLens, CloseFile,
-    ComparePhotos, CompareWith, CopySettings, CreateVirtualCopy, CropTool, DeleteVirtualCopy,
-    EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal, FlipVertical,
-    FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, ImportLuts, KeystoneGuides,
-    LockCrop, MergePhotos, MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile,
-    OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings, PickMixerColor,
-    PickWhiteBalance, PreviousPhoto, Quit, RETOUCHING_CONTEXT, RebuildIndex, Redo, RefreshFolders,
-    RemoveFromAlbum, RemoveLut, RescanIndex, ResetAdjustments, ResetCrop, ResetSection, RotateLeft,
-    RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary, SelectAllPhotos,
-    SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod, SetLensProfile,
-    SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery, SortPhotos,
-    StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
+    ActualPixels, AddToAlbum, ApplyPreset, ApplyPresetToSelection, ApplyTool, AutoNoiseReduction,
+    AutoTone, AutoWhiteBalance, COMPARE_CONTEXT, CROPPING_CONTEXT, CancelTool, ChooseLens,
+    CloseFile, ComparePhotos, CompareWith, CopySettings, CreateVirtualCopy, CropTool,
+    DeleteVirtualCopy, EditTool, Export, ExportPhotos, ExportSelection, FlipCrop, FlipHorizontal,
+    FlipVertical, FocusAdjustments, FocusPhoto, GALLERY_CONTEXT, ImportCameraProfile, ImportLuts,
+    KeystoneGuides, LockCrop, MergePhotos, MoveCursor, NewAgentThread, NewAlbum, NewSnapshot,
+    NextPhoto, OpenFile, OpenFolder, OpenSettings, PAINTING_CONTEXT, PHOTO_CONTEXT, PasteSettings,
+    PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RETOUCHING_CONTEXT, RebuildIndex, Redo,
+    RefreshFolders, RemoveFromAlbum, RemoveLut, RescanIndex, ResetAdjustments, ResetCrop,
+    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary,
+    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod,
+    SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery,
+    SortPhotos, StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
     ToggleAgentPanel, ToggleBlackAndWhite, ToggleClipping, ToggleCommandPalette, ToggleComparison,
     ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom,
     ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT, WriteSmartPreviews, WriteSmartPreviewsOf, ZoomToFit,
@@ -69,8 +70,8 @@ use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{
-    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, PluginCommandFailed, SaveFailed,
-    Session, SettingsPasted,
+    BatchEnded, EditChangedOnDisk, MergeEnded, ModelInstall, PluginCommandFailed, PresetApplied,
+    SaveFailed, Session, SettingsPasted,
 };
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
@@ -173,6 +174,14 @@ impl Workspace {
             window,
             |this, _, SettingsPasted(photos), window, cx| {
                 this.settings_pasted(photos, window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &session,
+            window,
+            |this, _, PresetApplied(result), window, cx| {
+                this.preset_applied(result, window, cx);
             },
         )
         .detach();
@@ -578,6 +587,7 @@ impl Workspace {
                 .document()
                 .is_some_and(|document| document.export_status.is_some());
         let merging = session.merge().is_some();
+        let applying_preset = session.preset_batch().is_some();
         let question = if exporting {
             Some((
                 "Quit while exporting?",
@@ -587,6 +597,11 @@ impl Workspace {
             Some((
                 "Quit while merging?",
                 "The merge is not finished and would be lost.",
+            ))
+        } else if applying_preset {
+            Some((
+                "Quit while applying a preset?",
+                "The photos it has not reached yet would not get it.",
             ))
         } else {
             None
@@ -796,6 +811,9 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ApplyPreset, window, cx| {
                 this.develop
                     .update(cx, |panel, cx| panel.choose_preset(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &ApplyPresetToSelection, window, cx| {
+                this.choose_preset_for_selection(window, cx);
             }))
             .on_action(cx.listener(|this, _: &SavePreset, window, cx| {
                 this.develop

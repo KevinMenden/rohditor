@@ -120,18 +120,9 @@ fn paste_to_sidecar(
     photo: &rohditor_sidecar::PhotoId,
     sections: Option<&[RecipeSection]>,
 ) -> PasteOutcome {
-    if !photo.path().is_file() {
-        return PasteOutcome::Failed("the photo does not exist".to_owned());
-    }
-    if photo.is_copy() && !photo.sidecar_path().is_some_and(|p| p.is_file()) {
-        return PasteOutcome::Failed("the virtual copy does not exist".to_owned());
-    }
-    // A sidecar that cannot be read is not replaced: that would lose the edits
-    // in it.
-    let base = match rohditor_sidecar::load_recipe(photo) {
-        Ok(Some(saved)) => saved,
-        Ok(None) => unsaved_photo_recipe(),
-        Err(error) => return PasteOutcome::Failed(error.to_string()),
+    let base = match closed_photo_recipe(photo) {
+        Ok(base) => base,
+        Err(reason) => return PasteOutcome::Failed(reason),
     };
     let options = ApplyOptions {
         sections: sections.map(<[_]>::to_vec),
@@ -147,12 +138,26 @@ fn paste_to_sidecar(
     }
 }
 
+/// The edits of a photo that is not open: those in its sidecar, or the ones it starts from. The
+/// error is for the user. A sidecar that cannot be read must not be replaced: that would lose the
+/// edits in it.
+pub(crate) fn closed_photo_recipe(photo: &rohditor_sidecar::PhotoId) -> Result<EditRecipe, String> {
+    if !photo.path().is_file() {
+        return Err("the photo does not exist".to_owned());
+    }
+    if photo.is_copy() && !photo.sidecar_path().is_some_and(|p| p.is_file()) {
+        return Err("the virtual copy does not exist".to_owned());
+    }
+    let saved = rohditor_sidecar::load_recipe(photo).map_err(|error| error.to_string())?;
+    Ok(saved.unwrap_or_else(unsaved_photo_recipe))
+}
+
 /// The recipe of a photo that has no sidecar, without reading the photo.
 ///
 /// Opening such a photo derives its defaults from the file (the as-shot white
 /// balance, the estimated noise reduction), but a sidecar that exists is taken
 /// as it is. So the white balance is stored as the camera's, which is resolved
 /// when the photo is rendered; the noise reduction stays off until chosen.
-fn unsaved_photo_recipe() -> EditRecipe {
+pub(crate) fn unsaved_photo_recipe() -> EditRecipe {
     starting_recipe(StartingWhiteBalance::AsShot, None)
 }

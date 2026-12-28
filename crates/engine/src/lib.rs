@@ -11,6 +11,7 @@
 //! not wrap or re-export the lower crates; depend on them directly.
 
 pub mod albums;
+pub mod auto_tone;
 pub mod autosave;
 pub mod batch_export;
 pub mod camera_look;

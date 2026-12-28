@@ -41,6 +41,7 @@ use rohditor_raw::PhotometricInterpretation;
 use control::Control;
 use info::PhotoInfo;
 use plugins::PluginKeys;
+pub use presets::preset_list;
 
 use super::adjustments::{GROUPS, GroupId};
 use super::controls::{Controls, FocusControls as _, drag_tracker};

@@ -1,9 +1,13 @@
 //! One preset: a name, the sections it covers and the recipe values for them.
 
-use rohditor_edit::{EditError, EditRecipe, RecipeSection, blend_sections, copy_sections};
+use rohditor_core::AUTO_TONE_PARAMETERS;
+use rohditor_edit::{
+    EditError, EditRecipe, RecipeSection, blend_sections, copy_parameters, copy_sections,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::copy_paste::unsaved_photo_recipe;
 use crate::named_files::{NamedFile, NamedFileError, checked_name};
 
 const PRESET_FORMAT_VERSION: u32 = 1;
@@ -53,6 +57,7 @@ pub struct Preset {
     /// In the Edit panel's order, without duplicates, never empty.
     sections: Vec<RecipeSection>,
     recipe: EditRecipe,
+    auto_tone: bool,
 }
 
 impl Preset {
@@ -73,7 +78,29 @@ impl Preset {
             name,
             recipe: copy_sections(&EditRecipe::default(), recipe, &sections),
             sections,
+            auto_tone: false,
         })
+    }
+
+    /// The preset with **Auto tone first** on or off (see [`Self::auto_tone`]).
+    #[must_use]
+    pub fn with_auto_tone(mut self, auto_tone: bool) -> Self {
+        self.auto_tone = auto_tone;
+        self
+    }
+
+    /// Whether Auto tone runs on the photo before the preset is applied. It then decides the
+    /// [`AUTO_TONE_PARAMETERS`], and the preset's own values for them are not used.
+    pub fn auto_tone(&self) -> bool {
+        self.auto_tone
+    }
+
+    /// What Auto tone measures for a photo with the edits `base`: the photo without the look,
+    /// which is `base` with the preset's sections at their starting values. So a look that is
+    /// meant to be dark stays dark, and applying the preset again measures the same picture.
+    #[must_use]
+    pub fn without_look(&self, base: &EditRecipe) -> EditRecipe {
+        copy_sections(base, &unsaved_photo_recipe(), &self.sections)
     }
 
     pub fn name(&self) -> &str {
@@ -88,6 +115,9 @@ impl Preset {
     /// `base` with the preset applied. Pure: the caller owns undo and
     /// revisions. At full amount the result does not depend on how often the
     /// preset was applied before.
+    ///
+    /// With [`Self::auto_tone`] on, `base` must hold the result of Auto tone already (see
+    /// [`with_auto_tone_of`]): its [`AUTO_TONE_PARAMETERS`] are kept, whatever the amount.
     #[must_use]
     pub fn apply(&self, base: &EditRecipe, options: &ApplyOptions) -> EditRecipe {
         let requested = options.sections.as_deref();
@@ -98,8 +128,19 @@ impl Preset {
             .filter(|section| requested.is_none_or(|requested| requested.contains(section)))
             .filter(|section| !options.unavailable.contains(section))
             .collect();
-        blend_sections(base, &self.recipe, &sections, options.amount)
+        let look = blend_sections(base, &self.recipe, &sections, options.amount);
+        if self.auto_tone {
+            with_auto_tone_of(&look, base)
+        } else {
+            look
+        }
     }
+}
+
+/// `recipe` with the values that Auto tone decides taken from `toned`.
+#[must_use]
+pub fn with_auto_tone_of(recipe: &EditRecipe, toned: &EditRecipe) -> EditRecipe {
+    copy_parameters(recipe, toned, toned, &AUTO_TONE_PARAMETERS)
 }
 
 impl NamedFile for Preset {
@@ -124,6 +165,7 @@ impl NamedFile for Preset {
             name: self.name.clone(),
             sections: self.sections.clone(),
             recipe: self.recipe.clone(),
+            auto_tone: self.auto_tone,
         })
     }
 
@@ -135,7 +177,9 @@ impl NamedFile for Preset {
                 file.format_version
             ));
         }
-        Self::new(&file.name, &file.recipe, &file.sections).map_err(|error| error.to_string())
+        Self::new(&file.name, &file.recipe, &file.sections)
+            .map(|preset| preset.with_auto_tone(file.auto_tone))
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -147,6 +191,9 @@ struct PresetFile {
     name: String,
     sections: Vec<RecipeSection>,
     recipe: EditRecipe,
+    /// Left out when off, as in the files written before there was the option.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    auto_tone: bool,
 }
 
 fn canonical_sections(sections: &[RecipeSection]) -> Vec<RecipeSection> {

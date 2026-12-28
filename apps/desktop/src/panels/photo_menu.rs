@@ -5,8 +5,8 @@ use std::path::Path;
 use gpui::{Action, ClipboardItem};
 
 use crate::actions::{
-    AddToAlbum, ComparePhotos, CreateVirtualCopy, DeleteVirtualCopy, ExportSelection, MergePhotos,
-    PasteSettings, RemoveFromAlbum, SyncSettings,
+    AddToAlbum, ApplyPresetToSelection, ComparePhotos, CreateVirtualCopy, DeleteVirtualCopy,
+    ExportSelection, MergePhotos, PasteSettings, RemoveFromAlbum, SyncSettings,
 };
 use crate::ui::menu::MenuEntry;
 
@@ -48,6 +48,11 @@ pub fn merge_photos() -> MenuEntry {
 /// Pastes the copied settings onto the selected photos.
 pub fn paste_settings() -> MenuEntry {
     entry("Paste Settings", PasteSettings)
+}
+
+/// Applies a preset, which is chosen next, to the selected photos.
+pub fn apply_preset() -> MenuEntry {
+    entry("Apply Preset…", ApplyPresetToSelection)
 }
 
 /// Makes the selected photos match the open one.

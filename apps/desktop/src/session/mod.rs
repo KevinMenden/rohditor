@@ -25,6 +25,7 @@ mod picking;
 mod plugin_commands;
 mod plugin_edits;
 mod plugins;
+mod preset_batch;
 mod presets;
 mod profiles;
 mod renderer;
@@ -83,6 +84,7 @@ pub use mask_tint::TINT_BORDER;
 pub use merge::{MergeChoices, MergeEnded, MergeProgress};
 pub use plugin_commands::PluginCommandFailed;
 pub use plugin_edits::UsedPlugin;
+pub use preset_batch::{PhotoPreset, PresetApplied, PresetProgress};
 pub use presets::PresetEntry;
 use presets::Presets;
 use renderer::Renderer;
@@ -106,7 +108,7 @@ pub struct SessionWorkers {
     sidecar_watcher: SidecarWatcher,
     smart_previews: SmartPreviewWriter,
     woken: Woken,
-    /// Wakes the session for the batch export, the merge and the smart previews of a folder, which
+    /// Wakes the session for the batch export, the presets, the merge and the smart previews of a folder, which
     /// have workers of their own.
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
@@ -217,6 +219,8 @@ pub struct Session {
     export_presets: ExportPresetStore,
     /// The batch export that is running.
     batch: Option<batch::ActiveBatch>,
+    /// The preset that is being applied in the background.
+    preset_batch: Option<preset_batch::ActivePresetBatch>,
     /// The merge that is running.
     merge: Option<merge::ActiveMerge>,
     folder_previews: Option<smart_previews::ActiveFolder>,
@@ -305,6 +309,7 @@ impl Session {
             batch_naming: last_export.choices.naming,
             export_presets,
             batch: None,
+            preset_batch: None,
             merge: None,
             folder_previews: None,
             wake: workers.wake,
@@ -587,6 +592,7 @@ impl Session {
         self.process_worker_events();
         self.process_mask_events();
         self.process_batch_events(cx);
+        self.process_preset_events(cx);
         self.process_merge_events(cx);
         self.process_folder_previews();
         self.announce_pick(cx);

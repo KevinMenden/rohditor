@@ -13,10 +13,15 @@ use crate::ui::button::button;
 use crate::ui::keys::{Cancel, Confirm};
 use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::{Changed, TextInput};
+use crate::ui::toggle::toggle;
 
 enum Purpose {
-    /// Every section, and whether it goes into the preset.
-    Save(Vec<(RecipeSection, bool)>),
+    Save {
+        /// Every section, and whether it goes into the preset.
+        sections: Vec<(RecipeSection, bool)>,
+        /// **Auto tone first**.
+        auto_tone: bool,
+    },
     Rename(SharedString),
 }
 
@@ -46,7 +51,10 @@ impl PresetForm {
             .map(|section| (section, suggested.contains(&section)));
         Self::new(
             session,
-            Purpose::Save(sections.collect()),
+            Purpose::Save {
+                sections: sections.collect(),
+                auto_tone: false,
+            },
             String::new(),
             cx,
         )
@@ -81,10 +89,13 @@ impl PresetForm {
     fn accept(&mut self, cx: &mut Context<Self>) {
         let name = self.name.read(cx).text().to_owned();
         let result = self.session.update(cx, |session, cx| match &self.purpose {
-            Purpose::Save(sections) => {
+            Purpose::Save {
+                sections,
+                auto_tone,
+            } => {
                 let included = sections.iter().filter(|(_, included)| *included);
                 let sections: Vec<_> = included.map(|(section, _)| *section).collect();
-                session.save_preset(&name, &sections, cx)
+                session.save_preset(&name, &sections, *auto_tone, cx)
             }
             Purpose::Rename(old) => session.rename_preset(old, &name, cx),
         });
@@ -96,7 +107,7 @@ impl PresetForm {
     }
 
     fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
-        if let Purpose::Save(sections) = &mut self.purpose {
+        if let Purpose::Save { sections, .. } = &mut self.purpose {
             sections[index].1 ^= true;
             self.error = None;
             cx.notify();
@@ -104,7 +115,7 @@ impl PresetForm {
     }
 
     fn sections(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let Purpose::Save(sections) = &self.purpose else {
+        let Purpose::Save { sections, .. } = &self.purpose else {
             return None;
         };
         let form = cx.entity();
@@ -114,11 +125,44 @@ impl PresetForm {
     }
 }
 
+impl PresetForm {
+    fn auto_tone(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let Purpose::Save { auto_tone, .. } = &self.purpose else {
+            return None;
+        };
+        let form = cx.entity();
+        let switch = toggle(
+            "auto-tone-first",
+            "Auto tone first",
+            *auto_tone,
+            move |_, cx| {
+                form.update(cx, |form, cx| {
+                    if let Purpose::Save { auto_tone, .. } = &mut form.purpose {
+                        *auto_tone ^= true;
+                        cx.notify();
+                    }
+                });
+            },
+        );
+        let hint = "Sets exposure, highlights, shadows and blacks from each photo. \
+            The preset adds the rest.";
+        Some(
+            div().flex().flex_col().gap_1().child(switch).child(
+                div()
+                    .px_1()
+                    .text_size(SMALL_FONT_SIZE)
+                    .text_color(theme().muted)
+                    .child(hint),
+            ),
+        )
+    }
+}
+
 impl Render for PresetForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();
         let (title, accept) = match self.purpose {
-            Purpose::Save(_) => ("Save Preset", "Save"),
+            Purpose::Save { .. } => ("Save Preset", "Save"),
             Purpose::Rename(_) => ("Rename Preset", "Rename"),
         };
         div()
@@ -149,6 +193,7 @@ impl Render for PresetForm {
                     .child(self.name.clone()),
             )
             .children(self.sections(cx))
+            .children(self.auto_tone(cx))
             .children(self.error.clone().map(|error| {
                 div()
                     .test_id("preset-error")

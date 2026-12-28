@@ -22,7 +22,9 @@ mod tests;
 pub use description::ParameterUnit;
 pub use local::{LocalParameter, apply_local_parameter_patch};
 pub use name::PARAMETER_API_VERSION;
-pub use patch::{PatchRejection, PatchedRecipe, RejectedPatchEntry, apply_parameter_patch};
+pub use patch::{
+    PatchRejection, PatchedRecipe, RejectedPatchEntry, apply_parameter_patch, copy_parameters,
+};
 
 use crate::{
     BLACK_AND_WHITE_MIX_RANGE, BLACKS_RANGE, CAPTURE_AMOUNT_RANGE, CAPTURE_NOISE_RANGE,

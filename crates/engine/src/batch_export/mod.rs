@@ -31,7 +31,7 @@
 
 mod naming;
 mod reporter;
-mod runner;
+pub(crate) mod runner;
 #[cfg(test)]
 mod tests;
 mod writer;

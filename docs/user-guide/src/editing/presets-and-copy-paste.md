@@ -14,6 +14,9 @@ Use the edits of one photo on others: save them as a preset to keep, or copy the
 5. To make it weaker, scroll to the **Presets** section at the end of the panel and drag the
    **Amount** slider. It goes away once you change something else.
 
+You can also apply one to [many photos](presets-for-many-photos.md), and let each set its own
+brightness.
+
 ## Copy settings to other photos
 
 1. Open the edited photo and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>.

@@ -239,7 +239,7 @@ fn a_photo_edited_in_a_newer_version_opens_with_a_notice_and_is_not_saved() {
     harness.with_session(|session, cx| {
         let sections = [rohditor_edit::RecipeSection::Tone];
         assert!(session.copy_settings(&sections, cx).is_err());
-        assert!(session.save_preset("Half", &sections, cx).is_err());
+        assert!(session.save_preset("Half", &sections, false, cx).is_err());
         let document = session.document().expect("a photo is open").id;
         session.export_to(document, exported.clone());
         let document = session.document().expect("a photo is open");
