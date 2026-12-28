@@ -11,8 +11,11 @@ import '../look/app_theme.dart';
 import '../look/collapsible.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
+import 'hold_detector.dart';
+import 'before_photo.dart';
 import 'photo_notices.dart';
 import 'photo_transform.dart';
+import 'rendered_image.dart';
 import 'share_photo.dart';
 import 'viewer_bars.dart';
 
@@ -20,7 +23,7 @@ import 'viewer_bars.dart';
 const dragLongEdge = 720;
 
 /// Shows one photo with its edits, to zoom with two fingers and move with one, and to edit it.
-/// A tap on the photo hides everything else.
+/// A tap on the photo hides everything else, and holding it shows it without its edits.
 ///
 /// It is rendered at the size of the screen first, at the full size of its smart preview once the
 /// user zooms in, and smaller while the dial moves. The smart preview is in memory only while this
@@ -46,6 +49,7 @@ class ViewerPage extends StatefulWidget {
 
 class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
   final _transform = PhotoTransform();
+  final _before = BeforePhoto();
   OpenPhoto? _open;
   ui.Image? _image;
   String? _error;
@@ -115,6 +119,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.sync.removeListener(_syncChanged);
     _transform.dispose();
+    _before.dispose();
     _image?.dispose();
     // The page can close in the middle of a drag. Everything else is on its way already.
     if (_dragging) _save();
@@ -132,9 +137,11 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
 
   bool get _zoomed => _transform.scale > 1.01;
 
-  /// Give up the full-size render. The one for the screen comes back with the next frame.
+  /// Give up the Before and the full-size render. The one for the screen comes back with the next
+  /// frame.
   @override
   void didHaveMemoryPressure() {
+    _before.forget();
     // Zooming back out also drops a full-size render that is still running.
     _transform.value = Matrix4.identity();
     if (_renderedEdge <= _fittedEdge) return;
@@ -211,6 +218,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
         _error = null;
         _revision++;
       });
+      _before.forget();
       // A render that still runs keeps the old one alive in Rust until it is done.
       before.dispose();
       unawaited(_renderIfNeeded());
@@ -321,7 +329,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     try {
       final watch = Stopwatch()..start();
       final rendered = await open.render(longEdge: wanted);
-      final image = await _toImage(rendered);
+      final image = await toImage(rendered);
       debugPrint(
         'viewer: ${rendered.width}x${rendered.height} rendered in '
         '${rendered.renderMicros ~/ 1000} ms, ready in ${watch.elapsedMilliseconds} ms',
@@ -384,7 +392,7 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
                   child: Flex(
                     direction: sideways ? Axis.horizontal : Axis.vertical,
                     children: [
-                      Expanded(child: _tappable(_picture(context), editing)),
+                      Expanded(child: _touchable(_picture(context), editing)),
                       if (editing)
                         SizedBox(
                           width: sideways ? 340 : null,
@@ -419,12 +427,20 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
     _showsBars = true;
   });
 
-  /// Lets a tap on the [photo] hide and show the bars.
-  Widget _tappable(Widget photo, bool editing) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
+  /// Lets a tap on the [photo] hide and show the bars, and holding it show its Before.
+  Widget _touchable(Widget photo, bool editing) => HoldDetector(
     onTap: editing ? null : () => setState(() => _showsBars = !_showsBars),
-    child: photo,
+    onHold: _showBefore,
+    onRelease: _before.hide,
+    child: BeforeLabel(before: _before, child: photo),
   );
+
+  void _showBefore() {
+    final open = _open;
+    if (open == null || _image == null || _error != null) return;
+    final full = max(open.width, open.height);
+    unawaited(_before.show(open, min(_fittedEdge, full)));
+  }
 
   /// What can be done with the open photo: only to share it without an [edit], as when it is locked.
   Widget _actions(EditState? edit, {bool small = false}) => ViewerActions(
@@ -529,10 +545,13 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
               size: fitted,
               child: image == null
                   ? const Center(child: CircularProgressIndicator.adaptive())
-                  : RawImage(
-                      image: image,
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.medium,
+                  : ListenableBuilder(
+                      listenable: _before,
+                      builder: (_, _) => RawImage(
+                        image: _before.shown ?? image,
+                        fit: BoxFit.fill,
+                        filterQuality: FilterQuality.medium,
+                      ),
                     ),
             ),
           ),
@@ -540,16 +559,4 @@ class _ViewerPageState extends State<ViewerPage> with WidgetsBindingObserver {
       },
     );
   }
-}
-
-Future<ui.Image> _toImage(RenderedPhoto photo) {
-  final completer = Completer<ui.Image>();
-  ui.decodeImageFromPixels(
-    photo.rgba,
-    photo.width,
-    photo.height,
-    ui.PixelFormat.rgba8888,
-    completer.complete,
-  );
-  return completer.future;
 }

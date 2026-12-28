@@ -214,6 +214,9 @@ class FakePhoto implements OpenPhoto {
   final FakeRust _rust;
   final rendered = <int>[];
 
+  /// The sizes that its Before was rendered in.
+  final renderedBefores = <int>[];
+
   var _edit = (exposure: 0.0, contrast: 0.0);
   (({double exposure, double contrast}),)? _beforeDrag;
   final _undo = <({double exposure, double contrast})>[];
@@ -334,8 +337,18 @@ class FakePhoto implements OpenPhoto {
   Future<RenderedPhoto> render({required int longEdge}) async {
     rendered.add(longEdge);
     await hold?.future;
-    final width = longEdge - 3;
-    final height = longEdge ~/ 2;
+    return _pixels(longEdge - 3, longEdge ~/ 2);
+  }
+
+  /// Another two pixels smaller, to tell it from the edited photo.
+  @override
+  Future<RenderedPhoto> renderBefore({required int longEdge}) async {
+    renderedBefores.add(longEdge);
+    await hold?.future;
+    return _pixels(longEdge - 5, longEdge ~/ 2);
+  }
+
+  RenderedPhoto _pixels(int width, int height) {
     return RenderedPhoto(
       width: width,
       height: height,
