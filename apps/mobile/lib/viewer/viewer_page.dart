@@ -192,7 +192,9 @@ class _ViewerPageState extends State<ViewerPage>
     if (viewed == null) return;
     _photos[index] = viewed.photo;
     _saved[index] = viewed.saved;
-    // The widgets that show it are gone after this frame.
+    // Frees the memory at once. In the background there may be no frame for long.
+    viewed.close();
+    // The widgets that show it are gone after the next frame.
     WidgetsBinding.instance.addPostFrameCallback((_) => viewed.dispose());
   }
 

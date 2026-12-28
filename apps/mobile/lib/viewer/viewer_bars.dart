@@ -35,24 +35,31 @@ class ViewerTopBar extends StatelessWidget {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
         ),
-        middle: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-            if (place case final place?)
+        // Two larger lines do not fit into the bar.
+        middle: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.2,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               Text(
-                place,
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.secondaryText,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-          ],
+              if (place case final place?)
+                Text(
+                  place,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
+            ],
+          ),
         ),
         trailing: trailing == null
             ? null

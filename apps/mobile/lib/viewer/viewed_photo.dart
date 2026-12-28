@@ -17,7 +17,7 @@ const dragLongEdge = 720;
 ///
 /// It is rendered at the size of the screen first, at the full size of its smart preview once the
 /// user zooms in, and smaller while the dial moves. The smart preview is in memory from [load] until
-/// [dispose]. Changes are saved as soon as they are made. When a sync brings another edit of the
+/// [close]. Changes are saved as soon as they are made. When a sync brings another edit of the
 /// photo, that one is shown.
 class ViewedPhoto extends ChangeNotifier {
   ViewedPhoto({
@@ -35,10 +35,10 @@ class ViewedPhoto extends ChangeNotifier {
 
   final PhotoSync _sync;
 
-  /// Tells the user something, also after this is disposed.
+  /// Tells the user something, also after this is closed.
   final ValueChanged<String> _say;
 
-  /// Called once everything is saved, by [report] or after this is disposed, if there was a change.
+  /// Called once everything is saved, by [report] or after this is closed, if there was a change.
   final VoidCallback _onChanged;
 
   /// How the photo is zoomed and moved.
@@ -79,7 +79,7 @@ class ViewedPhoto extends ChangeNotifier {
   /// Completes when all changes so far are saved.
   Future<void> get saved => _written;
 
-  bool _disposed = false;
+  bool _closed = false;
   bool _loadStarted = false;
   bool _previewKept = false;
   bool _rendering = false;
@@ -106,18 +106,26 @@ class ViewedPhoto extends ChangeNotifier {
   /// what is on disk.
   Future<void> _refreshed = Future.value();
 
-  @override
-  void dispose() {
+  /// Give up what is in memory, once everything is saved. Widgets that still show this need no more
+  /// than that until [dispose].
+  void close() {
     // The page can close in the middle of a drag. Everything else is on its way already.
     if (_dragging) _save();
-    _disposed = true;
+    _closed = true;
     _sync.removeListener(_syncChanged);
-    transform.dispose();
     _image?.dispose();
+    _image = null;
     final open = _open;
+    _open = null;
     // A render that still runs keeps the photo alive in Rust until it is done.
     unawaited(_written.then((_) => open?.dispose()));
     report();
+  }
+
+  @override
+  void dispose() {
+    if (!_closed) close();
+    transform.dispose();
     super.dispose();
   }
 
@@ -152,9 +160,9 @@ class ViewedPhoto extends ChangeNotifier {
     _loadStarted = true;
     try {
       await _written;
-      if (_disposed) return;
+      if (_closed) return;
       final open = await openPhoto(rawFile: _photo.rawFile, copy: _photo.copy);
-      if (_disposed) return open.dispose();
+      if (_closed) return open.dispose();
       _open = open;
       notifyListeners();
       // A sync may have changed the photo meanwhile, which [_syncChanged] skips until now.
@@ -174,6 +182,11 @@ class ViewedPhoto extends ChangeNotifier {
     if (hasSmartPreview(photo)) {
       try {
         await _sync.openPreview(photo);
+        if (_closed || _open != null || _error == null) return;
+        // It made room for other photos after the library was read, and is here again now.
+        _error = null;
+        _loadStarted = false;
+        notifyListeners();
       } catch (error) {
         debugPrint('viewer: noting the use of ${photo.name}: $error');
       }
@@ -183,7 +196,7 @@ class ViewedPhoto extends ChangeNotifier {
       await _sync.openPreview(photo);
       // The library has a photo to show now.
       _changed = true;
-      if (_disposed) return report();
+      if (_closed) return report();
       await _readPhoto();
     } catch (error) {
       _fail(error);
@@ -191,7 +204,7 @@ class ViewedPhoto extends ChangeNotifier {
   }
 
   void _fail(Object error) {
-    if (_disposed) return;
+    if (_closed) return;
     _error = '$error';
     notifyListeners();
   }
@@ -208,7 +221,7 @@ class ViewedPhoto extends ChangeNotifier {
     await _written;
     final written = _written;
     final photo = await readPhoto(rawFile: _photo.rawFile, copy: _photo.copy);
-    if (_disposed || written != _written) return;
+    if (_closed || written != _written) return;
     _photo = photo;
     notifyListeners();
   }
@@ -218,15 +231,15 @@ class ViewedPhoto extends ChangeNotifier {
   Future<void> _refresh() => _refreshed = _refreshed.then((_) => _reopen());
 
   Future<void> _reopen() async {
-    if (_disposed) return;
+    if (_closed) return;
     try {
       await _readPhoto();
       final before = _open;
       final revision = _revision;
-      if (_disposed || before == null || !await before.isOutdated()) return;
+      if (_closed || before == null || !await before.isOutdated()) return;
       final open = await openPhoto(rawFile: _photo.rawFile, copy: _photo.copy);
       // A dial that is held still has a value that only [before] knows, in the same revision.
-      if (_disposed || _dragging || revision != _revision || before != _open) {
+      if (_closed || _dragging || revision != _revision || before != _open) {
         return open.dispose();
       }
       _open = open;
@@ -259,7 +272,7 @@ class ViewedPhoto extends ChangeNotifier {
     unawaited(
       _refresh().then((_) {
         _switching = false;
-        if (!_disposed) notifyListeners();
+        if (!_closed) notifyListeners();
       }),
     );
   }
@@ -271,7 +284,7 @@ class ViewedPhoto extends ChangeNotifier {
     _changed = true;
     _write(() async {
       // Rust keeps only what is still on disk, and here only what is still on the screen.
-      if (!_disposed && open != _open) return;
+      if (!_closed && open != _open) return;
       await open.keepThisVersion(otherVersions: others);
     });
     unawaited(_refresh());
@@ -334,7 +347,7 @@ class ViewedPhoto extends ChangeNotifier {
         'viewer: ${rendered.width}x${rendered.height} rendered in '
         '${rendered.renderMicros ~/ 1000} ms, ready in ${watch.elapsedMilliseconds} ms',
       );
-      if (_disposed) return image.dispose();
+      if (_closed) return image.dispose();
       if (inFull && !transform.zoomed) {
         // Rendered for a zoom that is over. Do not keep that many pixels.
         image.dispose();
@@ -351,7 +364,7 @@ class ViewedPhoto extends ChangeNotifier {
       _rendering = false;
     }
     // The user may have zoomed in, turned the phone or moved the dial meanwhile.
-    if (!_disposed) unawaited(_renderIfNeeded());
+    if (!_closed) unawaited(_renderIfNeeded());
   }
 }
 

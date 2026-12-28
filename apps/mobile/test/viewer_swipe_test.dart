@@ -34,8 +34,14 @@ class _Sync extends PhotoSync {
 
   final previews = <String>[];
 
+  /// Called with each of them, in place of the download.
+  VoidCallback? onPreview;
+
   @override
-  Future<void> openPreview(Photo photo) async => previews.add(photo.name);
+  Future<void> openPreview(Photo photo) async {
+    previews.add(photo.name);
+    onPreview?.call();
+  }
 }
 
 /// Swiping between photos, on a screen of 400 x 900.
@@ -424,10 +430,39 @@ void main() {
     expect(open(), ['3.ARW']);
   });
 
+  testWidgets('a preview that made room for others is loaded once it is back', (
+    tester,
+  ) async {
+    rust.opens = false;
+    addTearDown(() => rust.opens = true);
+    sync.onPreview = () => rust.opens = sync.previews.contains('2.ARW');
+    await show(tester, [_photo(1), _photo(2)]);
+    expect(find.text('The smart preview is damaged'), findsWidgets);
+    await swipe(tester, -150);
+    // To rest, and then open for a moment.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(sync.previews, ['1.ARW', '2.ARW']);
+    expect(open(), ['2.ARW']);
+    expect(find.text('Edit').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('the name and the place fit with a large font', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await show(tester, [_photo(1), _photo(2)]);
+    expect(tester.takeException(), isNull);
+    expect(tester.getBottomLeft(find.text('1 of 2')).dy, lessThan(52));
+  });
+
   testWidgets('only the open photo stays when memory runs low', (tester) async {
     await show(tester, [for (var i = 1; i <= 5; i++) _photo(i)], first: 2);
     expect(open(), hasLength(3));
     tester.binding.handleMemoryPressure();
+    // Without a frame, as in the background.
+    await tester.idle();
+    expect(open(), ['3.ARW']);
     await settle(tester);
     expect(open(), ['3.ARW']);
     await swipe(tester, -150);
