@@ -10,9 +10,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rohditor_core::{
-    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, LutSet,
-    OutputBitDepth, OutputGeometry, OutputPolicy, OutputSharpening, OutputSize,
-    ReconstructedPreview, RenderOptions,
+    CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth,
+    OutputGeometry, OutputPolicy, OutputSharpening, OutputSize, RenderOptions,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ExtendedLinearRgbImage};
@@ -20,13 +19,15 @@ use rohditor_raw::RawFrame;
 
 use crate::local_detail::FullImages;
 use crate::masks::coverage::BandCoverage;
-use crate::presence::{PresencePlanes, PresenceSource, PresenceViews};
+use crate::presence::{PresencePlanes, PresenceSource};
 use crate::preview::parameters::{build_parameters, set_extended_rendition};
 use crate::preview::processor::{CameraBindings, GpuPreviewProcessor, WORKGROUP_EDGE};
 use crate::shaders::color_shader;
-use crate::{GpuCapabilities, GpuPreviewError, GpuPreviewUpload};
+use crate::{GpuCapabilities, GpuPreviewError};
 use readback::{BandImage, BandOutput};
+use resident::{PassOutput, ResidentPass};
 
+mod direct;
 mod gain_map;
 #[cfg(test)]
 mod gain_map_tests;
@@ -37,6 +38,7 @@ mod mask_tests;
 #[cfg(test)]
 mod memory_tests;
 mod readback;
+mod resident;
 #[cfg(test)]
 mod retouch_tests;
 mod staged;
@@ -154,8 +156,6 @@ pub struct GpuExportProcessor {
     capture: Option<crate::GpuCaptureProcessor>,
     spatial: crate::GpuSpatialProcessor,
     pub(crate) processor: GpuPreviewProcessor,
-    pipeline: wgpu::ComputePipeline,
-    layout: wgpu::BindGroupLayout,
     spatial_pipeline: wgpu::ComputePipeline,
     staged_pipeline: wgpu::ComputePipeline,
 }
@@ -174,21 +174,6 @@ impl GpuExportProcessor {
             wgpu::TextureFormat::Rgba8Unorm,
             MemoryPool::Export,
         )?;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("rohditor shared color export shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                color_shader!("masks/reduced_detail.wgsl", "export/output.wgsl").into(),
-            ),
-        });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("rohditor full-quality GPU color export"),
-            layout: None,
-            module: &shader,
-            entry_point: Some("develop_export"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
-        let layout = pipeline.get_bind_group_layout(0);
         let spatial_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rohditor direct spatial export shader"),
             source: wgpu::ShaderSource::Wgsl(
@@ -236,8 +221,6 @@ impl GpuExportProcessor {
             capture: None,
             spatial,
             processor,
-            pipeline,
-            layout,
             spatial_pipeline,
             staged_pipeline,
         })
@@ -307,9 +290,13 @@ impl GpuExportProcessor {
             &full,
             recipe,
             options.output_policy,
-            BandOutput::Display(bit_depth),
-            dithering,
-            (size, sharpening, color_space.display()),
+            PassOutput {
+                band: BandOutput::Display(bit_depth),
+                dithering,
+                size,
+                sharpening,
+                color_space: color_space.display(),
+            },
             cancellation,
             metrics,
         )
@@ -400,36 +387,22 @@ impl GpuExportProcessor {
         Ok((full, metrics))
     }
 
-    /// Export an already prepared camera source as sRGB, including
-    /// matched-resolution preview/export qualification. Exact source
-    /// provenance is mandatory. The LUT of `recipe` is taken from `luts`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_prepared(
-        &mut self,
-        luts: &LutSet,
-        prepared: &ReconstructedPreview,
+    /// Render one pass over a source that [`Self::develop_full_source`] made for `recipe`, with
+    /// the `metrics` of that.
+    fn render_spatial_source(
+        &self,
+        source: &crate::GpuSpatialFullSource,
         recipe: &EditRecipe,
         policy: OutputPolicy,
-        depth: OutputBitDepth,
-        dithering: DitherMode,
+        output: PassOutput,
         cancellation: &CancellationToken,
-    ) -> Result<GpuExportResult, GpuPreviewError> {
+        metrics: crate::SpatialMetrics,
+    ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
         check_cancel(cancellation)?;
         recipe.validate().map_err(input_error)?;
-        self.processor.set_luts(luts.clone());
-        let estimated_gpu_bytes =
-            self.validate_memory(prepared.image().width(), prepared.image().height())?;
-        let device = &self.processor.device;
-        let scopes = crate::error_scopes::ErrorScopes::push(device);
-        let result = self.render_inner(
-            prepared,
-            recipe,
-            policy,
-            depth,
-            dithering,
-            cancellation,
-            estimated_gpu_bytes,
-        );
+        let scopes = crate::error_scopes::ErrorScopes::push(&self.processor.device);
+        let result =
+            self.render_spatial_inner(source, recipe, policy, output, cancellation, metrics);
         // Drain scopes on every return path so allocation/device failures are
         // recoverable by the outer export workflow before any file is written.
         let gpu_error = scopes.finish();
@@ -439,50 +412,14 @@ impl GpuExportProcessor {
         result
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn render_spatial_source(
-        &self,
-        source: &crate::GpuSpatialFullSource,
-        recipe: &EditRecipe,
-        policy: OutputPolicy,
-        band_output: BandOutput,
-        dithering: DitherMode,
-        output: (OutputSize, Option<OutputSharpening>, DisplayColorSpace),
-        cancellation: &CancellationToken,
-        spatial_metrics: crate::SpatialMetrics,
-    ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
-        check_cancel(cancellation)?;
-        recipe.validate().map_err(input_error)?;
-        let device = &self.processor.device;
-        let scopes = crate::error_scopes::ErrorScopes::push(device);
-        let result = self.render_spatial_inner(
-            source,
-            recipe,
-            policy,
-            band_output,
-            dithering,
-            output,
-            cancellation,
-            spatial_metrics,
-        );
-        let gpu_error = scopes.finish();
-        if let Some(error) = gpu_error {
-            return Err(input_error(error));
-        }
-        result
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn render_spatial_inner(
         &self,
         source: &crate::GpuSpatialFullSource,
         recipe: &EditRecipe,
         policy: OutputPolicy,
-        band_output: BandOutput,
-        dithering: DitherMode,
-        (size, sharpening, color_space): (OutputSize, Option<OutputSharpening>, DisplayColorSpace),
+        output: PassOutput,
         cancellation: &CancellationToken,
-        spatial_metrics: crate::SpatialMetrics,
+        metrics: crate::SpatialMetrics,
     ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
         let description = &source.description;
         if !source.matches_recipe(recipe) {
@@ -512,11 +449,11 @@ impl GpuExportProcessor {
             geometry,
             recipe,
             policy,
-            color_space,
+            output.color_space,
             &color,
             self.processor.luts().active(recipe),
         );
-        if let BandOutput::Extended { headroom } = band_output {
+        if let BandOutput::Extended { headroom } = output.band {
             set_extended_rendition(&mut parameters, headroom);
         }
         let queue = &self.processor.queue;
@@ -530,7 +467,7 @@ impl GpuExportProcessor {
             color.profile_look.as_ref(),
             (source_width, source_height),
         )?;
-        if let BandOutput::Extended { headroom } = band_output {
+        if let BandOutput::Extended { headroom } = output.band {
             self.processor.upload_extended_rendering(recipe, headroom)?;
         }
         let refined = self.processor.prepare_refined_masks(
@@ -549,392 +486,23 @@ impl GpuExportProcessor {
             &refined.view,
             cancellation,
         )?;
-        let target = size.resolve(width, height);
-        if target != (width, height) || sharpening.is_some() {
-            return self.render_staged(
-                images,
-                geometry,
-                &planes,
-                &refined,
-                &presence,
-                target,
-                band_output,
-                color_space,
-                dithering,
-                sharpening,
-                cancellation,
-                spatial_metrics,
-            );
-        }
-        let mut coverage = BandCoverage::new(
-            &self.processor.device,
-            &planes,
-            (source_width, source_height),
-            geometry,
-            BAND_ROWS,
-            MEMORY_BUDGET,
-        )?;
-
-        let band_bytes = width as u64 * u64::from(BAND_ROWS) * 12;
-        let output_peak = source
-            .estimated_bytes()
-            .saturating_add(band_bytes.saturating_mul(2))
-            .saturating_add(64 * 1024);
-        let estimated_gpu_bytes = output_peak
-            .saturating_add(coverage.reserved_bytes())
-            .saturating_add(refined.reserved_bytes())
-            .saturating_add(presence.reserved_bytes())
-            .max(spatial_metrics.estimated_gpu_bytes)
-            .max(spatial_metrics.capture.estimated_gpu_bytes);
-        if estimated_gpu_bytes > MEMORY_BUDGET.limit() {
-            return Err(GpuPreviewError::OverBudget {
-                reason: format!(
-                    "resident export needs an estimated {estimated_gpu_bytes} GPU bytes; budget is {}",
-                    MEMORY_BUDGET.limit()
-                ),
-            });
-        }
-        let output_pixels = width as u64 * height as u64;
-        let source_pixels = source_dimensions.0 as u64 * source_dimensions.1 as u64;
-        let estimated_cpu_bytes = description.decoded_raw_bytes() as u64
-            + description.normalized_mosaic_bytes() as u64
-            + description.highlight_scratch_bytes() as u64
-            + if spatial_metrics.sensor_gpu {
-                0
-            } else {
-                source_pixels * 12
-            }
-            + output_pixels * 3 * band_output.sample_bytes()
-            + band_bytes
-            + coverage.cpu_bytes();
-        if estimated_cpu_bytes > rohditor_core::CPU_WORKING_SET_LIMIT_BYTES as u64 {
-            return Err(GpuPreviewError::OverBudget {
-                reason: format!(
-                    "export CPU buffers need {estimated_cpu_bytes} bytes, exceeding the CPU working-set budget"
-                ),
-            });
-        }
-        let _reservation = crate::memory::Reservation::try_new(
-            band_bytes.saturating_mul(2).saturating_add(64 * 1024),
-            MEMORY_BUDGET,
-        )?;
-        let device = &self.processor.device;
-        let output = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("resident spatial export integer band"),
-            size: band_bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("resident spatial export band readback"),
-            size: band_bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let band_parameters = crate::memory::initialized_buffer(
-            device,
-            queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("resident spatial export band parameters"),
-                contents: &[0; 16],
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            },
-        );
-        let shared = self.shared_bindings(
-            &self.spatial_pipeline,
+        let pass = ResidentPass {
             images,
-            coverage.view(),
-            &refined.view,
-            &presence.views,
-        );
-        let output_bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("resident export output bindings"),
-            layout: &self.spatial_pipeline.get_bind_group_layout(1),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: output.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: band_parameters.as_entire_binding(),
-                },
-            ],
-        });
-        let started = Instant::now();
-        let image = self.read_bands_with_pipeline(
-            width,
-            height,
-            band_output,
-            color_space,
-            dithering,
-            cancellation,
-            &output,
-            &staging,
-            &band_parameters,
-            &self.spatial_pipeline,
-            &[
-                (0, &shared.color),
-                (1, &output_bindings),
-                (2, &shared.camera.group),
-            ],
-            &mut coverage,
-        )?;
-        let camera = &shared.camera;
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("resident export failure readback"),
-        });
-        encoder.copy_buffer_to_buffer(&camera.failure, 0, &camera.failure_staging, 0, 4);
-        queue.submit([encoder.finish()]);
-        crate::spatial::reduction::read_failure(device, &camera.failure_staging, cancellation)?;
-        Ok(GpuExportResult {
-            sensor_gpu: spatial_metrics.sensor_gpu,
-            combined_gpu_reservations: crate::gpu_memory_reservations(),
-            capture: spatial_metrics.capture,
-            image,
-            preparation: preparation_timings(description, &spatial_metrics),
-            upload_time: spatial_metrics.upload,
-            color_and_readback_time: started.elapsed(),
-            estimated_gpu_bytes,
-            estimated_cpu_bytes,
-            uploaded_bytes: spatial_metrics.uploaded_bytes + coverage.uploaded_bytes(),
-            readback_bytes: output_pixels * 12 + 4 + spatial_metrics.readback_bytes,
-            submissions: spatial_metrics.submissions + (height as u32).div_ceil(BAND_ROWS) + 1,
-        })
-    }
-
-    /// Color and camera-source bindings shared by the resident export
-    /// pipelines, built against the layouts of `pipeline`.
-    fn shared_bindings(
-        &self,
-        pipeline: &wgpu::ComputePipeline,
-        images: FullImages<'_>,
-        coverage: Option<&wgpu::TextureView>,
-        refined: &wgpu::TextureView,
-        presence: &PresenceViews,
-    ) -> SharedBindings {
-        let device = &self.processor.device;
-        let lut = self.processor.lut_view();
-        let color = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("resident export color bindings"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &self
-                .processor
-                .color_entries(coverage, refined, &lut, presence),
-        });
-        let camera = (self.processor).camera_bindings(&pipeline.get_bind_group_layout(2), images);
-        SharedBindings { color, camera }
-    }
-
-    fn validate_memory(&self, width: usize, height: usize) -> Result<u64, GpuPreviewError> {
-        let (w, h) = self
-            .processor
-            .capabilities
-            .validate_dimensions(width, height)?;
-        let limits = self.processor.device.limits();
-        let band = u64::from(w.max(h)) * u64::from(BAND_ROWS) * 12;
-        // Source + upload staging + output/readback band + uniforms/LUTs.
-        let bytes = u64::from(w) * u64::from(h) * 32 + band * 2 + 64 * 1024;
-        if bytes > MEMORY_BUDGET.limit()
-            || band > limits.max_buffer_size
-            || band > limits.max_storage_buffer_binding_size
-            || w.max(h).div_ceil(WORKGROUP_EDGE) > limits.max_compute_workgroups_per_dimension
-        {
-            return Err(GpuPreviewError::OverBudget {
-                reason: format!(
-                    "export {w}x{h} needs an estimated {bytes} GPU bytes; budget is {}, or a buffer/dispatch limit was exceeded",
-                    MEMORY_BUDGET.limit()
-                ),
-            });
-        }
-        Ok(bytes)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_inner(
-        &self,
-        prepared: &ReconstructedPreview,
-        recipe: &EditRecipe,
-        policy: OutputPolicy,
-        depth: OutputBitDepth,
-        dithering: DitherMode,
-        cancellation: &CancellationToken,
-        estimated_gpu_bytes: u64,
-    ) -> Result<GpuExportResult, GpuPreviewError> {
-        let upload_started = Instant::now();
-        // Dimensions have already passed device limits. Conservatively include
-        // source RGB, both packed upload and staging, full integer output, and
-        // a mapped band, even though their lifetimes do not all overlap.
-        let pixels = prepared.image().width() as u64 * prepared.image().height() as u64;
-        // Source/upload and processor constants have their own reservations.
-        let _reservation = crate::memory::Reservation::try_new(
-            estimated_gpu_bytes - pixels * 32 - 64 * 1024,
-            MEMORY_BUDGET,
-        )?;
-        let estimated_cpu_bytes = (prepared.decoded_raw_bytes() as u64
-            + pixels * (12 + 32 + 3 * u64::from(depth.bits() / 8))
-            + prepared.image().width().max(prepared.image().height()) as u64
-                * u64::from(BAND_ROWS)
-                * 12)
-            .max(prepared.preparation_peak_bytes() as u64);
-        if estimated_cpu_bytes > rohditor_core::CPU_WORKING_SET_LIMIT_BYTES as u64 {
-            return Err(GpuPreviewError::OverBudget {
-                reason: format!(
-                    "export CPU buffers need {estimated_cpu_bytes} bytes, exceeding the CPU working-set budget"
-                ),
-            });
-        }
-        let upload = GpuPreviewUpload::from_reconstructed_preview_for_recipe(
-            prepared,
-            recipe,
-            cancellation,
-        )?;
-        let source = self.processor.upload_prepared(upload)?;
-        self.processor.wait_for_queue()?;
-        let upload_time = upload_started.elapsed();
-        let started = Instant::now();
-        if !source.optics_matches_recipe(&recipe.optics) {
-            return Err(GpuPreviewError::BaseMismatch {
-                reason: "export optics differ from prepared source".into(),
-            });
-        }
-        let color = source.resolve_recipe_color(recipe, false)?;
-        let images = source.images_for(recipe)?;
-        let geometry = OutputGeometry::adjusted(
-            (source.width as usize, source.height as usize),
-            source.source_orientation,
-            &recipe.geometry,
-        )
-        .map_err(input_error)?;
-        let (width, height) = geometry.output_dimensions();
-        let parameters = build_parameters(
-            source.source_dimensions(),
             geometry,
-            recipe,
-            policy,
-            DisplayColorSpace::SRGB,
-            &color,
-            self.processor.luts().active(recipe),
-        );
-        let device = &self.processor.device;
-        let queue = &self.processor.queue;
-        queue.write_buffer(
-            &self.processor.parameters,
-            0,
-            bytemuck::cast_slice(&parameters),
-        );
-        let planes = self.processor.upload_recipe_tables(
-            recipe,
-            color.profile_look.as_ref(),
-            source.source_dimensions(),
-        )?;
-        let refined = self.processor.prepare_refined_masks(
-            PresenceSource::Reduced(images),
-            source.source_dimensions(),
-            recipe,
-            &planes,
-            MEMORY_BUDGET,
+            planes: &planes,
+            refined: &refined,
+            presence: &presence,
+            output,
             cancellation,
-        )?;
-        let presence = self.processor.prepare_presence(
-            PresenceSource::Reduced(images),
-            source.source_dimensions(),
-            recipe,
-            &planes,
-            &refined.view,
-            cancellation,
-        )?;
-        let mut coverage = BandCoverage::new(
-            &self.processor.device,
-            &planes,
-            source.source_dimensions(),
-            geometry,
-            BAND_ROWS,
-            MEMORY_BUDGET,
-        )?;
-        let band_bytes = width as u64 * u64::from(BAND_ROWS) * 12;
-        let output = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("rohditor export integer band"),
-            size: band_bytes,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("rohditor export band readback"),
-            size: band_bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let band_parameters = crate::memory::initialized_buffer(
-            device,
-            queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("rohditor export band parameters"),
-                contents: &[0; 16],
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            },
-        );
-        let lut = self.processor.lut_view();
-        let mut entries = images.entries(&self.processor.empty_detail);
-        entries.extend([
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: output.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: band_parameters.as_entire_binding(),
-            },
-        ]);
-        entries.extend((self.processor).color_entries(
-            coverage.view(),
-            &refined.view,
-            &lut,
-            &presence.views,
-        ));
-        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("rohditor export bindings"),
-            layout: &self.layout,
-            entries: &entries,
-        });
-        let image = self.read_bands(
-            width,
-            height,
-            depth,
-            DisplayColorSpace::SRGB,
-            dithering,
-            cancellation,
-            &output,
-            &staging,
-            &band_parameters,
-            &bindings,
-            &mut coverage,
-        )?;
-        Ok(GpuExportResult {
-            combined_gpu_reservations: crate::gpu_memory_reservations(),
-            sensor_gpu: false,
-            capture: crate::CaptureMetrics::default(),
-            image,
-            preparation: prepared.timings(),
-            upload_time,
-            color_and_readback_time: started.elapsed(),
-            estimated_gpu_bytes: estimated_gpu_bytes
-                + coverage.reserved_bytes()
-                + presence.reserved_bytes(),
-            estimated_cpu_bytes: estimated_cpu_bytes + coverage.cpu_bytes(),
-            uploaded_bytes: u64::from(source.width) * u64::from(source.height) * 16
-                + coverage.uploaded_bytes(),
-            readback_bytes: width as u64 * height as u64 * 12,
-            submissions: (height as u32).div_ceil(BAND_ROWS),
-        })
+            metrics,
+        };
+        let target = output.size.resolve(width, height);
+        if target != (width, height) || output.sharpening.is_some() {
+            self.render_staged(&pass, target)
+        } else {
+            self.render_direct(&pass)
+        }
     }
-}
-
-/// Bind groups of the color and camera-source groups, as every
-/// resident export pipeline binds them.
-struct SharedBindings {
-    color: wgpu::BindGroup,
-    camera: CameraBindings,
 }
 
 fn input_error(error: impl std::fmt::Display) -> GpuPreviewError {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use image::RgbImage;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use rohditor_image::{Orientation, OrientationMap};
+use rohditor_image::{Orientation, orient_rgb8};
 use rohditor_raw::{RawDecoder, RawError};
 use thiserror::Error;
 
@@ -245,7 +245,7 @@ where
                 source,
             })?
             .to_rgb8();
-        let oriented = orient_rgb8(&decoded, info.orientation, path)?;
+        let oriented = orient_preview(&decoded, info.orientation, path)?;
         let thumbnail = Thumbnail::encode(&oriented, self.options).map_err(|source| {
             ThumbnailError::Encode {
                 path: path.to_path_buf(),
@@ -283,81 +283,25 @@ fn scaled_dimension(value: u32, numerator: u32, denominator: u32) -> u32 {
     scaled.max(1) as u32
 }
 
-fn orient_rgb8(
+fn orient_preview(
     source: &RgbImage,
     orientation: Orientation,
     path: &Path,
 ) -> Result<RgbImage, ThumbnailError> {
-    let source_width =
-        usize::try_from(source.width()).map_err(|_| ThumbnailError::Orientation {
-            path: path.to_path_buf(),
-            reason: "preview width exceeds this system's usize".to_owned(),
-        })?;
-    let source_height =
-        usize::try_from(source.height()).map_err(|_| ThumbnailError::Orientation {
-            path: path.to_path_buf(),
-            reason: "preview height exceeds this system's usize".to_owned(),
-        })?;
-    let orientation_map =
-        OrientationMap::new(source_width, source_height, orientation).map_err(|error| {
-            ThumbnailError::Orientation {
-                path: path.to_path_buf(),
-                reason: error.to_string(),
-            }
-        })?;
-    let (output_width, output_height) = orientation_map.output_dimensions();
-    let output_samples = output_width
-        .checked_mul(output_height)
-        .and_then(|pixels| pixels.checked_mul(3))
-        .ok_or_else(|| ThumbnailError::Orientation {
-            path: path.to_path_buf(),
-            reason: "oriented preview dimensions overflowed".to_owned(),
-        })?;
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(output_samples)
-        .map_err(|error| ThumbnailError::Orientation {
-            path: path.to_path_buf(),
-            reason: format!("could not allocate oriented preview: {error}"),
-        })?;
-    output.resize(output_samples, 0);
-
-    for output_y in 0..output_height {
-        for output_x in 0..output_width {
-            let (source_x, source_y) = orientation_map
-                .source_coordinate(output_x, output_y)
-                .ok_or_else(|| ThumbnailError::Orientation {
-                    path: path.to_path_buf(),
-                    reason: "oriented preview coordinate was out of range".to_owned(),
-                })?;
-            let source_x = u32::try_from(source_x).map_err(|_| ThumbnailError::Orientation {
-                path: path.to_path_buf(),
-                reason: "oriented preview x coordinate exceeds u32".to_owned(),
-            })?;
-            let source_y = u32::try_from(source_y).map_err(|_| ThumbnailError::Orientation {
-                path: path.to_path_buf(),
-                reason: "oriented preview y coordinate exceeds u32".to_owned(),
-            })?;
-            let output_index = (output_y * output_width + output_x) * 3;
-            output[output_index..output_index + 3]
-                .copy_from_slice(&source.get_pixel(source_x, source_y).0);
-        }
-    }
-
-    let output_width = u32::try_from(output_width).map_err(|_| ThumbnailError::Orientation {
+    let failed = |reason: String| ThumbnailError::Orientation {
         path: path.to_path_buf(),
-        reason: "oriented preview width exceeds u32".to_owned(),
-    })?;
-    let output_height = u32::try_from(output_height).map_err(|_| ThumbnailError::Orientation {
-        path: path.to_path_buf(),
-        reason: "oriented preview height exceeds u32".to_owned(),
-    })?;
-    RgbImage::from_raw(output_width, output_height, output).ok_or_else(|| {
-        ThumbnailError::Orientation {
-            path: path.to_path_buf(),
-            reason: "could not construct the oriented embedded preview".to_owned(),
-        }
-    })
+        reason,
+    };
+    let (samples, width, height) = orient_rgb8(
+        source.as_raw(),
+        source.width() as usize,
+        source.height() as usize,
+        orientation,
+    )
+    .map_err(|error| failed(error.to_string()))?;
+    // Both are dimensions of `source`, so they fit in u32.
+    RgbImage::from_raw(width as u32, height as u32, samples)
+        .ok_or_else(|| failed("could not construct the oriented embedded preview".to_owned()))
 }
 
 #[cfg(test)]
@@ -522,7 +466,7 @@ mod tests {
     #[test]
     fn orientation_mapping_preserves_asymmetric_dimensions() {
         let source = RgbImage::from_fn(2, 3, |x, y| image::Rgb([(x + y * 2) as u8, 0, 0]));
-        let oriented = orient_rgb8(&source, Orientation::Rotate90, Path::new("test.ARW"))
+        let oriented = orient_preview(&source, Orientation::Rotate90, Path::new("test.ARW"))
             .expect("orient image");
         assert_eq!(oriented.dimensions(), (3, 2));
         let values = oriented

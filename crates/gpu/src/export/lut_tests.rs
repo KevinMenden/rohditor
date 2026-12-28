@@ -77,9 +77,13 @@ fn lut_exports_match_the_cpu_in_both_renditions() {
                     &full,
                     &recipe,
                     options.output_policy,
-                    BandOutput::Extended { headroom: HEADROOM },
-                    DitherMode::None,
-                    (size, None, ExportColorSpace::Srgb.display()),
+                    PassOutput {
+                        band: BandOutput::Extended { headroom: HEADROOM },
+                        dithering: DitherMode::None,
+                        size,
+                        sharpening: None,
+                        color_space: ExportColorSpace::Srgb.display(),
+                    },
                     &token,
                     metrics,
                 )
@@ -94,8 +98,8 @@ fn lut_exports_match_the_cpu_in_both_renditions() {
 }
 
 #[test]
-#[ignore = "requires a GPU adapter; LUTs in an export of a prepared source and in Source 1:1"]
-fn lut_prepared_exports_and_source_scale_match_the_cpu() {
+#[ignore = "requires a GPU adapter; LUTs in Source 1:1 against the CPU reference"]
+fn luts_in_source_scale_match_the_cpu() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export device");
     let cpu = CpuPipeline::default().with_luts(test_luts());
@@ -105,38 +109,19 @@ fn lut_prepared_exports_and_source_scale_match_the_cpu() {
     let frame = colored_frame(61, 37, Orientation::Normal);
     for lut_size in LUT_SIZES {
         let recipe = with_lut(standard_dynamic_recipe(), lut_size, 0.8);
-        let export = |depth| {
-            cpu.render_export(
+        let expected = cpu
+            .render_export(
                 &frame,
                 &recipe,
                 options,
-                depth,
+                OutputBitDepth::Eight,
                 DitherMode::None,
                 OutputSize::Original,
                 None,
                 ExportColorSpace::Srgb,
             )
             .expect("CPU export")
-            .image
-        };
-
-        let prepared = cpu
-            .prepare_export_source(&frame, &recipe, options, &token)
-            .expect("prepared source");
-        let depth = OutputBitDepth::Sixteen;
-        let actual = gpu
-            .render_prepared(
-                cpu.luts(),
-                &prepared,
-                &recipe,
-                policy,
-                depth,
-                DitherMode::None,
-                &token,
-            )
-            .expect("GPU export");
-        Comparison::exports(&actual.image, &export(depth))
-            .assert_within(format!("prepared, {lut_size} points"), &EXPORT_LUT_16_BIT);
+            .image;
 
         let (full, _) = gpu
             .develop_full_source(&cpu, &frame, &recipe, options, &token)
@@ -146,7 +131,7 @@ fn lut_prepared_exports_and_source_scale_match_the_cpu() {
             .render_spatial_full(&full, &recipe, policy, None)
             .expect("Source 1:1");
         let shown = gpu.processor.readback_display(&shown).expect("readback");
-        let ExportImage::Rgb8(expected) = export(OutputBitDepth::Eight) else {
+        let ExportImage::Rgb8(expected) = expected else {
             unreachable!("an 8-bit export has 8-bit samples")
         };
         Comparison::display(&shown, expected.data())

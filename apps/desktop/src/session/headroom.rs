@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use gpui::{App, Context, RenderImage};
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN, HeadroomMap};
-use rohditor_engine::document::PreviewTicket;
 use rohditor_engine::headroom_overlay::headroom_overlay_pixels;
 use rohditor_engine::open_document::{HeadroomUpdate, OpenDocument};
 
@@ -23,7 +22,7 @@ pub(super) struct Headroom {
 }
 
 impl Headroom {
-    fn update(&mut self, update: HeadroomUpdate) {
+    pub(super) fn update(&mut self, update: HeadroomUpdate) {
         match update {
             HeadroomUpdate::Keep => {}
             HeadroomUpdate::Clear => self.clear(),
@@ -121,34 +120,6 @@ impl Session {
             options,
             self.renderer.plugins().clone(),
         );
-        self.headroom.update(update);
-    }
-
-    pub(super) fn headroom_overlay_ready(
-        &mut self,
-        ticket: PreviewTicket,
-        headroom_stops: u8,
-        full_frame: bool,
-        overlay: HeadroomMap,
-    ) {
-        let Some(document) = self.current(ticket.document_id) else {
-            return;
-        };
-        let update = document.headroom_overlay_ready(ticket, headroom_stops, full_frame, overlay);
-        self.headroom.update(update);
-    }
-
-    pub(super) fn headroom_overlay_failed(
-        &mut self,
-        ticket: PreviewTicket,
-        headroom_stops: u8,
-        full_frame: bool,
-        message: &str,
-    ) {
-        let Some(document) = self.current(ticket.document_id) else {
-            return;
-        };
-        let update = document.headroom_overlay_failed(ticket, headroom_stops, full_frame, message);
         self.headroom.update(update);
     }
 }

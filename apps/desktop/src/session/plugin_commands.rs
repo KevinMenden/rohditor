@@ -1,7 +1,6 @@
 //! Running plugin commands on the open photo.
 
 use gpui::{Context, EventEmitter};
-use rohditor_engine::open_document::CommandAnswer;
 use rohditor_engine::plugins::PluginCommand;
 
 use super::Session;
@@ -39,23 +38,6 @@ impl Session {
             document.cancel_command();
         }
         cx.notify();
-    }
-
-    pub(super) fn plugin_command_finished(
-        &mut self,
-        document_id: u64,
-        run: u64,
-        answer: CommandAnswer,
-    ) {
-        let failed = answer.is_err();
-        if let Some(document) = self.current(document_id) {
-            document.command_finished(run, answer);
-        }
-        if failed {
-            // A plugin that crashed is off, and with it its adjustments.
-            self.refresh_plugin_snapshot();
-            self.queue_preview();
-        }
     }
 
     /// Apply what a finished command answered, unless a slider is being dragged.

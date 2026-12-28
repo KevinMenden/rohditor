@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use gpui::{App, RenderImage};
 use rohditor_core::MaskAlphaImage;
-use rohditor_engine::document::PreviewTicket;
 use rohditor_engine::open_document::TintUpdate;
 use rohditor_engine::tools::tint_pixels;
 
@@ -38,7 +37,7 @@ pub(super) struct MaskTint {
 }
 
 impl MaskTint {
-    fn update(&mut self, update: TintUpdate) {
+    pub(super) fn update(&mut self, update: TintUpdate) {
         match update {
             TintUpdate::Keep => {}
             TintUpdate::Clear => self.clear(),
@@ -123,24 +122,6 @@ impl Session {
         };
         let options = self.renderer.preview_options();
         let update = document.refresh_mask_tint(&self.renderer.coordinator, masks, options);
-        self.mask_tint.update(update);
-    }
-
-    /// The worker measured a mask, or failed to.
-    pub(super) fn mask_measured(
-        &mut self,
-        ticket: PreviewTicket,
-        layer: u32,
-        overlay: Option<MaskAlphaImage>,
-    ) {
-        let policy = self.renderer.settings.render_options().raw_crop_policy;
-        let Some(document) = self.current(ticket.document_id) else {
-            return;
-        };
-        let update = match overlay {
-            Some(overlay) => document.mask_overlay_ready(ticket, layer, overlay, policy),
-            None => document.mask_overlay_failed(ticket),
-        };
         self.mask_tint.update(update);
     }
 }

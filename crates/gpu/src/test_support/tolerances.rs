@@ -714,7 +714,7 @@ pub(crate) const EXPORT_MASKS_16_BIT: Tolerance = Tolerance {
     reason: "The unmasked pipeline already differs by up to 26 codes on the near-zero channel \
              of saturated pixels, and a mask's gain amplifies that. Metal's fused multiply-adds \
              put 4 of 177,891 sharpened samples over 160 (max 264), unsharpened max 148; \
-             lavapipe's max is 175. The mask maths is pinned by EXPORT_MASKS_PREPARED.",
+             lavapipe's max is 175. The mask maths is pinned by EXPORT_MASKS_AFTER_SENSOR.",
     source: "#130, #303, #342",
     ..EXPORT_8_BIT
 };
@@ -727,9 +727,9 @@ pub(crate) fn export_masks(depth: OutputBitDepth) -> &'static Tolerance {
     }
 }
 
-/// 8-bit masked exports from a prepared source, which isolates the mask maths.
-pub(crate) const EXPORT_MASKS_PREPARED_8_BIT: Tolerance = Tolerance {
-    name: "EXPORT_MASKS_PREPARED_8_BIT",
+/// 8-bit masked exports from a CPU-demosaiced source, which isolates the mask maths.
+pub(crate) const EXPORT_MASKS_AFTER_SENSOR_8_BIT: Tolerance = Tolerance {
+    name: "EXPORT_MASKS_AFTER_SENSOR_8_BIT",
     measure: Measure::Absolute,
     max: 1.0,
     reason: "Mask coverage and blending in f32; one 8-bit rounding.",
@@ -737,19 +737,19 @@ pub(crate) const EXPORT_MASKS_PREPARED_8_BIT: Tolerance = Tolerance {
     ..Tolerance::BASE
 };
 
-/// 16-bit masked exports from a prepared source.
-pub(crate) const EXPORT_MASKS_PREPARED_16_BIT: Tolerance = Tolerance {
-    name: "EXPORT_MASKS_PREPARED_16_BIT",
+/// 16-bit masked exports from a CPU-demosaiced source.
+pub(crate) const EXPORT_MASKS_AFTER_SENSOR_16_BIT: Tolerance = Tolerance {
+    name: "EXPORT_MASKS_AFTER_SENSOR_16_BIT",
     max: 16.0,
     reason: "As EXPORT_16_BIT.",
-    ..EXPORT_MASKS_PREPARED_8_BIT
+    ..EXPORT_MASKS_AFTER_SENSOR_8_BIT
 };
 
-/// The prepared-source mask export tolerance of `depth`.
-pub(crate) fn export_masks_prepared(depth: OutputBitDepth) -> &'static Tolerance {
+/// The mask export tolerance without sensor differences of `depth`.
+pub(crate) fn export_masks_after_sensor(depth: OutputBitDepth) -> &'static Tolerance {
     match depth {
-        OutputBitDepth::Eight => &EXPORT_MASKS_PREPARED_8_BIT,
-        OutputBitDepth::Sixteen => &EXPORT_MASKS_PREPARED_16_BIT,
+        OutputBitDepth::Eight => &EXPORT_MASKS_AFTER_SENSOR_8_BIT,
+        OutputBitDepth::Sixteen => &EXPORT_MASKS_AFTER_SENSOR_16_BIT,
     }
 }
 
