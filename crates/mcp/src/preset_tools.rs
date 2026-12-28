@@ -198,7 +198,7 @@ impl PhotoServer {
     /// current values, so applying at 0.5 twice goes three quarters of the way; at 1 a second
     /// application changes nothing. A preset with `auto_tone_first` develops each photo, a few
     /// seconds each, and sets its exposure, shadows, highlights and blacks from the photo itself,
-    /// whatever the amount.
+    /// whatever the amount, and also when `sections` leaves out Tone.
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
     async fn apply_preset(
         &self,
