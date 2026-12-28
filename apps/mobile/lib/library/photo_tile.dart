@@ -2,26 +2,33 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../label_color.dart';
+import '../look/app_theme.dart';
 import '../src/rust/api.dart';
+import 'thumbnail_cache.dart';
 import 'thumbnail_queue.dart';
 
-/// Long edge of a thumbnail in pixels: sharp in a grid cell of a dense phone screen.
+/// Long edge of a thumbnail in pixels: sharp in a row of a dense phone screen.
 const thumbnailLongEdge = 512;
 
-/// A photo in the grid: its thumbnail with rating, color label and a badge when its smart preview
-/// is not up to date or there is another version of its edit.
+/// A photo in the library: its thumbnail, and a badge when its smart preview is not up to date or
+/// there is another version of its edit. One that does not open is a grey tile with its name.
 class PhotoTile extends StatefulWidget {
   const PhotoTile({
     super.key,
     required this.photo,
+    required this.version,
     required this.queue,
+    required this.thumbnails,
     required this.thumbnailFolder,
     required this.onOpen,
   });
 
   final Photo photo;
+
+  /// Another one for each state of the photo that needs a new thumbnail.
+  final Object version;
   final ThumbnailQueue queue;
+  final ThumbnailCache thumbnails;
   final String thumbnailFolder;
   final VoidCallback onOpen;
 
@@ -33,6 +40,9 @@ class _PhotoTileState extends State<PhotoTile> {
   ThumbnailRequest? _request;
   String? _path;
   bool _failed = false;
+  bool _pressed = false;
+
+  PhotoId get _id => (widget.photo.rawFile, widget.photo.copy);
 
   bool get _hasSmartPreview => switch (widget.photo.smartPreview) {
     SmartPreviewStatus.current || SmartPreviewStatus.outOfDate => true,
@@ -51,7 +61,9 @@ class _PhotoTileState extends State<PhotoTile> {
   @override
   void initState() {
     super.initState();
-    if (_hasSmartPreview) _load();
+    if (!_hasSmartPreview) return;
+    _path = widget.thumbnails.path(_id);
+    if (!widget.thumbnails.isCurrent(_id, widget.version)) _load();
   }
 
   @override
@@ -73,6 +85,7 @@ class _PhotoTileState extends State<PhotoTile> {
     _request = request;
     try {
       final path = await request.path;
+      widget.thumbnails.add(_id, widget.version, path);
       if (mounted) setState(() => _path = path);
     } catch (error) {
       debugPrint('thumbnail of ${photo.name}: $error');
@@ -105,46 +118,101 @@ class _PhotoTileState extends State<PhotoTile> {
   Widget build(BuildContext context) {
     final photo = widget.photo;
     final path = _path;
-    final badge = _failed
-        ? 'Damaged preview'
-        : switch (photo.smartPreview) {
-            SmartPreviewStatus.current || SmartPreviewStatus.outOfDate
-                when photo.otherVersions > 0 =>
-              '${photo.otherVersions + 1} versions',
-            SmartPreviewStatus.current => null,
-            SmartPreviewStatus.outOfDate => 'Out of date',
-            SmartPreviewStatus.inCloud => 'In OneDrive',
-            SmartPreviewStatus.missing => 'No preview',
-            SmartPreviewStatus.tooOld => 'Preview too old',
-            SmartPreviewStatus.tooNew => 'Preview too new',
-            SmartPreviewStatus.unreadable => 'Damaged preview',
-          };
+    final state = _state();
     return Semantics(
-      label: photo.name,
+      // Also when it is alone in its row, whose node it would merge into.
+      container: true,
+      label: [photo.name, ?state?.$2].join(', '),
       button: true,
-      child: InkWell(
-        onTap: _opens ? widget.onOpen : _explain,
-        child: Column(
-          children: [
-            Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (path != null)
-                    Image.file(File(path), fit: BoxFit.contain)
-                  else if (_hasSmartPreview && !_failed)
-                    const ColoredBox(color: Colors.white10)
-                  else if (photo.smartPreview == SmartPreviewStatus.inCloud)
-                    const Icon(Icons.cloud_download_outlined)
-                  else
-                    const Icon(Icons.image_not_supported_outlined),
-                  if (badge != null)
-                    Align(alignment: Alignment.topLeft, child: _Badge(badge)),
-                ],
-              ),
+      excludeSemantics: true,
+      onTap: _tap,
+      child: GestureDetector(
+        onTap: _tap,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedScale(
+          duration: motion(context),
+          curve: motionCurve,
+          scale: _pressed ? 0.96 : 1,
+          child: ColoredBox(
+            color: AppColors.raised,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (path != null && !_failed)
+                  Image.file(
+                    File(path),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    frameBuilder: _fadeIn,
+                  )
+                else if (!_hasSmartPreview || _failed)
+                  _Name(photo.name),
+                if (state != null)
+                  Align(alignment: Alignment.topRight, child: _Badge(state.$1)),
+              ],
             ),
-            _Marks(photo),
-          ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _tap() => _opens ? widget.onOpen() : _explain();
+
+  /// What the badge shows and means, if there is something to know about the photo.
+  (IconData, String)? _state() {
+    const damaged = (Icons.broken_image_outlined, 'Damaged preview');
+    if (_failed) return damaged;
+    final photo = widget.photo;
+    return switch (photo.smartPreview) {
+      SmartPreviewStatus.current || SmartPreviewStatus.outOfDate
+          when photo.otherVersions > 0 =>
+        (Icons.copy_rounded, '${photo.otherVersions + 1} versions'),
+      SmartPreviewStatus.current => null,
+      SmartPreviewStatus.outOfDate => (Icons.history, 'Out of date'),
+      SmartPreviewStatus.inCloud => (
+        Icons.cloud_download_outlined,
+        'In OneDrive',
+      ),
+      SmartPreviewStatus.missing => (
+        Icons.image_not_supported_outlined,
+        'No preview',
+      ),
+      SmartPreviewStatus.tooOld => (Icons.history, 'Preview too old'),
+      SmartPreviewStatus.tooNew => (Icons.system_update, 'Preview too new'),
+      SmartPreviewStatus.unreadable => damaged,
+    };
+  }
+
+  Widget _fadeIn(BuildContext context, Widget image, int? frame, bool atOnce) {
+    if (atOnce) return image;
+    return AnimatedOpacity(
+      duration: motion(context),
+      opacity: frame == null ? 0 : 1,
+      child: image,
+    );
+  }
+}
+
+/// The name of a photo that there is no picture of.
+class _Name extends StatelessWidget {
+  const _Name(this.name);
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Text(
+          name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, color: AppColors.secondaryText),
         ),
       ),
     );
@@ -152,57 +220,20 @@ class _PhotoTileState extends State<PhotoTile> {
 }
 
 class _Badge extends StatelessWidget {
-  const _Badge(this.text);
+  const _Badge(this.icon);
 
-  final String text;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.all(4),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      color: Colors.black87,
-      child: Text(text, style: Theme.of(context).textTheme.labelSmall),
-    );
-  }
-}
-
-/// The rating and color label below a thumbnail; as high without them, so that rows line up.
-class _Marks extends StatelessWidget {
-  const _Marks(this.photo);
-
-  final Photo photo;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = photo.label;
-    return SizedBox(
-      height: 20,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (label != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Icon(
-                Icons.circle,
-                size: 10,
-                color: labelColor(label),
-                semanticLabel: '${label.name} label',
-              ),
-            ),
-          if (photo.rating > 0)
-            Semantics(
-              label: '${photo.rating} stars',
-              child: Row(
-                children: [
-                  for (var star = 0; star < photo.rating; star++)
-                    const Icon(Icons.star, size: 12),
-                ],
-              ),
-            ),
-        ],
+      margin: const EdgeInsets.all(6),
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.black.withValues(alpha: 0.6),
       ),
+      child: Icon(icon, size: 14, color: AppColors.text),
     );
   }
 }

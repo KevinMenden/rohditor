@@ -12,7 +12,7 @@ use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::open_photo::OpenPhoto;
-use crate::{cloud_folders, dart_call, library, marking, share, thumbnail};
+use crate::{cloud_folders, dart_call, library, share, thumbnail};
 
 /// The Rohditor version the Rust library was built from.
 #[flutter_rust_bridge::frb(sync)]
@@ -29,22 +29,11 @@ pub struct Photo {
     pub copy: Option<u32>,
     /// The file name to show, with the copy number.
     pub name: String,
-    /// Zero to five stars.
-    pub rating: u8,
-    pub label: Option<PhotoLabel>,
+    /// Width by height as the edit crops and turns it. `None` without a usable smart preview here.
+    pub aspect_ratio: Option<f64>,
     pub smart_preview: SmartPreviewStatus,
     /// How many other versions there are, from edits on two devices that could not be merged.
     pub other_versions: u32,
-}
-
-/// The color label of a photo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhotoLabel {
-    Red,
-    Yellow,
-    Green,
-    Blue,
-    Purple,
 }
 
 /// Whether a photo can be shown.
@@ -66,7 +55,7 @@ pub enum SmartPreviewStatus {
     Unreadable,
 }
 
-/// A slider of the phone app. They all change settings that apply after the smart preview.
+/// What the phone app can change. All are settings that apply after the smart preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Adjustment {
     Exposure,
@@ -78,7 +67,7 @@ pub enum Adjustment {
     Saturation,
 }
 
-/// Where a slider stands.
+/// The value of an adjustment, and the values it can have.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AdjustmentState {
     pub adjustment: Adjustment,
@@ -87,6 +76,8 @@ pub struct AdjustmentState {
     pub maximum: f64,
     /// The value without an effect, from which the shown percentages count.
     pub neutral: f64,
+    /// The value that a reset gives, such as the camera's temperature.
+    pub initial: f64,
     /// Whether the value is another one than a reset gives.
     pub changed: bool,
 }
@@ -100,7 +91,7 @@ pub struct EditState {
     pub can_redo: bool,
 }
 
-/// Why a photo can be shown but not edited, rated or labelled.
+/// Why a photo can be shown but not edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditLock {
     /// A newer version wrote its sidecar, which this one would damage.
@@ -249,21 +240,6 @@ pub fn thumbnail(
         .map_err(|error| error.to_string())
 }
 
-/// Give a photo zero to five stars.
-pub fn set_rating(raw_file: String, copy: Option<u32>, rating: u8) -> Result<(), String> {
-    marking::set_rating(&library::photo_id(raw_file, copy), rating)
-        .map_err(|error| error.to_string())
-}
-
-/// Set the color label of a photo, or take it away.
-pub fn set_label(
-    raw_file: String,
-    copy: Option<u32>,
-    label: Option<PhotoLabel>,
-) -> Result<(), String> {
-    marking::set_label(&library::photo_id(raw_file, copy), label).map_err(|error| error.to_string())
-}
-
 /// List a folder of the user's OneDrive, or the top folder without an id.
 ///
 /// `access_token` is asked before every request. It returns null when the user has to sign in, and
@@ -387,7 +363,7 @@ impl OpenPhoto {
         self.current_edit_state()
     }
 
-    /// Move a slider to `value` while it is dragged. [`Self::finish_drag`] ends the drag, which
+    /// Set an adjustment to `value` while the dial is dragged. [`Self::finish_drag`] ends the drag, which
     /// is one undo step.
     #[flutter_rust_bridge::frb(sync)]
     pub fn drag_adjustment(&self, adjustment: Adjustment, value: f64) {
@@ -399,13 +375,13 @@ impl OpenPhoto {
         self.change(|history, _| history.finish_drag());
     }
 
-    /// Put one slider back to where it is on an unedited photo.
+    /// Put one adjustment back to what it is on an unedited photo.
     #[flutter_rust_bridge::frb(sync)]
     pub fn reset_adjustment(&self, adjustment: Adjustment) {
         self.reset(&[adjustment]);
     }
 
-    /// Put all sliders back. Edits that the phone has no controls for stay.
+    /// Put all adjustments back. Edits that the phone has no controls for stay.
     #[flutter_rust_bridge::frb(sync)]
     pub fn reset_adjustments(&self) {
         self.reset(&Adjustment::ALL);

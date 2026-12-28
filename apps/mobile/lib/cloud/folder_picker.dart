@@ -106,7 +106,7 @@ class _FolderPickerState extends State<FolderPicker> {
     if (error != null) return _failure(error);
     final contents = _contents;
     if (contents == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: CircularProgressIndicator.adaptive());
     }
     final folders = contents.subfolders;
     if (folders.isEmpty) {

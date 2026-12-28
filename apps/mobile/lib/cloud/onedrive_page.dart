@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../about/licenses.dart';
+import '../look/app_theme.dart';
 import '../src/rust/api.dart';
 import 'folder_picker.dart';
 import 'onedrive_account.dart';
@@ -70,7 +72,7 @@ class _OneDrivePageState extends State<OneDrivePage> {
   Widget _body() {
     final account = widget.account;
     if (!account.loaded || _signingIn) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: CircularProgressIndicator.adaptive());
     }
     final error = _error;
     return ListView(
@@ -79,6 +81,7 @@ class _OneDrivePageState extends State<OneDrivePage> {
         const Text(
           'Sign in to your personal Microsoft account and choose the folder that holds your '
           'photos. Your edits are synced with it while the app is open.',
+          style: TextStyle(height: 1.4, color: AppColors.secondaryText),
         ),
         const SizedBox(height: 16),
         if (error != null) ...[
@@ -108,6 +111,14 @@ class _OneDrivePageState extends State<OneDrivePage> {
             onPressed: () => unawaited(_signIn()),
             child: const Text('Sign in'),
           ),
+        const SizedBox(height: 32),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.info_outline),
+          title: const Text('Licenses'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => openLicenses(context),
+        ),
       ],
     );
   }

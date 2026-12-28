@@ -1,6 +1,8 @@
+import 'dart:math';
+
 import '../src/rust/api.dart';
 
-/// How an adjustment is called, written and laid out on its slider. The numbers read as in the
+/// How an adjustment is called, written and laid out on the dial. The numbers read as in the
 /// desktop app.
 extension AdjustmentFormat on AdjustmentState {
   String get name => switch (adjustment) {
@@ -22,14 +24,35 @@ extension AdjustmentFormat on AdjustmentState {
     _ => _signed((value - neutral) * 100, 0),
   };
 
-  /// Where the slider stands, from 0 to 1.
-  double get position => (_track(value) - _track(minimum)) / _length;
+  /// The value without its unit, for where there is little room.
+  String get shortText => text.split(' ').first;
 
-  /// The value of a slider at [position].
-  double valueAt(double position) =>
-      _value(_track(minimum) + position * _length);
+  /// How many ticks of the dial [value] is above the one that a reset gives.
+  double ticksOf(double value) => (_track(value) - _track(initial)) / _tick;
 
-  double get _length => _track(maximum) - _track(minimum);
+  /// The value that is [ticks] above the one that a reset gives, or the nearest there is.
+  double valueAt(double ticks) =>
+      // Limited before it is a temperature, which has no meaning beyond infinitely many kelvins.
+      _value(
+        (_track(initial) + ticks * _tick).clamp(
+          _track(minimum),
+          _track(maximum),
+        ),
+      );
+
+  /// How far the value is from the one that a reset gives, from -1 to 1. The end that is further
+  /// away is at 1 or -1.
+  double get distance {
+    final longest = max(-ticksOf(minimum), ticksOf(maximum));
+    return ticksOf(value) / longest;
+  }
+
+  /// Between two ticks: 0.1 stops, 5 mireds or 2 percent.
+  double get _tick => switch (adjustment) {
+    Adjustment.exposure => 0.1,
+    Adjustment.temperature => 5e-6,
+    _ => 0.02,
+  };
 
   /// Temperature feels even in mireds, everything else is linear.
   double _track(double value) =>

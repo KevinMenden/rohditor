@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../look/app_theme.dart';
 import '../src/rust/api.dart';
 
 /// What the user should know about the open photo, below it; nothing for most photos.
@@ -36,8 +37,8 @@ class PhotoNotices extends StatelessWidget {
     // The desktop develops the preview for the edit of the original.
     final copyHint = photo.copy == null
         ? ''
-        : ' If that does not help, this copy may have other lens, detail or highlight settings '
-              'than its original, whose preview it shares.';
+        : ' If that does not help, this copy may have other lens, detail or highlight '
+              'reconstruction settings than its original, whose preview it shares.';
     return Column(
       children: [
         if (lock != null)
@@ -97,9 +98,18 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Text(text, textAlign: TextAlign.center),
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.page,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 13, color: AppColors.secondaryText),
+      ),
     );
   }
 }

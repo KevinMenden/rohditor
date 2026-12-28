@@ -36,7 +36,7 @@ class FakeRust implements RustLibApi {
   final written = <String>[];
   bool writes = true;
 
-  /// Holds back the ratings while it is set.
+  /// Holds back the edits that are saved while it is set.
   Future<void>? writeHold;
 
   /// The subfolders of each folder in the cloud, by its id. The top one is `root`.
@@ -76,23 +76,6 @@ class FakeRust implements RustLibApi {
     if (!writes) throw 'The disk is full';
     written.add(what);
   }
-
-  @override
-  Future<void> crateApiSetRating({
-    required String rawFile,
-    int? copy,
-    required int rating,
-  }) async {
-    await writeHold;
-    write('$rating stars');
-  }
-
-  @override
-  Future<void> crateApiSetLabel({
-    required String rawFile,
-    int? copy,
-    PhotoLabel? label,
-  }) async => write('${label?.name} label');
 
   @override
   Future<List<Photo>> crateApiListPhotos({
@@ -254,6 +237,7 @@ class FakePhoto implements OpenPhoto {
           minimum: -limit,
           maximum: limit,
           neutral: 0,
+          initial: 0,
           changed: value != 0,
         );
     return EditState(
@@ -325,10 +309,13 @@ class FakePhoto implements OpenPhoto {
   final sharedExposures = <double>[];
 
   @override
-  Future<void> save() async => _rust.write(
-    'exposure ${exposure.toStringAsFixed(1)}, '
-    'contrast ${contrast.toStringAsFixed(1)}',
-  );
+  Future<void> save() async {
+    final edit =
+        'exposure ${exposure.toStringAsFixed(1)}, '
+        'contrast ${contrast.toStringAsFixed(1)}';
+    await _rust.writeHold;
+    _rust.write(edit);
+  }
 
   @override
   bool isDisposed = false;

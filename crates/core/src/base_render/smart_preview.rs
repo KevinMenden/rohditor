@@ -2,7 +2,7 @@
 
 use rohditor_edit::{EditRecipe, LocalDetail};
 use rohditor_image::{DisplayRgbImage, LinearRgbImage};
-use rohditor_smartpreview::SmartPreview;
+use rohditor_smartpreview::{SmartPreview, SmartPreviewMetadata};
 
 use super::{
     LocalWork, apply_retouch, dimension_overflow, output_geometry, render_output,
@@ -103,6 +103,22 @@ pub fn smart_preview_dimensions(
 ) -> Result<(usize, usize), PipelineError> {
     let orientation = preview.metadata().source_orientation;
     Ok(output_geometry(preview.image(), orientation, recipe)?.output_dimensions())
+}
+
+/// Width by height of the upright, cropped photo, from the metadata of its smart preview alone. It
+/// is there before any pixels are read, to lay out a page of photos.
+///
+/// # Errors
+///
+/// Returns [`PipelineError`] when the recipe's geometry is invalid.
+pub fn smart_preview_aspect_ratio(
+    metadata: &SmartPreviewMetadata,
+    recipe: &EditRecipe,
+) -> Result<f64, PipelineError> {
+    let full = (metadata.source_width, metadata.source_height);
+    let geometry = OutputGeometry::adjusted(full, metadata.source_orientation, &recipe.geometry)?;
+    let (width, height) = geometry.output_dimensions();
+    Ok(width as f64 / height as f64)
 }
 
 fn without_local_detail(recipe: &EditRecipe) -> EditRecipe {

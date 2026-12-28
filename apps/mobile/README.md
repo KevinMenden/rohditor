@@ -1,7 +1,7 @@
 # Phone app
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
-of a folder with their edits, and one of them to zoom into, rate, label, edit lightly and share to other apps. It
+of a folder with their edits, and one of them to zoom into, edit lightly and share to other apps. It
 syncs them with a folder in OneDrive, on Android also while it is not open.
 
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the
@@ -103,7 +103,7 @@ Set up once, all in the browser:
 ## Photos to look at
 
 Until you choose a OneDrive folder in the app, it reads smart previews (`.rohsmart`), sidecars (`.rohdit`)
-and LUTs (`.rohlut`) from its own `photos` folder, which it creates on the first start. Copy them there, then pull the grid down:
+and LUTs (`.rohlut`) from its own `photos` folder, which it creates on the first start. Copy them there, then pull the library down:
 
 ```sh
 # Android
@@ -115,14 +115,19 @@ cp my-photos/* "$data/Documents/photos/"
 
 For an iPhone, select it in Finder, open Files, and drag a folder named `photos` onto Rohditor.
 
-Edits, ratings and labels made on the phone are written to the sidecars there. Copy that folder back
+Edits made on the phone are written to the sidecars there. Copy that folder back
 to get them, on Android with `adb pull`.
 
 The viewer logs how long each render took (`viewer: ...` in the output of `flutter run`).
 
+## The look
+
+Colors, buttons and text styles that all pages share are in `lib/look/`. Around photos everything is
+neutral, and violet is only for the main action and the changed part of a value.
+
 ## Sign in to OneDrive
 
-The cloud button above the grid leads to the sign-in and the folder that holds the photos. The app
+The cloud button above the photos leads to the sign-in and the folder that holds the photos. The app
 syncs that folder. The client ID and the other settings of the app registration are in
 `lib/cloud/onedrive_config.dart`; the redirect URI's scheme is also in
 `android/app/build.gradle.kts`. The registration needs the redirect URI twice: with a slash at the end
