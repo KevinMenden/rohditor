@@ -38,21 +38,20 @@ void main() {
     );
     await screenshot('1-library');
 
-    // Thumbnails are not stretched to fill their place, unlike renders. The first photo has only one
-    // photo beside it, which comes after it.
-    final opened = find
-        .descendant(
-          of: find.byType(PhotoView),
-          matching: find.byWidgetPredicate(
-            (widget) => widget is RawImage && widget.fit == BoxFit.fill,
-          ),
-        )
-        .first;
+    // Thumbnails are not stretched to fill their place, unlike renders.
+    final rendered = find.descendant(
+      of: find.byType(PhotoView),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is RawImage && widget.fit == BoxFit.fill,
+      ),
+    );
+    // The first photo has only one photo beside it, which comes after it.
+    final opened = rendered.first;
     await tester.tap(find.byType(PhotoTile).first);
     await _waitFor(
       tester,
       'the opened photo',
-      () => opened.evaluate().isNotEmpty,
+      () => rendered.evaluate().isNotEmpty,
     );
     await screenshot('2-viewer');
 
