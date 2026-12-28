@@ -209,6 +209,21 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('going back downloads what the subfolder pushed out', (
+    tester,
+  ) async {
+    await showApp(tester, synced: true);
+    await tester.pumpAndSettle();
+    await open(tester, '2026, 4 photos');
+    expect(rust.syncs, hasLength(1), reason: 'everything is here');
+    rust.photos = [
+      libraryPhoto('main', smartPreview: SmartPreviewStatus.inCloud),
+    ];
+    await systemBack(tester);
+    expect(rust.syncs, hasLength(2));
+    expect(rust.syncs.last.openFolder, '');
+  });
+
   testWidgets('a running sync says what is in the cloud', (tester) async {
     final running = Completer<SyncOutcome>();
     rust.onSync = (sync) {

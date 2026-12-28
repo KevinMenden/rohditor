@@ -34,5 +34,5 @@ The cross next to it ends the selecting. To share only one photo, open it and ta
 - Photos that can't be shared, or only without their [LUT](../editing/luts.md), are named before you
   choose an app.
 - When the space for smart previews is used up, the photos of the folder you open take the place of
-  those you have not looked at for longest. You still see their thumbnails.
+  those you have not looked at for longest. Thumbnails you have seen stay.
 - Folders without any photos, such as one with exported JPEGs, are not shown.

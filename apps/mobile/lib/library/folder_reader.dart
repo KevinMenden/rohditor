@@ -52,6 +52,9 @@ class FolderReader extends ChangeNotifier {
   bool _covered = false;
   bool _disposed = false;
 
+  /// Whether the folder came onto the screen and was not read since.
+  bool _opened = true;
+
   /// Whether another folder is on the screen instead. This one is then only read when it is back.
   set covered(bool covered) {
     if (_disposed || covered == _covered) return;
@@ -60,6 +63,7 @@ class FolderReader extends ChangeNotifier {
       _rereads?.cancel();
       _rereads = null;
     } else {
+      _opened = true;
       _show();
       // What was changed in the other folder shows in the cover and the count of that folder.
       unawaited(read(all: false));
@@ -128,15 +132,18 @@ class FolderReader extends ChangeNotifier {
     // Also when overtaken, because the later read may be for one photo only.
     if (all) thumbnails.allChanged();
     if (read == _reads) {
-      final isFirst = _contents == null;
       _contents = contents;
       _error = error;
-      if (isFirst && !_covered) _downloadPhotos();
+      if (_opened && !_covered && contents != null) {
+        _opened = false;
+        _downloadPhotos();
+      }
     }
     notifyListeners();
   }
 
-  /// Download the photos of a folder that was just opened. The last sync may have had no room for them.
+  /// Download the photos of a folder that came onto the screen. The last sync may have had no room for
+  /// them, or those of a subfolder may have taken their place.
   void _downloadPhotos() {
     final photos = _contents?.photos ?? const [];
     if (photos.any(

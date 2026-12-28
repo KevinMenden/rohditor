@@ -120,9 +120,9 @@ impl SyncFolder<'_> {
     ///
     /// `save` is called with the state in between, for an app that may be stopped at any moment:
     /// after every change to the cloud and every new version of a known sidecar, and now and then
-    /// while new files are brought here. Before the first download the state knows all smart
-    /// previews in the cloud, if there are new ones. If one of the first two were forgotten, the next edit of
-    /// the same photo would conflict with it.
+    /// while new files are brought here. If one of the first two were forgotten, the next edit of
+    /// the same photo would conflict with it. Before the first download the
+    /// state also knows all smart previews in the cloud, if there are new ones.
     ///
     /// `cancelled` is checked before every file.
     pub fn sync(
