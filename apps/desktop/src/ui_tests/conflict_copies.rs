@@ -1,6 +1,9 @@
 //! The notice about the other versions of the open photo's edit, and the choice between them.
 
-use rohditor_sidecar::{PhotoId, load_recipe, save_recipe};
+use rohditor_sidecar::photo_metadata::PhotoMetadata;
+use rohditor_sidecar::{
+    PhotoId, load_photo_metadata, load_recipe, save_recipe, update_photo_metadata,
+};
 
 use super::*;
 
@@ -17,6 +20,11 @@ fn add_conflict_file(photo: &Path, exposure_ev: f32) -> PathBuf {
         .expect("the photo was edited");
     recipe.light.exposure_ev = exposure_ev;
     let written = save_recipe(&other, &recipe).expect("the other edit is written");
+    update_photo_metadata(&other, |_| PhotoMetadata {
+        title: "theirs".to_owned(),
+        ..PhotoMetadata::default()
+    })
+    .expect("the other title is written");
     let theirs = photo.with_file_name("A.ARW-laptop-safeBackup-0001.rohdit");
     std::fs::copy(written, &theirs).expect("the conflict file");
     theirs
@@ -30,7 +38,8 @@ fn others(session: &Session) -> usize {
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn the_user_compares_the_versions_and_keeps_one() {
-    let Some((mut harness, first, _)) = opened("conflict-copies") else {
+    let window = size(px(1440.0), px(1900.0));
+    let Some((mut harness, first, _)) = opened_in(window, "conflict-copies") else {
         return;
     };
     let photo = PhotoId::original(&first);
@@ -52,10 +61,23 @@ fn the_user_compares_the_versions_and_keeps_one() {
     harness.capture("conflict-copy-notice");
     assert_eq!(harness.exposure(), mine, "nothing changes by itself");
 
+    // The title that is still being typed belongs to the first version.
+    harness.click("section:Metadata");
+    harness.draw();
+    harness.click("metadata:Title");
+    harness.keys("m i n e");
+    let title = || {
+        load_photo_metadata(&photo)
+            .expect("the sidecar loads")
+            .title
+    };
+
     // There and back, and there again.
     for expected in [-1.5, mine, -1.5] {
         harness.click(USE_OTHER);
         assert_eq!(harness.exposure(), expected);
+        let expected_title = if expected == mine { "mine" } else { "theirs" };
+        assert_eq!(title(), expected_title);
         harness.find(NOTICE);
         // File times can be too coarse to order quick writes.
         std::thread::sleep(Duration::from_millis(20));
@@ -63,6 +85,11 @@ fn the_user_compares_the_versions_and_keeps_one() {
     assert!(!theirs.exists(), "it is the photo's sidecar now");
     harness.wait_until("the preview", Session::preview_settled);
     harness.capture("conflict-copy-other-version");
+
+    // The field shows the title of the version in use.
+    harness.click("metadata:Title");
+    harness.keys("end 2 enter");
+    assert_eq!(title(), "theirs2");
 
     harness.click(KEEP_THIS);
     assert_eq!(harness.lookup(NOTICE), None);

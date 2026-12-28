@@ -5,6 +5,7 @@ use gpui::{Context, IntoElement, Role, div, prelude::*};
 use rohditor_engine::open_document::OpenDocument;
 
 use super::Workspace;
+use crate::panels::develop::DevelopPanel;
 use crate::theme::theme;
 use crate::ui::button::small_button;
 use crate::ui::test_id::TestId as _;
@@ -32,7 +33,10 @@ impl Workspace {
         };
         let theme = theme();
         let use_other = cx.listener(|this, _, _, cx| {
+            // What was typed belongs to the version shown so far.
+            this.develop.update(cx, DevelopPanel::save_metadata);
             let used = (this.session).update(cx, |session, cx| session.use_other_version(cx));
+            this.develop.update(cx, DevelopPanel::reload_metadata);
             this.toast_failure(used, cx);
         });
         let keep_this = cx.listener(|this, _, _, cx| {

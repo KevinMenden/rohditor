@@ -12,6 +12,11 @@ const DEVICE: &str = "desktop";
 impl Session {
     /// Show the other version of the open photo's edit in place of this one, or say why not.
     pub fn use_other_version(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        // Their answers are meant for the version shown so far.
+        if let Some(document) = self.document.as_mut() {
+            document.cancel_ai_mask(&self.masks);
+            document.cancel_command();
+        }
         let automatic = self.renderer.settings.auto_noise_reduction();
         self.change_versions(
             |document, tool| document.use_other_version(tool, DEVICE, automatic),

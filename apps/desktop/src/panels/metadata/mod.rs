@@ -178,7 +178,8 @@ impl MetadataPanel {
         }
     }
 
-    fn load(&mut self, cx: &mut Context<Self>) {
+    /// Read what the photos have, dropping what was typed.
+    pub fn load(&mut self, cx: &mut Context<Self>) {
         self.shared = None;
         self.error = None;
         self.fill(cx);
