@@ -676,9 +676,23 @@ void main() {
     await show(tester, photo: rust.photoNow);
     await waitForRender(tester, _fitted);
     expect(find.textContaining('preview is out of date'), findsOneWidget);
+    expect(find.textContaining('whose preview it shares'), findsNothing);
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     expect(find.textContaining('preview is out of date'), findsNothing);
+  });
+
+  testWidgets('a copy is told that it shares the preview', (tester) async {
+    rust.photoNow = Photo(
+      rawFile: _photo.rawFile,
+      copy: 2,
+      name: 'a.ARW, Copy 2',
+      smartPreview: SmartPreviewStatus.outOfDate,
+      otherVersions: 0,
+    );
+    await show(tester, photo: rust.photoNow);
+    await waitForRender(tester, _fitted);
+    expect(find.textContaining('whose preview it shares'), findsOneWidget);
   });
 
   testWidgets(

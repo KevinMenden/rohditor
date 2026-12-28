@@ -415,3 +415,33 @@ fn cancelling_stops_the_renewal_of_a_folder() {
     let outdated = outdated_in(folder.path()).expect("list");
     assert_eq!(outdated, ["a.ARW", "b.ARW"].map(photo));
 }
+
+#[test]
+fn the_folder_shown_last_is_renewed_first() {
+    let scratch = tempfile::tempdir().expect("scratch folder");
+    let [earlier, later] = ["earlier", "later"].map(|name| scratch.path().join(name));
+    for folder in [&earlier, &later] {
+        std::fs::create_dir(folder).expect("photo folder");
+        for name in ["a.ARW", "b.ARW"] {
+            write_current(&folder.join(name));
+            make_outdated(&folder.join(name));
+        }
+    }
+    let (decoder, starts, release) = gated_decoder();
+    let writer = writer(decoder);
+    let started = || starts.recv_timeout(TIMEOUT).expect("a job started");
+
+    writer.renew_outdated(earlier.clone(), options(), true);
+    assert_eq!(started(), earlier.join("a.ARW"));
+    writer.renew_outdated(later.clone(), options(), true);
+    for _ in 0..4 {
+        release.send(()).expect("release a job");
+    }
+    let rest = [started(), started(), started()];
+    let expected = [
+        later.join("a.ARW"),
+        later.join("b.ARW"),
+        earlier.join("b.ARW"),
+    ];
+    assert_eq!(rest, expected);
+}

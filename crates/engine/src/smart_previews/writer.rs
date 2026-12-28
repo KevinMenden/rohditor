@@ -114,7 +114,10 @@ impl Shared {
                         // Shown again before all of it was renewed.
                         let folder = Some(request.folder.as_path());
                         (queue.outdated).retain(|photo| photo.raw_file.parent() != folder);
-                        queue.outdated.extend(found);
+                        // The folder shown last goes first.
+                        for photo in found.into_iter().rev() {
+                            queue.outdated.push_front(photo);
+                        }
                     }
                 }
             }
