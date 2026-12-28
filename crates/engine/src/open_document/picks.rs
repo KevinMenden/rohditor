@@ -36,7 +36,7 @@ impl OpenDocument {
     }
 
     /// Estimate the white balance from the whole photo (auto white balance). It arrives as the
-    /// sample of the white balance picker does, see [`Self::white_balance_picked`].
+    /// sample of the white balance picker does, see [`Self::worker_event`].
     pub fn pick_auto_white_balance(
         &mut self,
         coordinator: &RenderCoordinator,

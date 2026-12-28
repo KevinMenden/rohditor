@@ -112,7 +112,7 @@ impl RenderCoordinator {
         Self::with_neural(wake, None, LutLibrary::default())
     }
 
-    /// Like [`Self::new`], with a loaded model for [`DemosaicAlgorithm::Neural`].
+    /// Like [`Self::new`], with a loaded model for [`rohditor_demosaic::DemosaicAlgorithm::Neural`].
     /// Previews show the classic stand-in until the background neural pass
     /// finishes ([`WorkerEvent::NeuralDemosaicReady`]); exports use it directly.
     /// Previews and exports apply the LUTs of `luts`.
