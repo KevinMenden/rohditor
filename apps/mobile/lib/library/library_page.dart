@@ -13,6 +13,8 @@ import '../share/share_photos.dart';
 import '../src/rust/api.dart';
 import '../viewer/viewer_page.dart';
 import '../viewer/viewer_route.dart';
+import 'folder_grid.dart';
+import 'folder_reader.dart';
 import 'library_header.dart';
 import 'library_layout.dart';
 import 'photo_grid.dart';
@@ -20,21 +22,23 @@ import 'photo_tile.dart';
 import 'thumbnail_cache.dart';
 import 'thumbnails.dart';
 
-/// How often to look for new photos while a sync runs, since a first one can take long.
-const _rereadInterval = Duration(seconds: 3);
-
-/// The photos on the phone, whole and side by side in rows. They are synced when the app opens or comes back, after a
-/// photo was changed, and when the library is pulled down. Holding a photo starts to select some, to
-/// share them together.
+/// A folder of the library: its subfolders, and below them its photos, whole and side by side in rows.
+/// The first page is the main folder, and each subfolder opens as a page above it.
+///
+/// The photos are synced when the app opens or comes back, after a photo was changed, and when the page
+/// is pulled down. Holding a photo starts to select some, to share them together.
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     super.key,
-    required this.thumbnailFolder,
+    required this.thumbnails,
     required this.account,
     required this.sync,
+    this.folder,
   });
 
-  final String thumbnailFolder;
+  /// The subfolder, `null` for the main folder.
+  final Subfolder? folder;
+  final Thumbnails thumbnails;
   final OneDriveAccount account;
   final PhotoSync sync;
 
@@ -43,19 +47,17 @@ class LibraryPage extends StatefulWidget {
 }
 
 class _LibraryPageState extends State<LibraryPage> {
-  late final _thumbnails = Thumbnails(widget.thumbnailFolder);
-  List<Photo>? _photos;
-  String? _error;
+  late final _reader = FolderReader(
+    path: widget.folder?.path ?? '',
+    sync: widget.sync,
+    thumbnails: _thumbnails,
+  );
 
-  /// Counts the reads, to drop the answer of one that a later one has overtaken.
-  int _reads = 0;
+  /// The main folder that this page is about.
+  late final String? _mainFolder;
 
-  /// Whether the latest read is still running.
-  bool _reading = false;
-
-  /// The folder and version of the photos that were read last.
-  (String?, int)? _shown;
-  Timer? _rereads;
+  /// Whether the page of a subfolder is above this one.
+  bool _covered = false;
 
   /// The selected photos. The user selects as long as there is one.
   final _selected = <PhotoId>{};
@@ -67,95 +69,72 @@ class _LibraryPageState extends State<LibraryPage> {
   PhotoId? _away;
   late final AppLifecycleListener _lifecycle;
 
+  Thumbnails get _thumbnails => widget.thumbnails;
+  List<Photo> get _photos => _reader.contents?.photos ?? const [];
+
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onResume: () => unawaited(widget.sync.sync()),
+      onResume: () {
+        if (!_covered) unawaited(widget.sync.sync());
+      },
     );
-    widget.sync.addListener(_syncChanged);
-    _syncChanged();
+    _reader.addListener(_folderChanged);
+    _mainFolder = _reader.mainFolder;
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
-    _rereads?.cancel();
-    widget.sync.removeListener(_syncChanged);
+    _reader.dispose();
     super.dispose();
   }
 
-  void _syncChanged() {
-    final sync = widget.sync;
-    if (!sync.syncing) {
-      // The sync does not say what it removed, and the text of an empty library is about its end.
-      if (_rereads != null) unawaited(_read(all: false));
-      _rereads?.cancel();
-      _rereads = null;
-    } else {
-      _rereads ??= Timer.periodic(_rereadInterval, (_) {
-        // A read that takes longer than the interval would be overtaken each time.
-        if (!_reading) unawaited(_read(all: false));
-      });
+  void _folderChanged() {
+    if (widget.folder != null && _reader.mainFolder != _mainFolder) {
+      // There is no such folder in the one that the user chose instead, or after a sign-out.
+      final route = ModalRoute.of(context);
+      if (route != null && route.isActive) {
+        Navigator.of(context).removeRoute(route);
+      }
+      return;
     }
-    final (folder, version) = (sync.photoFolder, sync.photosVersion);
-    if (_shown == (folder, version)) return;
-    if (_shown?.$1 != folder) {
-      setState(() {
-        _photos = null;
-        _error = null;
-        _selected.clear();
-      });
-    }
-    _shown = (folder, version);
-    unawaited(_read());
+    // Some may be gone.
+    setState(() => _selected.retainAll({..._photos.map(photoId)}));
   }
 
   /// Sync, and read the folder also if nothing came, since a computer may have written to it.
   Future<void> _refresh() async {
     await widget.sync.sync();
-    if (mounted) await _read();
+    await _reader.read();
   }
 
   /// Show a photo as it is after a change in the viewer, and leave the other tiles alone.
   void _photoChanged(Photo photo) {
     _thumbnails.changed(photo);
-    unawaited(_read(all: false));
+    unawaited(_reader.read(all: false));
     unawaited(widget.sync.sync());
   }
 
-  /// Read the folder, and the thumbnails of [all] photos again.
-  Future<void> _read({bool all = true}) async {
-    final folder = widget.sync.photoFolder;
-    if (folder == null) return;
-    final read = ++_reads;
-    _reading = true;
-    List<Photo>? photos;
-    String? error;
-    try {
-      photos = await listPhotos(
-        folder: folder,
-        previewsInCloud: widget.sync.status?.previewsInCloud ?? const [],
-      );
-    } catch (caught) {
-      error = '$caught';
-    }
-    if (read == _reads) _reading = false;
-    if (!mounted || folder != widget.sync.photoFolder) return;
-    setState(() {
-      // Also when overtaken, because the later read may be for one photo only.
-      if (all) _thumbnails.allChanged();
-      if (read != _reads) return;
-      _photos = photos;
-      _error = error;
-      // Some may be gone.
-      _selected.retainAll({...?photos?.map(photoId)});
-    });
+  Future<void> _openFolder(Subfolder folder) async {
+    _reader.covered = _covered = true;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LibraryPage(
+          thumbnails: _thumbnails,
+          account: widget.account,
+          sync: widget.sync,
+          folder: folder,
+        ),
+      ),
+    );
+    if (mounted) _reader.covered = _covered = false;
   }
 
   /// Open [photo], with the others that can be opened beside it.
   void _open(Photo photo) {
-    final photos = _photos!.where(canOpen).toList();
+    final photos = _photos.where(canOpen).toList();
     final from = _tilePlace(photo);
     setState(() => _away = photoId(photo));
     final route = ViewerRoute(
@@ -195,11 +174,7 @@ class _LibraryPageState extends State<LibraryPage> {
       bottom: top + tile.height,
       viewTop: libraryBarHeight(context),
       viewBottom: screen - padding,
-      end:
-          libraryHeaderHeight(context) +
-          _layout(_photos!).height +
-          padding -
-          screen,
+      end: libraryHeaderHeight(context) + _layout().height + padding - screen,
     );
     if (offset != scroll.offset) scroll.jumpTo(offset);
     return Rect.fromLTWH(tile.left, top - offset, tile.width, tile.height);
@@ -208,14 +183,14 @@ class _LibraryPageState extends State<LibraryPage> {
   /// Where the tile of [photo] is on the screen, or would be if the screen were larger. `null` if
   /// there is no picture of it.
   Rect? _tilePlace(Photo photo) {
-    final photos = _photos ?? const [];
+    final photos = _photos;
     final id = photoId(photo);
     final index = photos.indexWhere((other) => photoId(other) == id);
     final scroll = PrimaryScrollController.of(context);
-    if (index < 0 || !hasSmartPreview(photos[index]) || !scroll.hasClients) {
+    if (index < 0 || !hasPicture(photos[index]) || !scroll.hasClients) {
       return null;
     }
-    return _layout(photos)
+    return _layout()
         .tile(index)
         .translate(
           MediaQuery.paddingOf(context).left,
@@ -233,7 +208,7 @@ class _LibraryPageState extends State<LibraryPage> {
   void _endSelecting() => setState(_selected.clear);
 
   Future<void> _share() async {
-    final photos = _photos!
+    final photos = _photos
         .where((photo) => _selected.contains(photoId(photo)))
         .toList();
     setState(() => _sharing = true);
@@ -289,9 +264,14 @@ class _LibraryPageState extends State<LibraryPage> {
                   builder: (context, _) => LibraryHeader(
                     title: selecting
                         ? '${_selected.length} selected'
-                        : 'Library',
+                        : widget.folder?.name ?? 'Library',
                     status: _status(context),
-                    actions: selecting ? _selectingActions() : [_cloudButton()],
+                    actions: selecting
+                        ? _selectingActions()
+                        : [if (widget.folder == null) _cloudButton()],
+                    leading: selecting || widget.folder == null
+                        ? null
+                        : _backButton(),
                   ),
                 ),
                 SliverSafeArea(top: false, sliver: _body()),
@@ -303,11 +283,13 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  /// How many photos there are, and how the sync is going.
+  /// How many folders and photos there are, and how the sync is going.
   String _status(BuildContext context) {
-    final count = _photos?.length ?? 0;
+    final folders = _reader.contents?.subfolders.length ?? 0;
+    final photos = _photos.length;
     return [
-      if (count > 0) count == 1 ? '1 photo' : '$count photos',
+      if (folders > 0) folders == 1 ? '1 folder' : '$folders folders',
+      if (photos > 0) photoCount(photos),
       if (widget.account.folder != null) syncText(context, widget.sync),
     ].join('  ·  ');
   }
@@ -325,6 +307,12 @@ class _LibraryPageState extends State<LibraryPage> {
     ),
   ];
 
+  Widget _backButton() => RoundButton(
+    icon: const BackButtonIcon(),
+    tooltip: 'Back',
+    onPressed: () => Navigator.of(context).maybePop(),
+  );
+
   Widget _cloudButton() => RoundButton(
     icon: Icon(_cloudIcon()),
     tooltip: 'OneDrive',
@@ -341,24 +329,34 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _body() {
-    final photos = _photos;
-    final error = _error;
+    final contents = _reader.contents;
+    final error = _reader.error;
     if (error != null) return _Message(error);
-    if (photos == null) {
+    if (contents == null) {
       return const SliverFillRemaining(
         hasScrollBody: false,
         child: Center(child: CircularProgressIndicator.adaptive()),
       );
     }
-    if (photos.isEmpty) return _Message(_emptyText());
-    return PhotoGrid(
-      layout: _layout(photos),
-      tile: (index) => _tile(photos[index]),
+    final (folders, photos) = (contents.subfolders, contents.photos);
+    if (folders.isEmpty && photos.isEmpty) return _Message(_emptyText());
+    final layout = _layout();
+    return SliverMainAxisGroup(
+      slivers: [
+        if (folders.isNotEmpty)
+          FolderGrid(
+            folders: folders,
+            layout: layout.folders,
+            thumbnails: _thumbnails,
+            onOpen: _selected.isEmpty ? _openFolder : null,
+          ),
+        PhotoGrid(layout: layout, tile: (index) => _tile(photos[index])),
+      ],
     );
   }
 
-  LibraryLayout _layout(List<Photo> photos) => LibraryLayout(
-    photos,
+  LibraryLayout _layout() => LibraryLayout(
+    _reader.contents!,
     // Not from a SliverLayoutBuilder, which would lay out all rows again for each step of a scroll.
     MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal,
   );
@@ -375,6 +373,9 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// Why there are no photos.
   String _emptyText() {
+    if (widget.folder != null) {
+      return 'There are no photos in this folder any more.';
+    }
     final sync = widget.sync;
     if (widget.account.folder == null) {
       return 'No photos yet. Choose your OneDrive folder with the cloud button, or copy smart '

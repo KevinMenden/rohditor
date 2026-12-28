@@ -10,8 +10,14 @@ import 'package:rohditor_mobile/src/rust/open_photo.dart';
 
 /// Stands in for the Rust library, which `flutter test` does not build.
 class FakeRust implements RustLibApi {
-  /// What the folder holds; `null` for one that cannot be read.
+  /// The photos directly in the main folder; `null` for one that cannot be read.
   List<Photo>? photos = [];
+
+  /// The subfolders of the main folder.
+  List<Subfolder> subfolders = [];
+
+  /// What is in the other folders, by their paths.
+  Map<String, FolderContents> folders = {};
 
   /// Holds back the answers to the reads of the folder that start while it is set.
   Future<void>? photosHold;
@@ -78,14 +84,21 @@ class FakeRust implements RustLibApi {
   }
 
   @override
-  Future<List<Photo>> crateApiListPhotos({
-    required String folder,
+  Future<FolderContents> crateApiListFolder({
+    required String mainFolder,
+    required String path,
     required List<String> previewsInCloud,
+    required String thumbnailFolder,
   }) async {
     listedInCloud = previewsInCloud;
-    final found = photos;
+    final photos = this.photos;
+    final found = path.isNotEmpty
+        ? folders[path] ?? const FolderContents(subfolders: [], photos: [])
+        : photos == null
+        ? null
+        : FolderContents(subfolders: subfolders, photos: photos);
     await photosHold;
-    return found ?? (throw 'Could not read $folder');
+    return found ?? (throw 'Could not read $mainFolder');
   }
 
   @override
@@ -158,6 +171,13 @@ class FakeCloudSync implements CloudSync {
   final CloudSyncSettings settings;
   final FutureOr<String?> Function() accessToken;
   bool cancelled = false;
+
+  /// The smart previews in the cloud that the sync has found so far.
+  @override
+  List<String>? previewsInCloud;
+
+  @override
+  String? openFolder;
 
   @override
   bool isDisposed = false;

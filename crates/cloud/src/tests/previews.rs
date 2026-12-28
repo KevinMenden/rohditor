@@ -1,5 +1,6 @@
 //! Smart previews and their cache.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -14,6 +15,7 @@ impl Phone {
             folder: self.folder.path(),
             device: "phone",
             preview_cache_bytes: self.preview_cache_bytes,
+            open_folder: &self.open_folder,
         };
         target.fetch_preview(&mut self.state, name)
     }
@@ -61,6 +63,85 @@ fn a_sync_fills_the_cache_and_opening_a_photo_replaces_the_least_recently_used()
     phone.preview_cache_bytes = 10;
     phone.sync(&cloud);
     assert_eq!(phone.names(), [NAMES[2]]);
+}
+
+#[test]
+fn the_open_folder_comes_first_and_in_place_of_others() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    phone.preview_cache_bytes = 45;
+    for path in ["a/1", "a/2", "b/1", "b/2", "b/c/1", "d/1", "e"] {
+        cloud.put(&format!("{path}.ARW.rohsmart"), &[7; 10]);
+    }
+    let mut sync = |open_folder: &str| {
+        *phone.open_folder.lock().unwrap() = Some(open_folder.to_owned());
+        let came = phone.sync(&cloud).previews;
+        let here = phone.names();
+        [came, here].map(|names| names.join(" ").replace(".ARW.rohsmart", ""))
+    };
+    let [came, here] = sync("b");
+    assert_eq!(came, "b/1 b/2 b/c/1 a/1");
+    assert_eq!(here, "a/1 b/1 b/2 b/c/1");
+    // Those of the last folder stay longest.
+    let [came, here] = sync("d");
+    assert_eq!(came, "d/1");
+    assert!(
+        here.starts_with("b/1 b/2 ") || here.contains(" b/1 b/2 "),
+        "{here}"
+    );
+    let [came, here] = sync("a");
+    assert!(came.ends_with("a/2"), "{came}");
+    assert!(
+        here.starts_with("a/1 a/2 ") && here.ends_with("d/1"),
+        "{here}"
+    );
+    // The folder itself, without what is below it.
+    assert_eq!(sync("")[0], "e");
+}
+
+#[test]
+fn an_open_folder_that_is_larger_than_the_cache_does_not_replace_itself() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    phone.preview_cache_bytes = 25;
+    phone.open_folder = Mutex::new(Some(String::new()));
+    for name in NAMES {
+        cloud.put(name, &[7; 10]);
+    }
+    assert_eq!(phone.sync(&cloud).previews, NAMES[..2]);
+}
+
+#[test]
+fn a_folder_that_is_opened_during_the_downloads_comes_next() {
+    let (mut phone, cloud) = (Phone::new(), MemoryStorage::default());
+    for number in 10..50 {
+        cloud.put(&format!("a/{number}.ARW.rohsmart"), &[7]);
+    }
+    cloud.put("b/1.ARW.rohsmart", &[7]);
+    let target = SyncFolder {
+        storage: &cloud,
+        folder: phone.folder.path(),
+        device: "phone",
+        preview_cache_bytes: 100,
+        open_folder: &phone.open_folder,
+    };
+    let (mut report, saves) = (SyncReport::default(), Cell::new(0));
+    // The first time is before the downloads, the second in the middle of them.
+    let save = |state: &SyncState| {
+        assert_eq!(state.previews().count(), 41);
+        saves.set(saves.get() + 1);
+        if saves.get() == 2 {
+            *phone.open_folder.lock().unwrap() = Some("b".to_owned());
+        }
+    };
+    target
+        .sync(
+            &mut phone.state,
+            &mut report,
+            &save,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(report.previews.len(), 41);
+    assert_eq!(report.previews[20], "b/1.ARW.rohsmart");
 }
 
 #[test]
@@ -163,6 +244,7 @@ fn smart_previews_of_a_lost_state_stay_until_their_update_has_come() {
         folder: phone.folder.path(),
         device: "phone",
         preview_cache_bytes: phone.preview_cache_bytes,
+        open_folder: &phone.open_folder,
     };
     let result = target.sync(
         &mut phone.state,

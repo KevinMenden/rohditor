@@ -4,10 +4,18 @@ Look through your photos in the phone app, and send them to other apps with your
 
 [From a shoot to your phone](phone.md) says how the photos get there.
 
+## Browse folders
+
+The library shows the subfolders of your OneDrive folder first, each with how many photos are in it,
+and below them the photos that are not in a subfolder. Tap a folder to open it. The arrow at the top,
+or going back, leads one level up.
+
+The folder you open is downloaded first.
+
 ## Look at photos
 
 1. Tap a photo in the library to open it.
-2. Swipe left or right for the next one, or use the small pictures below it.
+2. Swipe left or right for the next one in the folder, or use the small pictures below it.
 3. Swipe down to close it. On an iPhone, a swipe from the left edge does the same.
 
 ## Share several photos
@@ -20,10 +28,11 @@ The cross next to it ends the selecting. To share only one photo, open it and ta
 
 ## Tips
 
-- Photos you [rejected](ratings-labels-flags.md) on the computer are not shown.
+- Photos you [rejected](ratings-labels-flags.md) on the computer are not shown or counted.
 - Shared photos are JPEGs of at most 2560 pixels on the long side. For the full size,
   [export](export.md) on the computer.
 - Photos that can't be shared, or only without their [LUT](../editing/luts.md), are named before you
   choose an app.
-- The app downloads the folder you choose with all its subfolders, but for now shows only the
-  photos directly in it.
+- When the space for smart previews is used up, the photos of the folder you open take the place of
+  those you have not looked at for longest. You still see their thumbnails.
+- Folders without any photos, such as one with exported JPEGs, are not shown.

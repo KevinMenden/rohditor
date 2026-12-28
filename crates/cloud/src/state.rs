@@ -133,11 +133,18 @@ impl SyncState {
         })
     }
 
-    /// The paths of the smart previews that are in the cloud but not on this device.
-    pub fn previews_not_here(&self) -> impl Iterator<Item = &str> {
-        (self.previews.values())
-            .filter(|known| known.downloaded.is_none())
-            .map(|known| known.path.as_str())
+    /// The paths of the smart previews that are in the cloud, also of those on this device.
+    pub fn previews(&self) -> impl Iterator<Item = &str> {
+        self.previews.values().map(|known| known.path.as_str())
+    }
+
+    /// Note that a downloaded smart preview is used now, so that others make room first.
+    pub(crate) fn note_use(&mut self, preview: &ItemId) {
+        self.preview_uses += 1;
+        let known = self.previews.get_mut(preview);
+        if let Some(downloaded) = known.and_then(|known| known.downloaded.as_mut()) {
+            downloaded.last_use = self.preview_uses;
+        }
     }
 
     pub fn save(&self, path: &Path) -> Result<(), StateError> {
