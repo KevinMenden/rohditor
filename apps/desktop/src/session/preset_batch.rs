@@ -19,6 +19,9 @@ use rohditor_sidecar::PhotoId;
 
 use super::Session;
 
+/// Why a photo with unsaved work did not get the preset.
+const BEING_EDITED: &str = "it was being edited, try again";
+
 /// One photo and what happened to it; `None` when a cancel came first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhotoPreset {
@@ -192,7 +195,8 @@ impl Session {
             match event {
                 PresetEvent::Started { index } => active.progress.current = index + 1,
                 PresetEvent::Finished { index, outcome } => {
-                    active.photos[active.slots[index]].outcome = Some(outcome);
+                    let entry = &mut active.photos[active.slots[index]];
+                    entry.outcome = Some(self.written_outcome(&entry.photo, outcome));
                 }
                 PresetEvent::Measured { index, tone } => {
                     let entry = &mut active.photos[active.slots[index]];
@@ -210,6 +214,21 @@ impl Session {
         self.preset_batch = Some(active);
     }
 
+    /// What became of a photo whose sidecar the engine wrote. The photo can have been opened
+    /// since the batch started: unless it has unsaved work, it loads the new sidecar by itself.
+    /// That work is saved over the preset, so the photo does not have it.
+    fn written_outcome(&self, photo: &PhotoId, outcome: PresetOutcome) -> PresetOutcome {
+        let open = (self.document.as_ref()).filter(|document| document.photo_id() == *photo);
+        let unsaved = open.is_some_and(|document| document.has_unsaved_work(&self.tool))
+            || self.saves.queued_recipe(photo).is_some();
+        match outcome {
+            PresetOutcome::Applied | PresetOutcome::AppliedWithoutAutoTone if unsaved => {
+                PresetOutcome::Failed(BEING_EDITED.to_owned())
+            }
+            outcome => outcome,
+        }
+    }
+
     fn apply_measured(
         &mut self,
         photo: &PhotoId,
@@ -224,7 +243,7 @@ impl Session {
         };
         // A slider or tool in use has changes that the recipe does not hold yet.
         if document.edits.gesture_active() || self.tool.is_modified() {
-            return PresetOutcome::Failed("it was being edited, try again".to_owned());
+            return PresetOutcome::Failed(BEING_EDITED.to_owned());
         }
         let outcome = document.apply_toned_preset(preset, tone);
         self.queue_preview();
