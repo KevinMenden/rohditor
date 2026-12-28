@@ -34,6 +34,11 @@ class PhotoNotices extends StatelessWidget {
   Widget build(BuildContext context) {
     final lock = this.lock;
     final missingLut = this.missingLut;
+    // The desktop develops the preview for the edit of the original.
+    final copyHint = photo.copy == null
+        ? ''
+        : ' If that does not help, this copy may have other lens, detail or highlight '
+              'reconstruction settings than its original, whose preview it shares.';
     return Column(
       children: [
         if (lock != null)
@@ -49,10 +54,11 @@ class PhotoNotices extends StatelessWidget {
             'computer. Open the photo there to send the LUT.',
           ),
         if (photo.smartPreview == SmartPreviewStatus.outOfDate)
-          const _Notice(
+          _Notice(
             'This preview is out of date, so the photo may look different on the computer. To '
             'update it, open its folder in Rohditor there, with “Write smart previews” on in '
-            'the settings.',
+            'the settings.'
+            '$copyHint',
           ),
       ],
     );
