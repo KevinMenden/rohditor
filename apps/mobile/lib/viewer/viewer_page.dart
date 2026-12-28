@@ -9,15 +9,18 @@ import '../library/photo_thumbnail.dart';
 import '../library/thumbnails.dart';
 import '../look/app_theme.dart';
 import '../look/collapsible.dart';
+import '../share/share_sheet.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
 import 'filmstrip.dart';
+import 'photo_flight.dart';
 import 'photo_notices.dart';
 import 'photo_pager.dart';
 import 'photo_view.dart';
-import 'share_photo.dart';
 import 'viewed_photo.dart';
 import 'viewer_bars.dart';
+import 'viewer_frame.dart';
+import 'viewer_route.dart';
 
 /// How long a photo stays open before its smart preview is downloaded, so that swiping past it does
 /// not.
@@ -25,7 +28,10 @@ const _stayDuration = Duration(milliseconds: 400);
 
 /// Shows one of the [photos] with its edits, to look at closely and to edit it. A swipe or the
 /// filmstrip goes to the others, a tap on the photo hides everything around it, and holding it shows it
-/// without its edits.
+/// without its edits. A swipe down closes it.
+///
+/// The photo grows out of its tile in the library, and goes back into that of the photo that is open
+/// when the page closes. Show it with a [ViewerRoute].
 ///
 /// Only the open photo and the ones beside it are in memory, each as a [ViewedPhoto].
 class ViewerPage extends StatefulWidget {
@@ -36,6 +42,8 @@ class ViewerPage extends StatefulWidget {
     required this.sync,
     required this.thumbnails,
     required this.onChanged,
+    required this.tileOf,
+    this.from,
   });
 
   final List<Photo> photos;
@@ -49,17 +57,34 @@ class ViewerPage extends StatefulWidget {
   /// saved. That can be after the page closed.
   final ValueChanged<Photo> onChanged;
 
+  /// Scrolls the library to the tile of a photo and returns its place on the screen, `null` if it has
+  /// no picture there. Called for the open photo when the page closes or may do so.
+  final Rect? Function(Photo photo) tileOf;
+
+  /// The place of the tile of the photo to open first.
+  final Rect? from;
+
   @override
   State<ViewerPage> createState() => _ViewerPageState();
 }
 
 class _ViewerPageState extends State<ViewerPage>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   late final _position = PagerPosition(
     first: widget.first,
     count: widget.photos.length,
     vsync: this,
   );
+
+  late final PhotoFlight _flight;
+  late final Animation<double> _route;
+
+  /// How the photo was zoomed when the page began to close.
+  Matrix4? _zoomAtClose;
+
+  /// Whether a finger drags the photo away, and whether it does or the photo still comes back.
+  bool _dragging = false;
+  bool _draggedAway = false;
 
   /// The photos as they were read last.
   late final _photos = [...widget.photos];
@@ -113,6 +138,13 @@ class _ViewerPageState extends State<ViewerPage>
     _screen =
         MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
     if (_viewed.isEmpty) {
+      _route = ModalRoute.of(context)!.animation!
+        ..addStatusListener(_routeChanged);
+      _flight = PhotoFlight(
+        route: _route,
+        vsync: this,
+        tile: _tileUnlessReduced(widget.from),
+      )..addListener(_zoomOutToClose);
       _updateViewed();
       // The user chose this one, so there is no need to wait.
       _stayed();
@@ -126,6 +158,8 @@ class _ViewerPageState extends State<ViewerPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stay?.cancel();
+    _route.removeStatusListener(_routeChanged);
+    _flight.dispose();
     _position.dispose();
     for (final viewed in _viewed.values) {
       viewed.dispose();
@@ -241,6 +275,59 @@ class _ViewerPageState extends State<ViewerPage>
     _settled();
   }
 
+  /// Where motion is reduced, the page fades as if there were no tile.
+  Rect? _tileUnlessReduced(Rect? tile) => reducesMotion(context) ? null : tile;
+
+  /// The page begins to close, by whatever way.
+  void _routeChanged(AnimationStatus status) {
+    if (status != AnimationStatus.reverse) return;
+    // A row that still comes to rest would take the photo away from its flight.
+    _position.value = _index.toDouble();
+    if (!_draggedAway) _findTile();
+    _zoomAtClose = _current.transform.value.clone();
+  }
+
+  /// Let the library scroll to the open photo.
+  void _findTile() =>
+      _flight.tile = _tileUnlessReduced(widget.tileOf(_current.photo));
+
+  /// A zoomed photo gets back to its whole size on the way to its tile.
+  void _zoomOutToClose() {
+    final zoom = _zoomAtClose;
+    if (zoom == null) return;
+    _current.transform.value = Matrix4Tween(
+      begin: Matrix4.identity(),
+      end: zoom,
+    ).transform(_flight.opened);
+  }
+
+  /// Move the photo with a finger that went down at [start], with the library behind it.
+  void _dragAway(Offset start, Offset delta) {
+    if (!_dragging) {
+      _dragging = _draggedAway = true;
+      // The row may still come to rest.
+      if (_position.isAnimating) _choose(_index);
+      _findTile();
+      _flight.startDrag(start);
+      showPageBelow(context, shown: true);
+    }
+    _flight.drag(delta);
+  }
+
+  /// The finger that dragged the photo in this [direction] lets go of it.
+  Future<void> _endDragAway(Offset velocity, Offset direction) async {
+    if (!_dragging) return;
+    _dragging = false;
+    if (_flight.closes(velocity, direction)) {
+      return Navigator.of(context).pop();
+    }
+    await _flight.cancelDrag(motion(context));
+    // It may be dragged again or closed by now.
+    if (!mounted || _dragging || !_route.isCompleted) return;
+    _draggedAway = false;
+    showPageBelow(context, shown: false);
+  }
+
   void _say(String text) {
     if (_messenger.mounted) {
       _messenger.showSnackBar(SnackBar(content: Text(text)));
@@ -251,7 +338,7 @@ class _ViewerPageState extends State<ViewerPage>
   Future<void> _share() async {
     setState(() => _sharing = true);
     try {
-      await sharePhoto(_current.open!);
+      await shareOpenPhoto(_current.open!);
     } catch (error) {
       debugPrint('viewer: sharing: $error');
       _say('Could not share: $error');
@@ -281,12 +368,16 @@ class _ViewerPageState extends State<ViewerPage>
       },
       child: AnnotatedRegion(
         value: SystemUiOverlayStyle.light,
-        child: Scaffold(
-          backgroundColor: AppColors.photo,
-          body: SafeArea(
-            child: Column(
-              children: [
-                Collapsible(
+        child: ViewerFrame(
+          flight: _flight,
+          onSwipeBack: editing ? null : _dragAway,
+          onSwipeBackEnd: (velocity) =>
+              _endDragAway(velocity, const Offset(1, 0)),
+          child: Column(
+            children: [
+              AroundPhoto(
+                flight: _flight,
+                child: Collapsible(
                   visible: showsBars,
                   child: editing
                       ? _editTopBar(edit)
@@ -301,36 +392,52 @@ class _ViewerPageState extends State<ViewerPage>
                               : null,
                         ),
                 ),
-                Expanded(
-                  child: Flex(
-                    direction: sideways ? Axis.horizontal : Axis.vertical,
-                    children: [
-                      Expanded(child: _pictures(editing)),
-                      if (editing)
-                        SizedBox(
-                          width: sideways ? 340 : null,
-                          // At the bottom, so that the dial stays under the finger when the
-                          // rest makes room.
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            heightFactor: sideways ? null : 1,
-                            child: _panel(edit),
-                          ),
+              ),
+              Expanded(
+                child: Flex(
+                  direction: sideways ? Axis.horizontal : Axis.vertical,
+                  children: [
+                    Expanded(
+                      child: FlyingPhoto(
+                        flight: _flight,
+                        aspectRatio: _aspectRatio,
+                        child: _pictures(editing),
+                      ),
+                    ),
+                    if (editing)
+                      SizedBox(
+                        width: sideways ? 340 : null,
+                        // At the bottom, so that the dial stays under the finger when the
+                        // rest makes room.
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          heightFactor: sideways ? null : 1,
+                          child: _panel(edit),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-                if (!editing)
-                  Collapsible(
+              ),
+              if (!editing)
+                AroundPhoto(
+                  flight: _flight,
+                  child: Collapsible(
                     visible: showsBars,
                     child: _bottom(open, edit, sideways),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
     );
+  }
+
+  /// The shape of the open photo.
+  double? get _aspectRatio {
+    if (_current.error != null) return null;
+    final open = _current.open;
+    return open == null ? _current.photo.aspectRatio : open.width / open.height;
   }
 
   /// The open photo and those beside it, which come in with a swipe.
@@ -352,6 +459,8 @@ class _ViewerPageState extends State<ViewerPage>
         onTap: editing ? null : () => setState(() => _showsBars = !_showsBars),
         index: index,
         pager: editing ? null : pager,
+        onDragAway: editing ? null : _dragAway,
+        onDragAwayEnd: (velocity) => _endDragAway(velocity, const Offset(0, 1)),
       );
     },
   );

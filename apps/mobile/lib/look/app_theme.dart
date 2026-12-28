@@ -15,16 +15,20 @@ abstract final class AppColors {
   static const text = Colors.white;
   static const secondaryText = Color(0xFFA1A1A6);
 
-  /// Only for the main action and the changed part of a value.
+  /// Only for the main action, the changed part of a value, and what is selected.
   static const accent = Color(0xFF9D8CFF);
   static const error = Color(0xFFFF8A80);
 }
 
 /// How long bars and panels take to come and go. No time at all when the phone is set to reduce
 /// motion.
-Duration motion(BuildContext context) => MediaQuery.disableAnimationsOf(context)
-    ? Duration.zero
-    : const Duration(milliseconds: 240);
+Duration motion(BuildContext context) =>
+    reducesMotion(context) ? Duration.zero : const Duration(milliseconds: 240);
+
+/// Whether the phone is set to reduce motion. iOS and Android have a flag of their own for it.
+bool reducesMotion(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ||
+    MediaQuery.reduceMotionOf(context);
 
 const motionCurve = Curves.easeOutCubic;
 

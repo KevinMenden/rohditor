@@ -307,7 +307,7 @@ class FakePhoto implements OpenPhoto {
   Future<String> writeJpeg({required String folder}) async {
     if (!_rust.writes) throw 'The disk is full';
     sharedExposures.add(exposure);
-    return '$folder/a.jpg';
+    return '$folder/${rawFile.split('/').last.split('.').first}.jpg';
   }
 
   /// The exposure of each JPEG that was written to share.

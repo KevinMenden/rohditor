@@ -18,14 +18,14 @@ The phone does not open RAW files. It edits a **smart preview**: a small copy of
 
 ## What is uploaded
 
-Not Rohditor but your sync app uploads the files. It uploads **everything** in the folder, also the
-RAW files and the rejected photos.
+Your sync app uploads **everything** in the folder, also the RAW files and the rejected photos.
 
 The phone app needs OneDrive. Between computers, any sync app will do.
 
 ## Tips
 
-- Rejected photos get no smart preview. One that is already there stays.
+- Rejected photos get no smart preview, and the phone app does not show them.
+- To share several photos from the phone, hold one, tap the others, then tap the share button.
 - The cross in the status bar cancels. Choose **Write Smart Previews** again to go on where it
   stopped: photos that are up to date are skipped.
 - Point at the result in the status bar to see which photos failed, and why.

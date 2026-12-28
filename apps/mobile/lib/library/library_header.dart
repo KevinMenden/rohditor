@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../look/app_theme.dart';
 import '../look/glass.dart';
-import '../look/round_button.dart';
 
 const _barHeight = 52.0;
 const _largeHeight = 100.0;
@@ -15,22 +14,27 @@ const _largeTitle = 34.0;
 double libraryHeaderHeight(BuildContext context) =>
     MediaQuery.paddingOf(context).top + _largeHeight;
 
+/// How high it still is after that.
+double libraryBarHeight(BuildContext context) =>
+    MediaQuery.paddingOf(context).top + _barHeight;
+
 /// The large title of the library, which shrinks into a bar when the library is scrolled. The photos
-/// shine through that bar.
+/// shine through that bar. While photos are selected, their number is the title.
 class LibraryHeader extends StatelessWidget {
   const LibraryHeader({
     super.key,
+    required this.title,
     required this.status,
-    required this.cloudIcon,
-    required this.onOpenCloud,
+    required this.actions,
   });
+
+  final String title;
 
   /// The line below the title.
   final String status;
 
-  /// How the sync is going, as an icon.
-  final IconData cloudIcon;
-  final VoidCallback onOpenCloud;
+  /// The buttons at the end.
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -43,9 +47,9 @@ class LibraryHeader extends StatelessWidget {
           top: padding.top,
           right: padding.right + 16,
         ),
+        title: title,
         status: status,
-        cloudIcon: cloudIcon,
-        onOpenCloud: onOpenCloud,
+        actions: actions,
       ),
     );
   }
@@ -54,15 +58,15 @@ class LibraryHeader extends StatelessWidget {
 class _HeaderDelegate extends SliverPersistentHeaderDelegate {
   const _HeaderDelegate({
     required this.padding,
+    required this.title,
     required this.status,
-    required this.cloudIcon,
-    required this.onOpenCloud,
+    required this.actions,
   });
 
   final EdgeInsets padding;
+  final String title;
   final String status;
-  final IconData cloudIcon;
-  final VoidCallback onOpenCloud;
+  final List<Widget> actions;
 
   @override
   double get maxExtent => padding.top + _largeHeight;
@@ -85,12 +89,10 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
           child: Row(
             children: [
               Expanded(child: _title(shrunk)),
-              const SizedBox(width: 12),
-              RoundButton(
-                icon: Icon(cloudIcon),
-                tooltip: 'OneDrive',
-                onPressed: onOpenCloud,
-              ),
+              for (final action in actions) ...[
+                const SizedBox(width: 12),
+                action,
+              ],
             ],
           ),
         ),
@@ -106,8 +108,9 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
         Semantics(
           header: true,
           child: Text(
-            'Library',
+            title,
             maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: lerpDouble(_largeTitle, _smallTitle, shrunk),
               fontWeight: FontWeight.w700,
@@ -142,6 +145,7 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(_HeaderDelegate old) =>
       old.padding != padding ||
+      old.title != title ||
       old.status != status ||
-      old.cloudIcon != cloudIcon;
+      old.actions != actions;
 }
