@@ -12,8 +12,9 @@ const DEVICE: &str = "desktop";
 impl Session {
     /// Show the other version of the open photo's edit in place of this one, or say why not.
     pub fn use_other_version(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        let automatic = self.renderer.settings.auto_noise_reduction();
         self.change_versions(
-            |document, tool| document.use_other_version(tool, DEVICE),
+            |document, tool| document.use_other_version(tool, DEVICE, automatic),
             cx,
         )
     }
@@ -38,6 +39,13 @@ impl Session {
         let result = change(document, &mut self.tool);
         // Also after a failure: unsaved edits may be saved now, and a tool's draft applied.
         self.queue_preview();
+        let options = self.renderer.settings.render_options();
+        // For a version without edits. It does nothing if there is an estimate already.
+        if let Some(document) = self.document.as_mut()
+            && document.start_default_noise_estimate(&self.renderer.coordinator, options)
+        {
+            self.queue_preview();
+        }
         self.refresh_smart_preview(photo.path());
         cx.emit(SidecarSaved(photo));
         self.tick(cx);

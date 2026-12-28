@@ -18,5 +18,7 @@ Rohditor then shows a notice above the photo.
 - Your undo history starts anew when you change the version.
 - The rating, label, flag and [snapshots](snapshots.md) do not switch: those you see are kept, and
   those of the other version are deleted with it.
+- The title, caption, keywords, creator and copyright belong to a version: they switch with its edit,
+  and are deleted with it.
 - With more than two versions, **Use other version** goes through them in turn.
 - The notice also appears for photos that you edited in the [phone app](../library/phone.md).

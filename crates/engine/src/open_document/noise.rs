@@ -72,6 +72,12 @@ impl NoiseState {
         self.default_applies = false;
     }
 
+    /// The photo has no saved edit any more, so its recipe is the default one again, with the
+    /// estimate if `automatic`. One that was made already is kept.
+    pub(super) fn follow_default(&mut self, automatic: bool) {
+        self.default_applies = automatic;
+    }
+
     /// The profile the default recipe is derived from, once known.
     pub fn default_profile(&self) -> Option<&NoiseProfile> {
         match (&self.stage, self.default_applies) {
@@ -284,6 +290,22 @@ mod tests {
             b: 0.0,
             bins: 16,
             confident: true,
+        }
+    }
+
+    #[test]
+    fn a_photo_that_lost_its_saved_edit_gets_the_default_noise_reduction() {
+        for stage in [
+            NoiseStage::Ready(Some(noisy())),
+            NoiseStage::Pending(NoisePurpose::Default),
+        ] {
+            let mut document = document(false, stage);
+            document.noise.follow_default(true);
+            let recipe = document.default_recipe();
+            document.edits.replace_clean_baseline(recipe);
+            document.noise_profile_ready(Ok(Some(noisy())));
+            assert!(document.edits.recipe().noise_reduction.chroma > 0.0);
+            assert!(!document.is_dirty());
         }
     }
 

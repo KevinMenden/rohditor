@@ -21,10 +21,19 @@ impl OpenDocument {
     /// The undo history goes, as when the photo is opened: an undo across the versions would save
     /// this one over the other. No save of this photo may be under way.
     ///
+    /// The other version may be a photo without edits. It then gets its default recipe as when it
+    /// is opened, with `automatic_noise_reduction` if the caller goes on with
+    /// [`Self::start_default_noise_estimate`].
+    ///
     /// # Errors
     ///
     /// Says why the versions did not trade places.
-    pub fn use_other_version(&mut self, tool: &mut ActiveTool, device: &str) -> Result<(), String> {
+    pub fn use_other_version(
+        &mut self,
+        tool: &mut ActiveTool,
+        device: &str,
+        automatic_noise_reduction: bool,
+    ) -> Result<(), String> {
         self.save_shown_version(tool)?;
         let used = self.disk.use_conflict_copy(&self.photo_id(), device);
         let Some(edit) = used.map_err(|error| error.to_string())? else {
@@ -36,8 +45,10 @@ impl OpenDocument {
                 self.noise.keep_saved_edit();
                 recipe
             }
-            // The other version is a photo without edits.
-            None => self.default_recipe(),
+            None => {
+                self.noise.follow_default(automatic_noise_reduction);
+                self.default_recipe()
+            }
         };
         self.edits.replace_clean_baseline(recipe);
         tool.sync(self.edits.recipe());
@@ -144,7 +155,7 @@ mod tests {
         // Unsaved edits are part of the shown version.
         let tool = &mut ActiveTool::default();
         document.edits.set_discrete(exposed(1.5));
-        document.use_other_version(tool, "desktop").unwrap();
+        document.use_other_version(tool, "desktop", true).unwrap();
         assert_eq!(document.edits.recipe(), &exposed(2.0));
         assert!(!document.is_dirty() && !document.edits.can_undo());
         assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(2.0)));
@@ -152,7 +163,7 @@ mod tests {
         assert_eq!(document.conflict_copies(), 1);
         assert!(!sidecar.check(), "its own change is no news");
 
-        document.use_other_version(tool, "desktop").unwrap();
+        document.use_other_version(tool, "desktop", true).unwrap();
         assert_eq!(document.edits.recipe(), &exposed(1.5));
         document.edits.set_discrete(exposed(1.6));
         document.keep_this_version(tool).unwrap();
@@ -160,7 +171,7 @@ mod tests {
         assert_eq!(load_recipe(&photo).unwrap(), Some(exposed(1.6)));
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
         assert!(load_snapshots(&photo).unwrap().snapshots.is_empty());
-        assert!(document.use_other_version(tool, "desktop").is_err());
+        assert!(document.use_other_version(tool, "desktop", true).is_err());
     }
 
     #[test]
@@ -205,7 +216,7 @@ mod tests {
         sidecar.check();
         let tool = &mut ActiveTool::default();
 
-        document.use_other_version(tool, "desktop").unwrap();
+        document.use_other_version(tool, "desktop", true).unwrap();
         assert_eq!(document.edits.recipe(), &document.default_recipe());
         assert!(!document.is_dirty());
         document.keep_this_version(tool).unwrap();
@@ -223,7 +234,7 @@ mod tests {
         sidecar.check();
 
         let tool = &mut ActiveTool::default();
-        assert!(document.use_other_version(tool, "desktop").is_err());
+        assert!(document.use_other_version(tool, "desktop", true).is_err());
         assert_eq!(document.edits.recipe(), &exposed(1.0));
         assert!(theirs.exists());
     }
