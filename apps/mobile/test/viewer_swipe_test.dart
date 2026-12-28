@@ -38,6 +38,14 @@ class _Sync extends PhotoSync {
   VoidCallback? onPreview;
 
   @override
+  int photosVersion = 0;
+
+  void bringPhotos() {
+    photosVersion++;
+    notifyListeners();
+  }
+
+  @override
   Future<void> openPreview(Photo photo) async {
     previews.add(photo.name);
     onPreview?.call();
@@ -413,8 +421,7 @@ void main() {
     expect(sync.previews, ['1.ARW']);
     expect(open(), ['1.ARW']);
 
-    // As they are after a download.
-    rust.photos = [_photo(1), _photo(2), _photo(3)];
+    sync.onPreview = () => rust.photos = [_photo(1), _photo(2), _photo(3)];
     for (var i = 0; i < 2; i++) {
       await swipe(tester, -150);
       await tester.pump(const Duration(milliseconds: 200));
@@ -428,6 +435,59 @@ void main() {
     await settle(tester);
     expect(sync.previews, ['1.ARW', '3.ARW']);
     expect(open(), ['3.ARW']);
+  });
+
+  testWidgets('a download that fails is tried again on the way back', (
+    tester,
+  ) async {
+    await show(tester, [
+      _photo(1),
+      _photo(2, smartPreview: SmartPreviewStatus.inCloud),
+    ]);
+    Future<void> go(double dx) async {
+      await swipe(tester, dx);
+      // To rest, and then open for a moment.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    }
+
+    sync.onPreview = () => throw 'No connection';
+    await go(-150);
+    expect(find.text('No connection'), findsOneWidget);
+    // What arrives may be of a newer version, which only shows now.
+    sync.onPreview = () {
+      rust
+        ..photos = [
+          _photo(1),
+          _photo(2, smartPreview: SmartPreviewStatus.tooNew),
+        ]
+        ..opens = false;
+    };
+    addTearDown(() => rust.opens = true);
+    await go(150);
+    await go(-150);
+    expect(sync.previews, ['1.ARW', '2.ARW', '2.ARW']);
+    expect(find.text('No connection'), findsNothing);
+    expect(find.text('The smart preview is damaged'), findsOneWidget);
+  });
+
+  testWidgets('a photo that a sync downloads is loaded without a download', (
+    tester,
+  ) async {
+    await show(tester, [
+      _photo(1),
+      for (var i = 2; i <= 3; i++)
+        _photo(i, smartPreview: SmartPreviewStatus.inCloud),
+    ]);
+    expect(open(), ['1.ARW']);
+    rust.photos = [for (var i = 1; i <= 3; i++) _photo(i)];
+    sync.bringPhotos();
+    await settle(tester);
+    expect(open(), ['1.ARW', '2.ARW']);
+    await swipe(tester, -150);
+    await settle(tester);
+    expect(open(), ['1.ARW', '2.ARW', '3.ARW']);
   });
 
   testWidgets('a preview that made room for others is loaded once it is back', (

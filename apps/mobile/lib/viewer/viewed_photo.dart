@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import '../cloud/photo_sync.dart';
-import '../library/thumbnails.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
 import 'photo_transform.dart';
@@ -31,6 +30,8 @@ class ViewedPhoto extends ChangeNotifier {
        _written = saved ?? Future.value() {
     transform.addListener(_renderIfNeeded);
     _sync.addListener(_syncChanged);
+    // The list of photos may be from before it was downloaded.
+    if (_inCloud) unawaited(_readArrived());
   }
 
   final PhotoSync _sync;
@@ -152,8 +153,11 @@ class ViewedPhoto extends ChangeNotifier {
     unawaited(_renderIfNeeded());
   }
 
-  /// Whether [load] has something to do: not before a smart preview in the cloud is here.
-  bool get canLoad => !_loadStarted && hasSmartPreview(_photo);
+  bool get _inCloud => _photo.smartPreview == SmartPreviewStatus.inCloud;
+
+  /// Whether [load] has something to do: not before a smart preview in the cloud is here. It also
+  /// says why one that is here cannot be shown.
+  bool get canLoad => !_loadStarted && !_inCloud;
 
   /// Decode the smart preview and render it. Completes when the photo can be shown.
   Future<void> load() async {
@@ -179,7 +183,7 @@ class ViewedPhoto extends ChangeNotifier {
     if (_previewKept) return;
     _previewKept = true;
     final photo = _photo;
-    if (hasSmartPreview(photo)) {
+    if (!_inCloud) {
       try {
         await _sync.openPreview(photo);
         if (_closed || _open != null || _error == null) return;
@@ -192,6 +196,10 @@ class ViewedPhoto extends ChangeNotifier {
       }
       return;
     }
+    if (_error != null) {
+      _error = null;
+      notifyListeners();
+    }
     try {
       await _sync.openPreview(photo);
       // The library has a photo to show now.
@@ -199,7 +207,27 @@ class ViewedPhoto extends ChangeNotifier {
       if (_closed) return report();
       await _readPhoto();
     } catch (error) {
+      // Try again when the user comes back to it.
+      _previewKept = false;
       _fail(error);
+    }
+  }
+
+  /// Notice that a sync has downloaded the smart preview.
+  Future<void> _readArrived() async {
+    try {
+      final photo = await readPhoto(rawFile: _photo.rawFile, copy: _photo.copy);
+      if (_closed || !_inCloud) return;
+      // Reading it does not tell whether the cloud has one.
+      if (photo.smartPreview
+          case SmartPreviewStatus.missing || SmartPreviewStatus.inCloud) {
+        return;
+      }
+      _photo = photo;
+      _error = null;
+      notifyListeners();
+    } catch (error) {
+      debugPrint('viewer: reading ${_photo.name}: $error');
     }
   }
 
@@ -213,7 +241,11 @@ class ViewedPhoto extends ChangeNotifier {
     final version = _sync.photosVersion;
     if (version == _photosVersion) return;
     _photosVersion = version;
-    if (_open != null) unawaited(_refresh());
+    if (_open != null) {
+      unawaited(_refresh());
+    } else if (_inCloud) {
+      unawaited(_readArrived());
+    }
   }
 
   /// Read the photo again, unless it is written to meanwhile.

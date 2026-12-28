@@ -184,7 +184,8 @@ class _ViewerPageState extends State<ViewerPage>
         // Its thumbnail changed.
         if (mounted) setState(() {});
       },
-    );
+      // It can be loaded once it is downloaded.
+    )..addListener(_load);
   }
 
   void _close(int index) {
@@ -230,14 +231,7 @@ class _ViewerPageState extends State<ViewerPage>
     _stay = Timer(_stayDuration, _stayed);
   }
 
-  void _stayed() {
-    // It can be loaded once it is downloaded.
-    unawaited(
-      _current.keepPreview().then((_) {
-        if (mounted) unawaited(_load());
-      }),
-    );
-  }
+  void _stayed() => unawaited(_current.keepPreview());
 
   /// Go to another photo without the way there.
   void _choose(int index) {
