@@ -5,6 +5,8 @@
 
 mod adjustments;
 pub mod api;
+#[cfg(target_os = "ios")]
+mod backup;
 mod cloud_folders;
 mod cloud_sync;
 mod dart_call;

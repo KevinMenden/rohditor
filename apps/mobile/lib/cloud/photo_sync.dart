@@ -7,7 +7,9 @@ import 'package:path_provider/path_provider.dart';
 
 import '../src/rust/api.dart';
 import '../src/rust/cloud_sync.dart';
+import 'background_log.dart';
 import 'onedrive_account.dart';
+import 'phone_storage.dart';
 
 /// This phone in the names of the conflict copies it makes.
 final deviceName = Platform.isIOS ? 'iPhone' : 'Android phone';
@@ -27,7 +29,7 @@ class PhotoSync extends ChangeNotifier {
     required this._account,
     required this._root,
     required this._localFolder,
-    this._storage = const FlutterSecureStorage(),
+    this._storage = phoneStorage,
   }) {
     _account.addListener(_accountChanged);
   }
@@ -92,6 +94,10 @@ class PhotoSync extends ChangeNotifier {
 
   /// The sidecars that the last sync could not bring to the other side.
   List<SkippedSidecar> get skipped => _skipped;
+
+  /// When the phone ran the regular background sync during the last day, oldest first.
+  List<DateTime> get backgroundSyncs =>
+      BackgroundLog(_root).lastDay(DateTime.now());
 
   /// How much space downloaded smart previews may take.
   int get cacheMegabytes => _cacheMegabytes;

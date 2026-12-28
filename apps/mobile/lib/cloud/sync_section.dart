@@ -61,7 +61,7 @@ class SyncSection extends StatelessWidget {
       leading: Icon(error == null ? Icons.sync : Icons.sync_problem),
       title: Text(syncText(context, sync)),
       subtitle: error == null
-          ? null
+          ? Text(backgroundSyncText(sync.backgroundSyncs.length))
           : Text(
               '$error\n${lastSyncText(context, sync.status?.lastSuccess)}',
               style: TextStyle(color: Theme.of(context).colorScheme.error),

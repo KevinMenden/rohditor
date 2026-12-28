@@ -80,7 +80,8 @@ class _OneDrivePageState extends State<OneDrivePage> {
       children: [
         const Text(
           'Sign in to your personal Microsoft account and choose the folder that holds your '
-          'photos. Your edits are synced with it while the app is open.',
+          'photos. Your edits are synced with it while the app is open, and now and then '
+          'while it is not.',
           style: TextStyle(height: 1.4, color: AppColors.secondaryText),
         ),
         const SizedBox(height: 16),

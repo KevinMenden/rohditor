@@ -185,6 +185,10 @@ void main() {
     await tap(tester, 'Use this folder');
     expect(rust.syncs.single.settings.cloudFolder, 'root');
     expect(find.text('Not synced yet'), findsOneWidget);
+    expect(
+      find.text('Background sync: not in the last 24 hours'),
+      findsOneWidget,
+    );
     expect(find.text('a.ARW.rohdit'), findsOneWidget);
     expect(find.text('The file in OneDrive cannot be read'), findsOneWidget);
 

@@ -90,6 +90,11 @@ impl CloudSync {
         let result = (self.sync_folder(&folder)).sync(&mut state, report, &save, &self.cancelled);
         // Also after a failed or cancelled sync, so that the next one only does the rest.
         state.save(&self.state_file())?;
+        #[cfg(target_os = "ios")]
+        if !report.previews.is_empty() {
+            // If this fails, the backup is only larger.
+            let _ = crate::backup::exclude_smart_previews(&folder);
+        }
         Ok(result?)
     }
 
@@ -115,6 +120,10 @@ impl CloudSync {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let result = self.sync_folder(&folder).fetch_preview(&mut state, &name);
         state.save(&self.state_file())?;
+        #[cfg(target_os = "ios")]
+        if !is_here {
+            crate::backup::exclude(&path);
+        }
         match result {
             // The state was lost. The next sync finds the file.
             Err(SyncError::UnknownPreview(_)) if is_here => Ok(()),

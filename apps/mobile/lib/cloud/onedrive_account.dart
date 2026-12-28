@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../src/rust/api.dart';
 import 'onedrive_config.dart';
+import 'phone_storage.dart';
 
 /// Why a sign-in or a new access token failed, as text to show.
 class OneDriveException implements Exception {
@@ -19,14 +20,14 @@ class OneDriveException implements Exception {
   String toString() => message;
 }
 
-/// The user's OneDrive: the sign-in, and the folder that holds the photos. Both outlast the app,
-/// in storage that Android and iOS encrypt.
+/// The user's OneDrive: the sign-in, and the folder that holds the photos. Both outlast the app, in
+/// [phoneStorage].
 ///
 /// Listeners hear when [signedIn] or [folder] changes.
 class OneDriveAccount extends ChangeNotifier {
   OneDriveAccount({
     this._appAuth = const FlutterAppAuth(),
-    this._storage = const FlutterSecureStorage(),
+    this._storage = phoneStorage,
     this._now = DateTime.now,
   });
 

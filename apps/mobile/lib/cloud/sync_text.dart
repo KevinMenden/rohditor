@@ -31,6 +31,16 @@ String lastSyncText(BuildContext context, int? secondsSince1970) {
   return 'Last synced $text';
 }
 
+/// How often the phone let the app sync while it was not open.
+String backgroundSyncText(int timesInLastDay) {
+  final often = switch (timesInLastDay) {
+    0 => 'not',
+    1 => 'once',
+    _ => '$timesInLastDay times',
+  };
+  return 'Background sync: $often in the last 24 hours';
+}
+
 /// Why a sidecar was not synced.
 String skippedText(SkippedSidecar skipped) => switch (skipped.reason) {
   SyncSkipReason.damagedInCloud => 'The file in OneDrive cannot be read',

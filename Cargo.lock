@@ -6483,6 +6483,7 @@ dependencies = [
  "anyhow",
  "flutter_rust_bridge",
  "image",
+ "objc2-core-foundation",
  "rohditor-cloud",
  "rohditor-core",
  "rohditor-edit",
