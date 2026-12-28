@@ -14,6 +14,10 @@ class PreparedPhotos {
 
   /// The names of the photos that cannot be shared, and why.
   final leftOut = <(String, String)>[];
+
+  /// The names of the photos whose LUT is not on the phone, and that of the LUT. They are shared
+  /// without it, and so look different.
+  final withoutLut = <(String, String)>[];
 }
 
 /// Writes [photos] as JPEGs into [folder], one after the other so that only one is in memory, and
@@ -68,7 +72,11 @@ class _PrepareDialogState extends State<PrepareDialog> {
     await widget.sync.openPreview(photo);
     final open = await openPhoto(rawFile: photo.rawFile, copy: photo.copy);
     try {
-      return await open.writeJpeg(folder: widget.folder);
+      final jpeg = await open.writeJpeg(folder: widget.folder);
+      if (open.missingLut case final lut?) {
+        _prepared.withoutLut.add((photo.name, lut));
+      }
+      return jpeg;
     } finally {
       open.dispose();
     }

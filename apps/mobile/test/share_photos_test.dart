@@ -37,6 +37,7 @@ void main() {
       ..opened.clear()
       ..fetched.clear()
       ..onFetch = null
+      ..missingLut = null
       ..openHold = null;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -194,6 +195,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(shared, [
       ['a.jpg', 'd.jpg'],
+    ]);
+  });
+
+  testWidgets('names photos whose LUT is not on the phone', (tester) async {
+    rust
+      ..photos = [libraryPhoto('a'), libraryPhoto('b')]
+      ..missingLut = 'Faded film';
+    await showApp(tester);
+    await select(tester, ['a', 'b']);
+    await tester.tap(find.byTooltip('Share'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 photos will look different'), findsOneWidget);
+    expect(find.textContaining('LUT “Faded film”'), findsNWidgets(2));
+    expect(shared, isEmpty);
+    await tester.tap(find.text('Share anyway'));
+    await tester.pumpAndSettle();
+    expect(shared, [
+      ['a.jpg', 'b.jpg'],
     ]);
   });
 

@@ -2,13 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../cloud/photo_sync.dart';
 import '../src/rust/api.dart';
-import 'left_out_dialog.dart';
 import 'prepare_dialog.dart';
+import 'problems_dialog.dart';
 import 'share_sheet.dart';
 
 /// Let the user send [photos] with their saved edits to another app, all at once and in this order.
-/// Shows the progress while they are prepared, and names those that cannot be shared before the
-/// system's share sheet opens. Returns whether an app was chosen.
+/// Shows the progress while they are prepared, and names those that cannot be shared, or
+/// only without their LUT, before the system's share sheet opens. Returns whether an app was chosen.
 Future<bool> sharePhotos(
   BuildContext context,
   List<Photo> photos,
@@ -22,10 +22,10 @@ Future<bool> sharePhotos(
     builder: (_) => PrepareDialog(photos: photos, folder: folder, sync: sync),
   );
   if (prepared == null || !context.mounted) return false;
-  if (prepared.leftOut.isNotEmpty) {
+  if (prepared.leftOut.isNotEmpty || prepared.withoutLut.isNotEmpty) {
     final goesOn = await showDialog<bool>(
       context: context,
-      builder: (_) => LeftOutDialog(prepared),
+      builder: (_) => ProblemsDialog(prepared),
     );
     if (goesOn != true) return false;
   }
