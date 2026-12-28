@@ -316,6 +316,11 @@ impl Session {
         Arc::clone(&self.mask_models)
     }
 
+    /// Where fitted camera looks are kept, for the agent's pictures.
+    pub fn camera_look_cache(&self) -> Option<&CameraLookCache> {
+        self.renderer.coordinator.camera_look_cache()
+    }
+
     /// The neural demosaic model loaded for this run, if any.
     pub fn neural_demosaicer(&self) -> Option<Arc<NeuralDemosaicer>> {
         self.neural.clone()

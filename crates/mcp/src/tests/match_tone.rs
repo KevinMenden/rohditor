@@ -34,6 +34,7 @@ impl Shoot {
         (self.host())
             .render(Path::new(name), PreviewVariant::Edited, 96, &cancel)
             .unwrap()
+            .image
     }
 
     /// How far apart the renders of the two photos are, pixel by pixel.

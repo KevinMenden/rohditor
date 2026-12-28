@@ -13,7 +13,7 @@ use rohditor_core::{
     CancellationToken, CpuPipeline, DescriptiveMetadata, ExportSettings, PipelineError,
     PlannedExport, RenderOptions, StartingWhiteBalance, paths_refer_to_same_file, starting_recipe,
 };
-use rohditor_edit::{EditRecipe, RenderingProfileSelection};
+use rohditor_edit::EditRecipe;
 use rohditor_gpu::{ExportBackend, ExportRenderError, ExportRequest, FallbackExporter};
 use rohditor_neural::Upscaler;
 use rohditor_raw::{RawDecoder, RawFrame, RawSession};
@@ -24,7 +24,7 @@ use super::{
     BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
     RecipeSource,
 };
-use crate::camera_look::camera_look;
+use crate::camera_look::fit_missing_look;
 use crate::camera_look_cache::CameraLookCache;
 use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
@@ -366,10 +366,7 @@ impl BatchRunner {
         starting_recipe(StartingWhiteBalance::AsShot, profile.as_ref())
     }
 
-    /// Fit the camera look of a photo whose recipe wants one and does not hold it, as opening
-    /// the photo in the editor does. That is every unedited photo, and an edit saved before its
-    /// fit was done. The look comes from the camera look cache when the photo was fitted before,
-    /// and goes into it otherwise. A failed fit leaves the typical camera look.
+    /// [`fit_missing_look`] for a photo of the batch, with the preview from its open `session`.
     pub(super) fn fit_missing_look(
         &self,
         source: &Path,
@@ -377,27 +374,15 @@ impl BatchRunner {
         frame: &RawFrame,
         recipe: &mut EditRecipe,
     ) {
-        let matched = matches!(
-            recipe.rendering.profile,
-            RenderingProfileSelection::RohditorMatched { .. }
-        );
-        if !matched || recipe.rendering.camera_tone.is_some() {
-            return;
-        }
-        let camera_profile = &recipe.color.camera_profile;
-        let entry = (self.camera_look_cache.as_ref())
-            .and_then(|cache| cache.entry(source, &frame.info, camera_profile));
-        match camera_look(
-            entry.as_ref(),
+        fit_missing_look(
+            self.camera_look_cache.as_ref(),
             &self.pipeline,
+            source,
             frame,
             || session.embedded_preview(),
-            camera_profile,
+            recipe,
             &CancellationToken::new(),
-        ) {
-            Ok(look) => look.store_in(&mut recipe.rendering),
-            Err(error) => tracing::warn!(%error, "exporting with the typical camera look"),
-        }
+        );
     }
 }
 

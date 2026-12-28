@@ -156,7 +156,9 @@ fn render_examples(
             (PreviewVariant::Unedited, "before"),
             (PreviewVariant::Edited, "after"),
         ] {
-            let image = host.render(path, variant, MAX_PREVIEW_LONG_EDGE as usize, cancel)?;
+            let image = host
+                .render(path, variant, MAX_PREVIEW_LONG_EDGE as usize, cancel)?
+                .image;
             let jpeg = encode_jpeg(&image)
                 .map_err(|error| HostError::failed("could not encode a preview of", path, error))?;
             examples.push((format!("{}-{when}.jpg", index + 1), jpeg));

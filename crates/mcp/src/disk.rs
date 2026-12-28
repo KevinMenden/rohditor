@@ -13,6 +13,8 @@ use rohditor_core::{
     estimate_noise_profile, noise_estimate_options, resolve_as_shot_camera_color, starting_recipe,
 };
 use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask, WhiteBalance};
+use rohditor_engine::camera_look::fit_missing_look;
+use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::luts::LutStore;
 use rohditor_engine::mask_inference::MaskModelProvider;
 use rohditor_image::DisplayRgbImage;
@@ -21,6 +23,7 @@ use rohditor_sidecar::{PhotoId, SidecarError, load_marks, load_recipe, save_reci
 
 use crate::host::{
     ChangedEdits, HostError, PhotoEdits, PhotoEntry, PhotoListing, PhotoRecord, PreviewVariant,
+    RenderedPhoto,
 };
 use crate::masks::{MaskModels, mask_proxy, render_with_mask, segment};
 use crate::photo_path::photo_path;
@@ -45,6 +48,8 @@ pub(crate) struct DiskStore {
     /// What each photo's default recipe is made from, worked out on first use: the noise
     /// estimate develops the RAW. RAW files never change, so entries never go stale.
     defaults: Mutex<HashMap<PathBuf, Arc<PhotoDefaults>>>,
+    /// Where fitted camera looks are kept; `None` fits for every render.
+    camera_look_cache: Option<CameraLookCache>,
     /// The segmentation models of the AI masks.
     masks: MaskModels,
 }
@@ -98,6 +103,7 @@ impl DiskStore {
             developing: Mutex::new(()),
             writing: Mutex::new(()),
             defaults: Mutex::new(HashMap::new()),
+            camera_look_cache: None,
             masks: None,
         }
     }
@@ -105,6 +111,12 @@ impl DiskStore {
     /// Make AI masks with the models of `provider`.
     pub(crate) fn with_mask_models(mut self, provider: Arc<dyn MaskModelProvider>) -> Self {
         self.masks = Some(provider);
+        self
+    }
+
+    /// Keep fitted camera looks in `cache`, so a photo is fitted once.
+    pub(crate) fn with_camera_look_cache(mut self, cache: Option<CameraLookCache>) -> Self {
+        self.camera_look_cache = cache;
         self
     }
 
@@ -135,6 +147,10 @@ impl DiskStore {
 
     pub(crate) fn pipeline(&self) -> &CpuPipeline {
         &self.pipeline
+    }
+
+    pub(crate) const fn camera_look_cache(&self) -> Option<&CameraLookCache> {
+        self.camera_look_cache.as_ref()
     }
 
     /// Wait until no other develop runs and keep others out while the guard lives: a
@@ -216,7 +232,7 @@ impl DiskStore {
         recipe_override: Option<EditRecipe>,
         max_long_edge: usize,
         cancel: &CancellationToken,
-    ) -> Result<DisplayRgbImage<u8>, HostError> {
+    ) -> Result<RenderedPhoto, HostError> {
         self.develop_with(id, variant, recipe_override, cancel, |frame, recipe| {
             self.render_frame(id, frame, recipe, variant, max_long_edge, cancel)
         })
@@ -256,7 +272,9 @@ impl DiskStore {
         work(&frame, &recipe)
     }
 
-    /// Render a decoded photo with `recipe`, with the mask overlay that `variant` asks for.
+    /// Render a decoded photo with `recipe`, with the mask overlay that `variant` asks for. A
+    /// camera look that the recipe lacks is fitted for this picture only, as for an export; no
+    /// sidecar gets it.
     pub(crate) fn render_frame(
         &self,
         id: &PhotoId,
@@ -265,24 +283,42 @@ impl DiskStore {
         variant: PreviewVariant,
         max_long_edge: usize,
         cancel: &CancellationToken,
-    ) -> Result<DisplayRgbImage<u8>, HostError> {
+    ) -> Result<RenderedPhoto, HostError> {
+        let path = id.path();
+        let mut recipe = recipe.clone();
+        fit_missing_look(
+            self.camera_look_cache.as_ref(),
+            &self.pipeline,
+            path,
+            frame,
+            || self.decoder.embedded_preview(path),
+            &mut recipe,
+            cancel,
+        );
+        checkpoint(cancel)?;
+        let recipe = &recipe;
+        let camera_tone = recipe.rendering.camera_tone.clone();
         let options = PreviewOptions {
             render: self.render_options(),
             max_long_edge,
         };
-        let develop_failed = pipeline_error("could not develop", id.path());
+        let develop_failed = pipeline_error("could not develop", path);
         let pipeline = self.pipeline.clone().with_luts(self.luts(recipe));
         let PreviewVariant::Mask { layer } = variant else {
             let rendered =
                 (pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
-            return Ok(rendered.image);
+            return Ok(RenderedPhoto {
+                image: rendered.image,
+                camera_tone,
+            });
         };
-        render_with_mask(&pipeline, frame, recipe, options, layer, cancel)
+        let image = render_with_mask(&pipeline, frame, recipe, options, layer, cancel)
             .map_err(develop_failed)?
             .ok_or_else(|| HostError::NoMaskLayer {
                 path: photo_path(id),
                 layer,
-            })
+            })?;
+        Ok(RenderedPhoto { image, camera_tone })
     }
 
     /// The LUT of `recipe`, if it is installed now: the editor may have installed or removed

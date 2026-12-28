@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod camera_look;
 mod edits;
 mod export;
 mod live;

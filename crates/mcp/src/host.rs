@@ -22,7 +22,7 @@
 use std::path::{Path, PathBuf};
 
 use rohditor_core::{CancellationToken, ExportSettings, LutSet};
-use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
+use rohditor_edit::{AiMaskKind, CameraTone, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::presets::Preset;
@@ -69,7 +69,7 @@ pub trait PhotoHost: Send + Sync {
         variant: PreviewVariant,
         max_long_edge: usize,
         cancel: &CancellationToken,
-    ) -> Result<DisplayRgbImage<u8>, HostError>;
+    ) -> Result<RenderedPhoto, HostError>;
 
     /// The LUTs that [`Self::render`] applies for `recipe`.
     fn luts(&self, recipe: &EditRecipe) -> LutSet;
@@ -230,6 +230,15 @@ pub struct ListedPreset {
     pub preset: Preset,
     /// The plugin whose pack it comes from; such a preset is read-only.
     pub plugin: Option<String>,
+}
+
+/// A photo as [`PhotoHost::render`] made it.
+#[derive(Debug, Clone)]
+pub struct RenderedPhoto {
+    pub image: DisplayRgbImage<u8>,
+    /// The **Camera look** in the recipe of the render: the photo's own, or else the one fitted
+    /// for this picture. `None` when there is neither, and for the camera's own JPEG.
+    pub camera_tone: Option<CameraTone>,
 }
 
 /// A photo's recipe, with the defaults that "changed" and a reset are measured against.

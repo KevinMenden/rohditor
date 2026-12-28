@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rohditor_app_dirs::AppDirs;
+use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::mask_inference::installed_mask_models_with_plugins;
 use rohditor_engine::pipeline::{session_pipeline, session_plugin_set};
 use rohditor_engine::plugins::PluginRegistry;
@@ -41,12 +42,14 @@ pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
         directories.plugin_cache().as_deref(),
         &settings,
     );
+    let camera_looks = directories.camera_look_cache().map(CameraLookCache::new);
     let host = HeadlessHost::new(
         roots,
         Arc::new(RawlerDecoder::default()),
         session_pipeline(None).with_plugins(session_plugin_set(&plugins)),
     )
     .with_presets(directories.config, plugins.preset_packs())
+    .with_camera_look_cache(camera_looks)
     // The editor's Subject and Sky models, as installed in Settings.
     .with_mask_models(installed_mask_models_with_plugins(
         directories.data.as_deref(),

@@ -61,7 +61,8 @@ pub struct OtherEdits {
     pub camera_profile: String,
     /// The base tone and color rendering.
     pub rendering_profile: &'static str,
-    /// Whether the Matched rendering has a look fitted to this photo's camera JPEG.
+    /// Whether these edits hold the look that the Matched rendering fits to this photo's camera
+    /// JPEG. Without it, previews, statistics and exports fit it when they render.
     pub fitted_camera_look: bool,
     /// Whether black and white mode is on. The `color.black-and-white` amounts then take the
     /// place of saturation, vibrance and the color mixer. No parameter switches it.
