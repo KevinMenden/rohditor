@@ -10,6 +10,7 @@ use ureq::{Agent, Body};
 
 use super::TokenProvider;
 use crate::storage::{StorageError, VersionTag};
+use crate::sync::PARALLEL_READS;
 
 /// How often a request is sent while OneDrive is busy.
 const ATTEMPTS: u32 = 4;
@@ -76,6 +77,8 @@ impl Http {
             .http_status_as_error(false)
             // A redirect to a download must not get the token, so the caller follows it.
             .max_redirects(0)
+            // So that files that are read at once do not each need a new connection.
+            .max_idle_connections_per_host(PARALLEL_READS)
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             // A stalled connection fails, instead of blocking the sync forever.

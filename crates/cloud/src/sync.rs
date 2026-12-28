@@ -1,10 +1,15 @@
-//! Syncing one folder with the cloud.
+//! Syncing a folder and its subfolders with the cloud.
 
+mod changes;
+mod fetch;
+mod local;
 mod luts;
+mod moves;
 mod previews;
 mod sidecars;
+mod tree;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,7 +24,10 @@ use thiserror::Error;
 
 use crate::file_kind::FileKind;
 use crate::state::{SyncState, SyncedSidecar};
-use crate::storage::{Change, CloudStorage, Cursor, ItemId, RemoteItem, StorageError};
+use crate::storage::{CloudStorage, StorageError};
+use changes::LatestChanges;
+pub(crate) use fetch::PARALLEL_READS;
+pub(crate) use tree::FolderTree;
 
 /// A hidden file that every sync leaves in the folder. If it is missing although the state knows
 /// sidecars, the folder was lost as a whole (cleared app storage, say, or another folder), so its
@@ -41,7 +49,7 @@ pub struct SyncFolder<'a> {
     pub preview_cache_bytes: u64,
 }
 
-/// What a sync did, by file name.
+/// What a sync did, by the paths of the files in the folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncReport {
     /// Sidecars that were changed here because they were changed in the cloud, merged ones too.
@@ -60,6 +68,7 @@ pub struct SyncReport {
 /// A sidecar that a sync left as it was on both sides.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skipped {
+    /// The path of the file in the folder.
     pub name: String,
     pub reason: SkipReason,
 }
@@ -127,9 +136,9 @@ impl SyncFolder<'_> {
         };
         run.restore_lost_folder()?;
         run.remove_partial_downloads()?;
-        if !run.state.lists_luts {
+        if !run.state.lists_folders {
             run.state.cursor = None;
-            run.state.lists_luts = true;
+            run.state.lists_folders = true;
         }
         let changes = run.remote_changes()?;
         run.apply_sidecar_changes(&changes.latest)?;
@@ -142,30 +151,32 @@ impl SyncFolder<'_> {
         run.apply_lut_changes(&changes.latest)?;
         run.remove_unknown_luts()?;
         // Everything the list says is done, or in the state to be done.
+        run.state.folders = changes.folders;
         run.state.cursor = Some(changes.cursor);
         run.push_sidecars()?;
         run.download_luts()?;
         run.fill_preview_cache()?;
+        local::remove_empty_folders(self.folder)?;
         run.state.last_success = Some(unix_time());
         Ok(())
     }
 
-    /// The names of the sidecars that were changed or removed on this device since they were last
+    /// The paths of the sidecars that were changed or removed on this device since they were last
     /// synced, sorted. They wait for the next sync, for example while the device is offline.
     pub fn pending(&self, state: &SyncState) -> Result<Vec<String>, SyncError> {
         let mut pending = BTreeSet::new();
         let local = local_sidecars(self.folder)?;
         for name in &local {
             let bytes = read_file(&self.folder.join(name))?;
-            let synced = state.sidecar_named(name).map(|(_, synced)| &synced.base);
+            let synced = state.sidecar_at(name).map(|(_, synced)| &synced.base);
             if bytes.as_ref() != synced {
                 pending.insert(name.clone());
             }
         }
         if self.path_of_marker().exists() {
             let removed = (state.sidecars.values())
-                .filter(|synced| !local.contains(&synced.name) && is_removable(synced));
-            pending.extend(removed.map(|synced| synced.name.clone()));
+                .filter(|synced| !local.contains(&synced.path) && is_removable(synced));
+            pending.extend(removed.map(|synced| synced.path.clone()));
         }
         Ok(pending.into_iter().collect())
     }
@@ -178,20 +189,20 @@ impl SyncFolder<'_> {
 /// Whether a missing file was removed by the user: a virtual copy or conflict copy, or a sidecar
 /// whose last content they cleared. An edit is never removed, so one that is missing comes back.
 fn is_removable(synced: &SyncedSidecar) -> bool {
-    FileKind::of(&synced.name) == Some(FileKind::ConflictCopy)
-        || is_virtual_copy(&synced.name)
+    FileKind::of_path(&synced.path) == Some(FileKind::ConflictCopy)
+        || is_virtual_copy(&synced.path)
         || is_removed_when_cleared(&synced.base)
 }
 
 /// Whether a missing file means that the user cleared the last content of a photo's sidecar.
 fn is_cleared(synced: &SyncedSidecar) -> bool {
-    FileKind::of(&synced.name) == Some(FileKind::Sidecar)
-        && !is_virtual_copy(&synced.name)
+    FileKind::of_path(&synced.path) == Some(FileKind::Sidecar)
+        && !is_virtual_copy(&synced.path)
         && is_removed_when_cleared(&synced.base)
 }
 
-fn is_virtual_copy(name: &str) -> bool {
-    parse_copy_sidecar_name(name.as_ref()).is_some()
+fn is_virtual_copy(path: &str) -> bool {
+    parse_copy_sidecar_name(local::name_of(path).as_ref()).is_some()
 }
 
 /// One sync in progress.
@@ -205,15 +216,6 @@ struct Run<'a> {
     report: &'a mut SyncReport,
 }
 
-/// What changed in the cloud since the last sync.
-struct RemoteChanges {
-    latest: LatestChanges,
-    cursor: Cursor,
-}
-
-/// The last change of each file; `None` for one that is gone.
-type LatestChanges = BTreeMap<ItemId, Option<RemoteItem>>;
-
 impl Run<'_> {
     /// Bring back the sidecars of a folder that was lost as a whole, before a missing one can be
     /// taken for one that the user removed.
@@ -223,47 +225,14 @@ impl Run<'_> {
             return Ok(());
         }
         for synced in self.state.sidecars.values() {
-            if replace_sidecar(&self.path(&synced.name), None, Some(&synced.base))? {
-                self.report.pulled.push(synced.name.clone());
+            if replace_sidecar(&self.path(&synced.path), None, Some(&synced.base))? {
+                self.report.pulled.push(synced.path.clone());
             }
         }
         // Last, so that an interrupted restore starts again.
         write_transactionally(&marker, b"").map_err(|source| SyncError::Io {
             path: marker,
             source,
-        })
-    }
-
-    fn remote_changes(&self) -> Result<RemoteChanges, SyncError> {
-        self.check_cancelled()?;
-        let storage = self.target.storage;
-        let (list, full) = match self.state.cursor.as_ref() {
-            None => (storage.changes(None)?, true),
-            Some(cursor) => match storage.changes(Some(cursor)) {
-                Err(StorageError::CursorRejected) => (storage.changes(None)?, true),
-                list => (list?, false),
-            },
-        };
-        let mut latest = LatestChanges::new();
-        if full {
-            // What the whole list does not name is gone.
-            let known = (self.state.sidecars.keys())
-                .chain(self.state.previews.keys())
-                .chain(self.state.luts.keys());
-            latest.extend(known.map(|id| (id.clone(), None)));
-        }
-        for change in list.changes {
-            let id = change.id().clone();
-            let item = match change {
-                // A file that is no longer one of ours is as good as gone.
-                Change::Present(item) => Some(item).filter(|i| FileKind::of(&i.name).is_some()),
-                Change::Deleted(_) => None,
-            };
-            latest.insert(id, item);
-        }
-        Ok(RemoteChanges {
-            latest,
-            cursor: list.cursor,
         })
     }
 
@@ -287,8 +256,9 @@ impl Run<'_> {
         }
     }
 
-    fn path(&self, name: &str) -> PathBuf {
-        self.target.folder.join(name)
+    /// Where the file at `path` in the folder is on this device.
+    fn path(&self, path: &str) -> PathBuf {
+        self.target.folder.join(path)
     }
 }
 
@@ -300,27 +270,12 @@ fn unix_time() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-/// The names of the sidecars and conflict copies in a folder, which need not exist yet.
+/// The paths of the sidecars and conflict copies in a folder, which need not exist yet.
 fn local_sidecars(folder: &Path) -> Result<BTreeSet<String>, SyncError> {
-    let failed = |source| SyncError::Io {
-        path: folder.to_owned(),
-        source,
-    };
-    let entries = match fs::read_dir(folder) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
-        entries => entries.map_err(failed)?,
-    };
-    let mut names = BTreeSet::new();
-    for entry in entries {
-        let name = entry.map_err(failed)?.file_name();
-        // Every name that came from the cloud is valid Unicode.
-        if let Some(name) = name.to_str()
-            && FileKind::of(name).is_some_and(FileKind::is_two_way)
-        {
-            names.insert(name.to_owned());
-        }
-    }
-    Ok(names)
+    let paths = local::files(folder)?.into_iter().map(|(path, _)| path);
+    Ok(paths
+        .filter(|path| FileKind::of_path(path).is_some_and(FileKind::is_two_way))
+        .collect())
 }
 
 /// Delete a file that may be gone already.

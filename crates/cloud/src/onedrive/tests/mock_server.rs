@@ -4,6 +4,7 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -76,6 +77,32 @@ impl MockServer {
                 let request = receive(&mut reader);
                 kept.lock().unwrap().push(request);
                 send(reader.into_inner(), &answer, &server);
+            }
+        });
+        Self { url, requests }
+    }
+
+    /// Answer every request with what `respond` says to its line, after `delay`, as many at once
+    /// as come.
+    pub(super) fn routed(
+        delay: Duration,
+        respond: impl Fn(&str) -> Answer + Send + Sync + 'static,
+    ) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let (kept, server, respond) = (Arc::clone(&requests), url.clone(), Arc::new(respond));
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let (kept, server, respond) = (kept.clone(), server.clone(), respond.clone());
+                thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.unwrap());
+                    let request = receive(&mut reader);
+                    let answer = respond(&request.line);
+                    kept.lock().unwrap().push(request);
+                    thread::sleep(delay);
+                    send(reader.into_inner(), &answer, &server);
+                });
             }
         });
         Self { url, requests }

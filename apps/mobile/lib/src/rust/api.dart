@@ -15,7 +15,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 String version() => RustLib.instance.api.crateApiVersion();
 
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
-/// Rejected ones are left out.
+/// Rejected ones are left out, and those in its subfolders.
 /// `previews_in_cloud` is that of the [`SyncStatus`].
 Future<List<Photo>> listPhotos({
   required String folder,
@@ -368,6 +368,7 @@ class RenderedPhoto {
 
 /// A sidecar that a sync left as it was on both sides.
 class SkippedSidecar {
+  /// Its path in the synced folder.
   final String name;
   final SyncSkipReason reason;
 
@@ -421,8 +422,8 @@ enum SyncEnd {
   failed,
 }
 
-/// What a sync did, by file name. It may have done something also when it was cancelled or failed;
-/// the next sync does the rest.
+/// What a sync did, by the paths of the files in the synced folder. It may have done something also
+/// when it was cancelled or failed; the next sync does the rest.
 class SyncOutcome {
   /// Sidecars that were changed on the phone.
   final List<String> pulled;
@@ -494,13 +495,13 @@ enum SyncSkipReason {
 
 /// What is left to sync.
 class SyncStatus {
-  /// The names of the sidecars that were changed on the phone since they were last synced.
+  /// The paths of the sidecars that were changed on the phone since they were last synced.
   final List<String> pending;
 
   /// When a sync last came to its end, in seconds since 1970 (UTC).
   final PlatformInt64? lastSuccess;
 
-  /// The names of the smart previews that are only in the cloud, for lack of space here.
+  /// The paths of the smart previews that are only in the cloud, for lack of space here.
   final List<String> previewsInCloud;
 
   const SyncStatus({

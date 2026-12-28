@@ -2815,8 +2815,8 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
   int get width =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoWidth(that: this);
 
-  /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
-  /// path. It is named after the photo and replaces the one written before.
+  /// Write the photo with its edits, as large as it gets, to a new JPEG file in `folder` and return
+  /// its path. It is named after the photo, with a number if there is such a file already.
   Future<String> writeJpeg({required String folder}) => RustLib.instance.api
       .crateOpenPhotoOpenPhotoWriteJpeg(that: this, folder: folder);
 }

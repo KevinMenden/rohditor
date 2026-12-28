@@ -9,20 +9,22 @@ use std::path::PathBuf;
 
 use rohditor_sidecar::write_transactionally;
 
-use super::{LatestChanges, Run, SyncError, SyncFolder, remove_file};
+use super::changes::Listed;
+use super::{LatestChanges, Run, SyncError, SyncFolder, local, remove_file};
 use crate::file_kind::{FileKind, is_partial_download};
 use crate::state::{DownloadedPreview, KnownPreview, SyncState};
-use crate::storage::{ItemId, RemoteItem, StorageError, VersionTag};
+use crate::storage::{ItemId, StorageError, VersionTag};
 
 impl SyncFolder<'_> {
-    /// The path of the smart preview called `name`, which is downloaded if it is not on this
-    /// device. Call it whenever the photo is opened, so that the cache keeps what is used.
+    /// Where the smart preview at the path `name` in the folder is on this device. It is downloaded
+    /// if it is not there. Call it whenever the photo is opened, so that the cache keeps what is
+    /// used.
     ///
     /// A downloaded one is returned as it is, also offline and when the cloud has a newer one,
     /// which the next sync brings.
     pub fn fetch_preview(&self, state: &mut SyncState, name: &str) -> Result<PathBuf, SyncError> {
         let path = self.folder.join(name);
-        let known = state.previews.iter().find(|(_, known)| known.name == name);
+        let known = state.previews.iter().find(|(_, known)| known.path == name);
         let (id, known) = known.ok_or_else(|| SyncError::UnknownPreview(name.to_owned()))?;
         let (id, size) = (id.clone(), known.size);
         let is_here = known.downloaded.is_some() && path.exists();
@@ -52,7 +54,7 @@ impl SyncFolder<'_> {
             Err(StorageError::NotFound) => return Ok(false),
             file => file?,
         };
-        let path = self.folder.join(&known.name);
+        let path = self.folder.join(&known.path);
         write_transactionally(&path, &file.contents)
             .map_err(|source| SyncError::Io { path, source })?;
         known.downloaded = Some(DownloadedPreview {
@@ -82,7 +84,7 @@ impl SyncFolder<'_> {
                 break;
             }
             total -= known.local_size();
-            remove_file(&self.folder.join(&known.name))?;
+            remove_file(&self.folder.join(&known.path))?;
             known.downloaded = None;
         }
         Ok(())
@@ -99,13 +101,7 @@ impl Run<'_> {
     /// Delete what downloads left behind when the app was stopped in the middle of them. Only a sync
     /// or [`SyncFolder::fetch_preview`] writes such files, and both hold the state, so none is in use.
     pub(super) fn remove_partial_downloads(&self) -> Result<(), SyncError> {
-        let folder = self.target.folder;
-        let failed = |source| SyncError::Io {
-            path: folder.to_owned(),
-            source,
-        };
-        for entry in fs::read_dir(folder).map_err(failed)? {
-            let entry = entry.map_err(failed)?;
+        for (_, entry) in local::files(self.target.folder)? {
             if entry.file_name().to_str().is_some_and(is_partial_download) {
                 remove_file(&entry.path())?;
             }
@@ -113,31 +109,36 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Note which smart previews are in the cloud, and remove those here that no longer are.
+    /// Note which smart previews are in the cloud, move those here that were moved there, and
+    /// remove those that no longer are.
     pub(super) fn apply_preview_changes(
         &mut self,
         changes: &LatestChanges,
     ) -> Result<(), SyncError> {
-        let preview = |item: &Option<RemoteItem>| {
-            (item.clone()).filter(|item| FileKind::of(&item.name) == Some(FileKind::SmartPreview))
+        let preview = |item: &Option<Listed>| {
+            (item.clone())
+                .filter(|item| FileKind::of_path(&item.path) == Some(FileKind::SmartPreview))
         };
-        // Deletions first, because a new file may have the name of a deleted one.
+        // Deletions first, because a new file may have the path of a deleted one.
         for (id, _) in changes.iter().filter(|(_, item)| preview(item).is_none()) {
             if let Some(known) = self.state.previews.get(id) {
-                remove_file(&self.path(&known.name))?;
+                remove_file(&self.path(&known.path))?;
                 self.state.previews.remove(id);
             }
         }
         for item in changes.values().filter_map(preview) {
             let known = self.state.previews.get(&item.id).cloned();
             let mut downloaded = known.as_ref().and_then(|known| known.downloaded.clone());
-            if let Some(known) = known.filter(|known| known.name != item.name) {
-                // Renames are rare, and the download can be repeated.
-                remove_file(&self.path(&known.name))?;
+            if let Some(known) = known.filter(|known| known.path != item.path)
+                && !self.move_preview(&known.path, &item.path)?
+            {
+                // The download can be repeated.
+                remove_file(&self.path(&known.path))?;
                 downloaded = None;
             }
             let known = KnownPreview {
-                name: item.name,
+                path: item.path,
+                folder: item.folder,
                 version: item.version,
                 size: item.size,
                 downloaded,
@@ -147,11 +148,25 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// Move a downloaded smart preview, so that a renamed folder is not downloaded again. Returns
+    /// whether it is at its new path: not when it is gone or another file is there.
+    fn move_preview(&self, from: &str, to: &str) -> Result<bool, SyncError> {
+        let (from, to) = (self.path(from), self.path(to));
+        if to.exists() || !from.exists() {
+            return Ok(false);
+        }
+        let folder = to.parent().unwrap_or(self.target.folder);
+        fs::create_dir_all(folder)
+            .and_then(|()| fs::rename(&from, &to))
+            .map_err(|source| SyncError::Io { path: to, source })?;
+        Ok(true)
+    }
+
     /// Update the downloaded smart previews, then download others while they fit.
     pub(super) fn fill_preview_cache(&mut self) -> Result<(), SyncError> {
         let limit = self.target.preview_cache_bytes;
         for known in self.state.previews.values_mut() {
-            if !self.target.folder.join(&known.name).exists() {
+            if !self.target.folder.join(&known.path).exists() {
                 known.downloaded = None;
             }
         }
@@ -163,7 +178,7 @@ impl Run<'_> {
             .filter(|(_, known)| {
                 (known.downloaded.as_ref()).is_none_or(|d| d.version != known.version)
             })
-            .map(|(id, known)| (known.downloaded.is_none(), known.name.clone(), id.clone()))
+            .map(|(id, known)| (known.downloaded.is_none(), known.path.clone(), id.clone()))
             .collect();
         wanted.sort();
         for (_, name, id) in wanted {
@@ -193,26 +208,22 @@ impl Run<'_> {
     /// left when it was lost, or when the app was stopped before it saved the state. One that is
     /// still in the cloud can be opened until its update has come; the others are deleted.
     pub(super) fn sort_out_unknown_previews(&mut self) -> Result<(), SyncError> {
-        let folder = self.target.folder;
-        let failed = |source| SyncError::Io {
-            path: folder.to_owned(),
-            source,
-        };
-        for entry in fs::read_dir(folder).map_err(failed)? {
-            let entry = entry.map_err(failed)?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if FileKind::of(name) != Some(FileKind::SmartPreview) {
+        for (path, entry) in local::files(self.target.folder)? {
+            if FileKind::of_path(&path) != Some(FileKind::SmartPreview) {
                 continue;
             }
             let mut previews = self.state.previews.values_mut();
-            match previews.find(|known| known.name == name) {
+            match previews.find(|known| known.path == path) {
                 None => remove_file(&entry.path())?,
                 Some(known) if known.downloaded.is_none() => {
+                    let metadata = entry.metadata().map_err(|source| SyncError::Io {
+                        path: entry.path(),
+                        source,
+                    })?;
                     known.downloaded = Some(DownloadedPreview {
                         // No version in the cloud, so the file counts as out of date.
                         version: VersionTag(String::new()),
-                        size: entry.metadata().map_err(failed)?.len(),
+                        size: metadata.len(),
                         last_use: 0,
                     });
                 }

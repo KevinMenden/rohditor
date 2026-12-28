@@ -27,11 +27,13 @@ pub(crate) fn photo_id(raw_file: String, copy: Option<u32>) -> PhotoId {
     PhotoId::from_copy(raw_file, copy)
 }
 
-/// Every photo and virtual copy with a smart preview or a sidecar, copies after their photo. Those
-/// that were rejected on the desktop, which writes no smart previews for them, are left out.
-/// `in_cloud` names smart previews that are only in the cloud.
+/// Every photo and virtual copy of `folder` with a smart preview or a sidecar, copies after their
+/// photo. Those that were rejected on the desktop, which writes no smart previews for them, are left
+/// out, and so are those in its subfolders. `in_cloud` has the paths in `folder` of the smart
+/// previews that are only in the cloud.
 pub(crate) fn list(folder: &Path, in_cloud: &[String]) -> io::Result<Vec<Photo>> {
     let in_cloud: BTreeSet<_> = (in_cloud.iter())
+        .filter(|path| !path.contains('/'))
         .filter_map(|name| raw_name(OsStr::new(name)))
         .collect();
     let mut found: BTreeSet<_> = in_cloud.iter().map(|name| (name.clone(), None)).collect();
@@ -193,7 +195,15 @@ mod tests {
             fs::write(folder.path().join(other), "x").expect("write");
         }
 
-        let in_cloud = ["a.ARW.rohsmart", "b.ARW.rohsmart", "z.ARW.rohsmart"];
+        fs::create_dir(folder.path().join("2026")).expect("a subfolder");
+        fs::write(folder.path().join("2026/e.ARW.rohsmart"), "x").expect("write");
+
+        let in_cloud = [
+            "a.ARW.rohsmart",
+            "b.ARW.rohsmart",
+            "z.ARW.rohsmart",
+            "2026/f.ARW.rohsmart",
+        ];
         let photos = list(folder.path(), &in_cloud.map(str::to_owned)).expect("list");
         let seen: Vec<_> = photos
             .iter()

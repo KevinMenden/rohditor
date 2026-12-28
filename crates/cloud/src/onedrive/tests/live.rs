@@ -14,8 +14,8 @@ use super::*;
 ///     cargo test -p rohditor-cloud -- --ignored --nocapture live
 /// ```
 ///
-/// It creates two files of its own, deletes them again (they stay in the recycle bin), and does not
-/// change any other.
+/// It creates files and folders of its own, deletes them again (they stay in the recycle bin), and
+/// does not change any other.
 #[test]
 #[ignore = "needs a OneDrive account"]
 fn live_onedrive_does_what_sync_needs() {
@@ -50,6 +50,7 @@ fn live_onedrive_does_what_sync_needs() {
     assert!(matches!(error, StorageError::NotFound), "{error:?}");
     wait_for_change(&drive, &cursor, &Change::Deleted(first.id));
     check_large_upload(&drive);
+    check_subfolders(&drive);
 }
 
 /// Goes down from the root, as a folder picker does.
@@ -91,20 +92,83 @@ fn check_writes(drive: &OneDrive, first: &RemoteItem, cursor: &Cursor) {
         size: 6,
         ..first.clone()
     };
-    wait_for_change(drive, cursor, &Change::Present(changed));
+    wait_for_change(drive, cursor, &Change::File(changed));
+}
+
+fn wait_for_change(drive: &OneDrive, cursor: &Cursor, expected: &Change) {
+    wait_for(drive, cursor, |changes| {
+        last_change(changes, expected.id()) == Some(expected)
+    });
+}
+
+fn last_change<'a>(changes: &'a [Change], id: &ItemId) -> Option<&'a Change> {
+    changes.iter().rev().find(|change| change.id() == id)
 }
 
 /// The list of changes can lag behind.
-fn wait_for_change(drive: &OneDrive, cursor: &Cursor, expected: &Change) {
+fn wait_for(drive: &OneDrive, cursor: &Cursor, done: impl Fn(&[Change]) -> bool) -> Vec<Change> {
     let mut changes = Vec::new();
     for _ in 0..10 {
         changes = drive.changes(Some(cursor)).unwrap().changes;
-        if (changes.iter().rev()).find(|change| change.id() == expected.id()) == Some(expected) {
-            return;
+        if done(&changes) {
+            return changes;
         }
         thread::sleep(Duration::from_secs(2));
     }
-    panic!("no {expected:?} in {changes:?}");
+    panic!("not in {changes:?}");
+}
+
+/// Uploading by path creates the folders on the way, and a renamed folder keeps its id and those
+/// of its files.
+fn check_subfolders(drive: &OneDrive) {
+    let cursor = drive.changes(None).unwrap().cursor;
+    let top = format!("rohditor live test folder {}", process::id());
+    let path = format!("{top}/inner ü/a.rohdit");
+    let file = drive.create(&path, b"nested").unwrap();
+    let inner = file.parent.clone().expect("the file is in a subfolder");
+
+    let changes = wait_for(drive, &cursor, |changes| {
+        last_change(changes, &inner).is_some() && last_change(changes, &file.id).is_some()
+    });
+    let Some(Change::Folder(folder)) = last_change(&changes, &inner) else {
+        panic!("no folder in {changes:?}");
+    };
+    let top = folder.parent.clone().expect("in the other new folder");
+    // Clean up even if an assertion fails.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        check_folder_rename(drive, &top, &file);
+    }));
+    let cursor = drive.changes(None).unwrap().cursor;
+    let url = drive.item_url(&top);
+    let reply = drive.http.send(&Call::new(Method::DELETE, &url)).unwrap();
+    reply.success().unwrap();
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+    let changes = wait_for(drive, &cursor, |changes| {
+        last_change(changes, &top) == Some(&Change::Deleted(top.clone()))
+    });
+    println!("deleting a folder is listed as {changes:?}");
+}
+
+fn check_folder_rename(drive: &OneDrive, top: &ItemId, file: &RemoteItem) {
+    let cursor = drive.changes(None).unwrap().cursor;
+    let name = format!("rohditor live test renamed {}", process::id());
+    let url = drive.item_url(top);
+    let body = serde_json::json!({ "name": name }).to_string();
+    let call = Call::new(Method::PATCH, &url).body("application/json", body.as_bytes());
+    drive.http.send(&call).unwrap().success().unwrap();
+
+    let changes = wait_for(
+        drive,
+        &cursor,
+        |changes| matches!(last_change(changes, top), Some(Change::Folder(folder)) if folder.name == name),
+    );
+    // Sync does not count on the files being listed with it.
+    println!("renaming a folder is listed as {changes:?}");
+    let read = drive.read(&file.id).unwrap();
+    assert_eq!(read.contents, b"nested");
+    assert_eq!(read.parent, file.parent);
 }
 
 fn check_large_upload(drive: &OneDrive) {

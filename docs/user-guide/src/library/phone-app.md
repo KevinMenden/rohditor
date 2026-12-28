@@ -25,4 +25,5 @@ The cross next to it ends the selecting. To share only one photo, open it and ta
   [export](export.md) on the computer.
 - Photos that can't be shared, or only without their [LUT](../editing/luts.md), are named before you
   choose an app.
-- The app shows the photos directly in the folder you choose, not those in its subfolders.
+- The app downloads the folder you choose with all its subfolders, but for now shows only the
+  photos directly in it.

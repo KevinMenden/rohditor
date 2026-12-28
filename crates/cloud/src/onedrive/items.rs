@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 use super::folders::RemoteFolder;
-use crate::storage::{Change, ItemId, RemoteItem, StorageError, VersionTag};
+use crate::storage::{Change, FolderItem, ItemId, RemoteItem, StorageError, VersionTag};
 
 /// A page of the list of changes. The last one has the `delta_link`.
 #[derive(Deserialize)]
@@ -53,13 +53,23 @@ impl DriveItem {
         self.e_tag.clone().ok_or_else(|| self.lacks("eTag"))
     }
 
-    pub(super) fn into_remote_item(self) -> Result<RemoteItem, StorageError> {
+    /// This file, as part of the synced `folder` or of one of its subfolders.
+    pub(super) fn into_remote_item(self, folder: &ItemId) -> Result<RemoteItem, StorageError> {
         Ok(RemoteItem {
+            parent: self.parent_in(folder)?,
             version: self.version()?,
             size: self.size.ok_or_else(|| self.lacks("size"))?,
             name: self.name.clone().ok_or_else(|| self.lacks("name"))?,
             id: self.id,
         })
+    }
+
+    /// The folder this is in, or `None` if that is the synced `folder` itself.
+    pub(super) fn parent_in(&self, folder: &ItemId) -> Result<Option<ItemId>, StorageError> {
+        let parent = (self.parent_reference.as_ref()).and_then(|parent| parent.id.as_ref());
+        // Not taken for a file elsewhere, or it would be deleted here.
+        let parent = parent.ok_or_else(|| self.lacks("parentReference"))?;
+        Ok((!is_same(parent, folder)).then(|| parent.clone()))
     }
 
     /// The folder this is, or `None` for a file and for a folder in another drive.
@@ -71,8 +81,9 @@ impl DriveItem {
         Ok(Some(RemoteFolder { id: self.id, name }))
     }
 
-    /// What an entry in the list of changes of `folder` means for its files. The list also has the
-    /// folder itself and everything in its subfolders. `None` for a folder.
+    /// What an entry in the list of changes of `folder` means. The list has the folder itself
+    /// too, and may have files and folders that were moved out of it. `None` for the folder itself,
+    /// and for what is neither a file nor a folder of the user's own.
     pub(super) fn into_change(self, folder: &ItemId) -> Result<Option<Change>, StorageError> {
         if self.deleted.is_some() {
             // Its files must not be deleted here one by one because the whole folder is gone.
@@ -81,17 +92,20 @@ impl DriveItem {
             }
             return Ok(Some(Change::Deleted(self.id)));
         }
-        if self.file.is_none() {
+        let is_folder = self.folder.is_some();
+        let is_ours = self.remote_item.is_none() && (is_folder || self.file.is_some());
+        if !is_ours || is_same(&self.id, folder) {
             return Ok(None);
         }
-        let parent = (self.parent_reference.as_ref()).and_then(|parent| parent.id.as_ref());
-        // Not taken for a file elsewhere, or it would be deleted here.
-        let parent = parent.ok_or_else(|| self.lacks("parentReference"))?;
-        if !is_same(parent, folder) {
-            // It may have been moved there from the folder.
-            return Ok(Some(Change::Deleted(self.id)));
+        if !is_folder {
+            let item = self.into_remote_item(folder)?;
+            return Ok(Some(Change::File(item)));
         }
-        self.into_remote_item().map(Change::Present).map(Some)
+        Ok(Some(Change::Folder(FolderItem {
+            parent: self.parent_in(folder)?,
+            name: self.name.clone().ok_or_else(|| self.lacks("name"))?,
+            id: self.id,
+        })))
     }
 
     fn lacks(&self, property: &str) -> StorageError {

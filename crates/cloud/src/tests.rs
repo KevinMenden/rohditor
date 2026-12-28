@@ -1,6 +1,7 @@
 //! Tests of the sync against a cloud folder in memory.
 
 mod conflicts;
+mod folders;
 mod killed;
 mod luts;
 mod previews;
@@ -8,7 +9,7 @@ mod sidecars;
 
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use rohditor_edit::EditRecipe;
@@ -112,16 +113,32 @@ impl Phone {
         fs::read(self.path(name)).ok()
     }
 
-    fn write(&self, name: &str, contents: &[u8]) {
-        fs::write(self.path(name), contents).unwrap();
+    fn write(&self, path: &str, contents: &[u8]) {
+        let path = self.path(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
     }
 
+    /// The paths of all files and empty folders but the hidden ones, sorted.
     fn names(&self) -> Vec<String> {
-        let entries = fs::read_dir(self.folder.path()).unwrap();
-        let mut names: Vec<_> = entries
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| !name.starts_with('.'))
-            .collect();
+        fn collect(folder: &Path, prefix: &str, names: &mut Vec<String>) {
+            for entry in fs::read_dir(folder).unwrap() {
+                let entry = entry.unwrap();
+                let name = entry.file_name().into_string().unwrap();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let path = format!("{prefix}{name}");
+                let is_folder = entry.file_type().unwrap().is_dir();
+                if is_folder && fs::read_dir(entry.path()).unwrap().next().is_some() {
+                    collect(&entry.path(), &format!("{path}/"), names);
+                } else {
+                    names.push(path);
+                }
+            }
+        }
+        let mut names = Vec::new();
+        collect(self.folder.path(), "", &mut names);
         names.sort();
         names
     }

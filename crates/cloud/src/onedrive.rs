@@ -37,7 +37,7 @@ const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
 /// one expires. It fails with [`StorageError::SignInRequired`] when the user has to sign in again.
 pub type TokenProvider = Box<dyn Fn() -> Result<String, StorageError> + Send + Sync>;
 
-/// One folder in the user's own OneDrive.
+/// One folder in the user's own OneDrive, with its subfolders.
 pub struct OneDrive {
     http: Http,
     /// Where Graph is; a local server in tests.
@@ -60,25 +60,27 @@ impl OneDrive {
         format!("{}/me/drive/items/{}", self.graph, id.0)
     }
 
-    /// The URL of the file called `name` in the folder, whether or not it exists. What follows,
-    /// such as `/content`, goes after the closing colon.
-    fn url_by_name(&self, name: &str) -> String {
-        let name = utf8_percent_encode(name, ESCAPED);
-        format!("{}:/{name}:", self.item_url(&self.folder))
+    /// The URL of the file at `path` in the folder, whether or not it exists. What follows, such
+    /// as `/content`, goes after the closing colon.
+    fn url_by_path(&self, path: &str) -> String {
+        let path: Vec<_> = (path.split('/'))
+            .map(|name| utf8_percent_encode(name, ESCAPED).to_string())
+            .collect();
+        format!("{}:/{}:", self.item_url(&self.folder), path.join("/"))
     }
 
     fn get(&self, url: &str) -> Result<Reply, StorageError> {
         self.http.send(&Call::new(Method::GET, url))
     }
 
-    /// The error for a new file whose name exists.
-    fn name_taken(&self, name: &str) -> StorageError {
-        let existing = (self.get(&self.url_by_name(name))).and_then(Reply::json::<DriveItem>);
+    /// The error for a new file whose path exists.
+    fn name_taken(&self, path: &str) -> StorageError {
+        let existing = (self.get(&self.url_by_path(path))).and_then(Reply::json::<DriveItem>);
         match existing {
             Ok(item) => StorageError::NameTaken { id: item.id },
             // Deleted again, or another device is still uploading it.
             Err(StorageError::NotFound) => {
-                StorageError::Unavailable(format!("{name} is being changed by another device"))
+                StorageError::Unavailable(format!("{path} is being changed by another device"))
             }
             Err(error) => error,
         }
@@ -121,6 +123,7 @@ impl CloudStorage for OneDrive {
         // The version first: if the file changes in between, it is older than the contents.
         let item: DriveItem = self.get(&self.item_url(id))?.json()?;
         let version = item.version()?;
+        let parent = item.parent_in(&self.folder)?;
         let mut reply = self.get(&format!("{}/content", self.item_url(id)))?;
         // Usually a redirect to a URL that needs no token and must not get it.
         if let Some(download) = reply.redirect() {
@@ -129,15 +132,17 @@ impl CloudStorage for OneDrive {
         Ok(RemoteFile {
             contents: reply.contents()?,
             version,
+            parent,
         })
     }
 
-    fn create(&self, name: &str, contents: &[u8]) -> Result<RemoteItem, StorageError> {
-        let reply = self.upload_new(name, contents)?;
+    /// OneDrive creates the folders that are missing on the way to `path`.
+    fn create(&self, path: &str, contents: &[u8]) -> Result<RemoteItem, StorageError> {
+        let reply = self.upload_new(path, contents)?;
         if reply.status() == StatusCode::CONFLICT {
-            return Err(self.name_taken(name));
+            return Err(self.name_taken(path));
         }
-        reply.json::<DriveItem>()?.into_remote_item()
+        reply.json::<DriveItem>()?.into_remote_item(&self.folder)
     }
 
     fn replace(

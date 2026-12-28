@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::storage::{Cursor, ItemId, VersionTag};
+use crate::sync::FolderTree;
 
 /// The state of one folder's sync, stored as JSON outside the folder.
 ///
@@ -17,11 +18,11 @@ use crate::storage::{Cursor, ItemId, VersionTag};
 /// state, every file of the other folder would look new and every known one deleted, so the
 /// sidecars on this device would be removed.
 ///
-/// Files are known by their id in the cloud, so a renamed one stays the same file. Without its
+/// Files are known by their id in the cloud, so a renamed or moved one stays the same file. Their
+/// `path` is the one they have in the folder, with `/` between the names. Without its
 /// state a folder still syncs and loses nothing, but photos that were edited on both sides
 /// then get conflict copies, because the version both started from is unknown.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SyncState {
     /// When a sync last came to its end, in Unix seconds.
     pub(crate) last_success: Option<u64>,
@@ -33,10 +34,13 @@ pub struct SyncState {
     pub(crate) previews: BTreeMap<ItemId, KnownPreview>,
     /// Counts the uses of smart previews, to tell which was used last.
     pub(crate) preview_uses: u64,
-    /// Whether the cursor is from a sync that knew shared LUTs. An older one skipped those it was
-    /// told of, so the folder has to be listed again.
+    /// The subfolders that are in the cloud, as the list that ended at the cursor left them.
     #[serde(default)]
-    pub(crate) lists_luts: bool,
+    pub(crate) folders: FolderTree,
+    /// Whether the cursor is from a sync that followed subfolders. An older one skipped what was in
+    /// them, so the folder has to be listed again.
+    #[serde(default)]
+    pub(crate) lists_folders: bool,
     /// The shared LUTs that are in the cloud, downloaded or not.
     #[serde(default)]
     pub(crate) luts: BTreeMap<ItemId, KnownLut>,
@@ -45,7 +49,11 @@ pub struct SyncState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SyncedSidecar {
-    pub(crate) name: String,
+    #[serde(alias = "name")]
+    pub(crate) path: String,
+    /// The folder it is in; `None` for the main folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) folder: Option<ItemId>,
     pub(crate) version: VersionTag,
     /// The file as it was synced last: the base of the next merge.
     #[serde(with = "base64_bytes")]
@@ -55,7 +63,10 @@ pub(crate) struct SyncedSidecar {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KnownPreview {
-    pub(crate) name: String,
+    #[serde(alias = "name")]
+    pub(crate) path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) folder: Option<ItemId>,
     pub(crate) version: VersionTag,
     /// The size in the cloud, in bytes.
     pub(crate) size: u64,
@@ -66,7 +77,10 @@ pub(crate) struct KnownPreview {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KnownLut {
-    pub(crate) name: String,
+    #[serde(alias = "name")]
+    pub(crate) path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) folder: Option<ItemId>,
     pub(crate) version: VersionTag,
     /// The version that is on this device, if there is one.
     pub(crate) downloaded: Option<VersionTag>,
@@ -119,11 +133,11 @@ impl SyncState {
         })
     }
 
-    /// The names of the smart previews that are in the cloud but not on this device.
+    /// The paths of the smart previews that are in the cloud but not on this device.
     pub fn previews_not_here(&self) -> impl Iterator<Item = &str> {
         (self.previews.values())
             .filter(|known| known.downloaded.is_none())
-            .map(|known| known.name.as_str())
+            .map(|known| known.path.as_str())
     }
 
     pub fn save(&self, path: &Path) -> Result<(), StateError> {
@@ -143,8 +157,8 @@ impl SyncState {
         self.last_success
     }
 
-    pub(crate) fn sidecar_named(&self, name: &str) -> Option<(&ItemId, &SyncedSidecar)> {
-        self.sidecars.iter().find(|(_, synced)| synced.name == name)
+    pub(crate) fn sidecar_at(&self, path: &str) -> Option<(&ItemId, &SyncedSidecar)> {
+        self.sidecars.iter().find(|(_, synced)| synced.path == path)
     }
 }
 
