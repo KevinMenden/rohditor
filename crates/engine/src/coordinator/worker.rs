@@ -356,3 +356,7 @@ mod plugin_cache_tests;
 #[cfg(test)]
 #[path = "lut_tests.rs"]
 mod lut_tests;
+
+#[cfg(test)]
+#[path = "source_scale_tests.rs"]
+mod source_scale_tests;
