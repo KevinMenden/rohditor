@@ -8,27 +8,24 @@ import '../cloud/onedrive_page.dart';
 import '../cloud/photo_sync.dart';
 import '../cloud/sync_text.dart';
 import '../look/app_theme.dart';
+import '../look/round_button.dart';
+import '../share/share_photos.dart';
 import '../src/rust/api.dart';
 import '../viewer/viewer_page.dart';
+import '../viewer/viewer_route.dart';
 import 'library_header.dart';
-import 'photo_rows.dart';
+import 'library_layout.dart';
+import 'photo_grid.dart';
 import 'photo_tile.dart';
+import 'thumbnail_cache.dart';
 import 'thumbnails.dart';
 
 /// How often to look for new photos while a sync runs, since a first one can take long.
 const _rereadInterval = Duration(seconds: 3);
 
-/// The space between photos, in a row and between rows.
-const _gap = 3.0;
-
-/// About how high the rows are.
-const _rowHeight = 130.0;
-
-/// For a photo whose shape is not known yet, because its smart preview is not here.
-const _usualAspectRatio = 3 / 2;
-
 /// The photos on the phone, whole and side by side in rows. They are synced when the app opens or comes back, after a
-/// photo was changed, and when the library is pulled down.
+/// photo was changed, and when the library is pulled down. Holding a photo starts to select some, to
+/// share them together.
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     super.key,
@@ -59,6 +56,15 @@ class _LibraryPageState extends State<LibraryPage> {
   /// The folder and version of the photos that were read last.
   (String?, int)? _shown;
   Timer? _rereads;
+
+  /// The selected photos. The user selects as long as there is one.
+  final _selected = <PhotoId>{};
+
+  /// Whether photos are being prepared for another app, or the share sheet is open.
+  bool _sharing = false;
+
+  /// The photo that the viewer has, whose tile is empty.
+  PhotoId? _away;
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -98,6 +104,7 @@ class _LibraryPageState extends State<LibraryPage> {
       setState(() {
         _photos = null;
         _error = null;
+        _selected.clear();
       });
     }
     _shown = (folder, version);
@@ -141,27 +148,110 @@ class _LibraryPageState extends State<LibraryPage> {
       if (read != _reads) return;
       _photos = photos;
       _error = error;
+      // Some may be gone.
+      _selected.retainAll({...?photos?.map(photoId)});
     });
   }
 
   /// Open [photo], with the others that can be opened beside it.
   void _open(Photo photo) {
     final photos = _photos!.where(canOpen).toList();
-    unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ViewerPage(
-            photos: photos,
-            first: photos.indexOf(photo),
-            sync: widget.sync,
-            thumbnails: _thumbnails,
-            onChanged: (photo) {
-              if (mounted) _photoChanged(photo);
-            },
-          ),
-        ),
+    final from = _tilePlace(photo);
+    setState(() => _away = photoId(photo));
+    final route = ViewerRoute(
+      builder: (_) => ViewerPage(
+        photos: photos,
+        first: photos.indexOf(photo),
+        sync: widget.sync,
+        thumbnails: _thumbnails,
+        onChanged: (photo) {
+          if (mounted) _photoChanged(photo);
+        },
+        tileOf: _makeRoom,
+        from: from,
       ),
     );
+    unawaited(Navigator.of(context).push(route));
+    route.animation!.addStatusListener((status) {
+      // The photo is back in its place. Later would leave the tile empty for a frame.
+      if (status.isDismissed && mounted) setState(() => _away = null);
+    });
+  }
+
+  /// Scroll to the tile of [photo], leave it empty for the photo to come back, and return its place on
+  /// the screen.
+  Rect? _makeRoom(Photo photo) {
+    if (!mounted) return null;
+    setState(() => _away = photoId(photo));
+    final tile = _tilePlace(photo);
+    if (tile == null) return null;
+    final scroll = PrimaryScrollController.of(context);
+    final top = tile.top + scroll.offset;
+    final screen = MediaQuery.sizeOf(context).height;
+    final padding = MediaQuery.paddingOf(context).bottom;
+    final offset = scrollToShow(
+      offset: scroll.offset,
+      top: top,
+      bottom: top + tile.height,
+      viewTop: libraryBarHeight(context),
+      viewBottom: screen - padding,
+      end:
+          libraryHeaderHeight(context) +
+          _layout(_photos!).height +
+          padding -
+          screen,
+    );
+    if (offset != scroll.offset) scroll.jumpTo(offset);
+    return Rect.fromLTWH(tile.left, top - offset, tile.width, tile.height);
+  }
+
+  /// Where the tile of [photo] is on the screen, or would be if the screen were larger. `null` if
+  /// there is no picture of it.
+  Rect? _tilePlace(Photo photo) {
+    final photos = _photos ?? const [];
+    final id = photoId(photo);
+    final index = photos.indexWhere((other) => photoId(other) == id);
+    final scroll = PrimaryScrollController.of(context);
+    if (index < 0 || !hasSmartPreview(photos[index]) || !scroll.hasClients) {
+      return null;
+    }
+    return _layout(photos)
+        .tile(index)
+        .translate(
+          MediaQuery.paddingOf(context).left,
+          libraryHeaderHeight(context) - scroll.offset,
+        );
+  }
+
+  void _toggleSelected(Photo photo) {
+    // The share sheet has what was selected.
+    if (_sharing) return;
+    final id = photoId(photo);
+    setState(() => _selected.remove(id) || _selected.add(id));
+  }
+
+  void _endSelecting() => setState(_selected.clear);
+
+  Future<void> _share() async {
+    final photos = _photos!
+        .where((photo) => _selected.contains(photoId(photo)))
+        .toList();
+    setState(() => _sharing = true);
+    var shared = false;
+    try {
+      shared = await sharePhotos(context, photos, widget.sync);
+    } catch (error) {
+      debugPrint('library: sharing: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not share: $error')));
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _sharing = false;
+      if (shared) _selected.clear();
+    });
   }
 
   void _openOneDrive() {
@@ -177,25 +267,36 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        body: RefreshIndicator.adaptive(
-          onRefresh: _refresh,
-          edgeOffset: libraryHeaderHeight(context),
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              ListenableBuilder(
-                listenable: Listenable.merge([widget.sync, widget.account]),
-                builder: (context, _) => LibraryHeader(
-                  status: _status(context),
-                  cloudIcon: _cloudIcon(),
-                  onOpenCloud: _openOneDrive,
+    final selecting = _selected.isNotEmpty;
+    return PopScope(
+      // Back ends the selecting first.
+      canPop: !selecting,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _endSelecting();
+      },
+      child: AnnotatedRegion(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          body: RefreshIndicator.adaptive(
+            onRefresh: _refresh,
+            edgeOffset: libraryHeaderHeight(context),
+            child: CustomScrollView(
+              primary: true,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                ListenableBuilder(
+                  listenable: Listenable.merge([widget.sync, widget.account]),
+                  builder: (context, _) => LibraryHeader(
+                    title: selecting
+                        ? '${_selected.length} selected'
+                        : 'Library',
+                    status: _status(context),
+                    actions: selecting ? _selectingActions() : [_cloudButton()],
+                  ),
                 ),
-              ),
-              SliverSafeArea(top: false, sliver: _body()),
-            ],
+                SliverSafeArea(top: false, sliver: _body()),
+              ],
+            ),
           ),
         ),
       ),
@@ -211,6 +312,26 @@ class _LibraryPageState extends State<LibraryPage> {
     ].join('  ·  ');
   }
 
+  List<Widget> _selectingActions() => [
+    RoundButton(
+      icon: Icon(Icons.adaptive.share),
+      tooltip: 'Share',
+      onPressed: _sharing ? null : _share,
+    ),
+    RoundButton(
+      icon: const Icon(Icons.close),
+      tooltip: 'End selecting',
+      onPressed: _sharing ? null : _endSelecting,
+    ),
+  ];
+
+  Widget _cloudButton() => RoundButton(
+    icon: Icon(_cloudIcon()),
+    tooltip: 'OneDrive',
+    onPressed: _openOneDrive,
+  );
+
+  /// How the sync is going.
   IconData _cloudIcon() {
     final sync = widget.sync;
     if (widget.account.folder == null) return Icons.cloud_outlined;
@@ -230,57 +351,26 @@ class _LibraryPageState extends State<LibraryPage> {
       );
     }
     if (photos.isEmpty) return _Message(_emptyText());
-    // Not from a SliverLayoutBuilder, which would lay out all rows again for each step of a scroll.
-    return _rows(
-      photos,
-      MediaQuery.sizeOf(context).width -
-          MediaQuery.paddingOf(context).horizontal,
+    return PhotoGrid(
+      layout: _layout(photos),
+      tile: (index) => _tile(photos[index]),
     );
   }
 
-  Widget _rows(List<Photo> photos, double width) {
-    final rows = photoRows(
-      aspectRatios: [
-        for (final photo in photos) photo.aspectRatio ?? _usualAspectRatio,
-      ],
-      width: width,
-      targetHeight: _rowHeight,
-      gap: _gap,
-    );
-    return SliverVariedExtentList.builder(
-      itemCount: rows.length,
-      // Known before the row is built, so that only the visible ones are.
-      itemExtentBuilder: (index, _) =>
-          index < rows.length ? rows[index].height + _gap : null,
-      itemBuilder: (_, index) {
-        final row = rows[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: _gap),
-          child: Row(
-            spacing: _gap,
-            children: [
-              for (final (place, width) in row.widths.indexed)
-                // By its share of the row, since rounding may make them a hair too wide together.
-                Flexible(
-                  flex: (width * 100).round(),
-                  child: SizedBox(
-                    width: width,
-                    height: row.height,
-                    child: _tile(photos[row.first + place]),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
+  LibraryLayout _layout(List<Photo> photos) => LibraryLayout(
+    photos,
+    // Not from a SliverLayoutBuilder, which would lay out all rows again for each step of a scroll.
+    MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal,
+  );
 
   Widget _tile(Photo photo) => PhotoTile(
     key: ValueKey((photo.rawFile, photo.copy, _thumbnails.version(photo))),
     photo: photo,
     thumbnails: _thumbnails,
     onOpen: () => _open(photo),
+    onSelect: () => _toggleSelected(photo),
+    selected: _selected.isEmpty ? null : _selected.contains(photoId(photo)),
+    away: _away == photoId(photo),
   );
 
   /// Why there are no photos.

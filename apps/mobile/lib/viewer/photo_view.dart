@@ -19,8 +19,8 @@ const _doubleTapScale = 2.5;
 const _gestureSettings = DeviceGestureSettings(touchSlop: 10);
 
 /// The picture of a photo, to zoom with two fingers or a double tap and to move with one. A finger
-/// that cannot move the photo itself, because its edge is in view, swipes to the next one, and one that
-/// is held still shows the photo without its edits.
+/// that cannot move the photo itself, because its edge is in view, swipes to the next one or, downwards,
+/// drags the photo away. One that is held still shows the photo without its edits.
 class PhotoView extends StatefulWidget {
   const PhotoView({
     super.key,
@@ -30,6 +30,8 @@ class PhotoView extends StatefulWidget {
     required this.onTap,
     required this.index,
     required this.pager,
+    required this.onDragAway,
+    required this.onDragAwayEnd,
   });
 
   final ViewedPhoto viewed;
@@ -47,12 +49,19 @@ class PhotoView extends StatefulWidget {
   /// Moves with the swipes to another photo. `null` turns them off.
   final PhotoPagerState? pager;
 
+  /// Called with where the finger went down and how far it moved since the last call, for each
+  /// movement that drags the photo away. `null` turns that off.
+  final void Function(Offset start, Offset delta)? onDragAway;
+
+  /// Called with the velocity of the finger when it lets go of a photo it dragged away.
+  final ValueChanged<Offset> onDragAwayEnd;
+
   @override
   State<PhotoView> createState() => _PhotoViewState();
 }
 
 /// What one finger on the photo does.
-enum _Drag { undecided, moves, swipes }
+enum _Drag { undecided, moves, swipes, dragsAway }
 
 class _PhotoViewState extends State<PhotoView>
     with SingleTickerProviderStateMixin {
@@ -115,6 +124,9 @@ class _PhotoViewState extends State<PhotoView>
     if (_drag == _Drag.swipes) {
       widget.pager?.swipe(widget.index, details.focalPointDelta.dx);
     }
+    if (_drag == _Drag.dragsAway) {
+      widget.onDragAway?.call(_down, details.focalPointDelta);
+    }
   }
 
   void _decide(Offset way) {
@@ -124,12 +136,29 @@ class _PhotoViewState extends State<PhotoView>
         (way.dx > 0 ? _showedLeft : _showedRight);
     if (swipes) widget.pager!.startSwipe();
     // Rebuild, so that the photo itself stays where it is.
-    setState(() => _drag = swipes ? _Drag.swipes : _Drag.moves);
+    final dragsAway =
+        widget.onDragAway != null &&
+        !widget.viewed.transform.zoomed &&
+        way.dy > way.dx.abs();
+    setState(
+      () => _drag = swipes
+          ? _Drag.swipes
+          : dragsAway
+          ? _Drag.dragsAway
+          : _Drag.moves,
+    );
   }
 
   void _end(ScaleEndDetails details) {
-    if (_drag != _Drag.swipes) return;
-    widget.pager?.endSwipe(details.velocity.pixelsPerSecond.dx);
+    final velocity = details.velocity.pixelsPerSecond;
+    switch (_drag) {
+      case _Drag.swipes:
+        widget.pager?.endSwipe(velocity.dx);
+      case _Drag.dragsAway:
+        widget.onDragAwayEnd(velocity);
+      case _Drag.undecided || _Drag.moves:
+        return;
+    }
     setState(() => _drag = _Drag.moves);
   }
 
@@ -181,7 +210,7 @@ class _PhotoViewState extends State<PhotoView>
     transform.layout(room, fitted, _maxScale);
     return InteractiveViewer(
       transformationController: transform,
-      panEnabled: _drag != _Drag.swipes,
+      panEnabled: _drag == _Drag.undecided || _drag == _Drag.moves,
       minScale: 1,
       maxScale: _maxScale,
       onInteractionStart: _start,

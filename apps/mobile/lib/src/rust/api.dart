@@ -15,6 +15,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 String version() => RustLib.instance.api.crateApiVersion();
 
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
+/// Rejected ones are left out.
 /// `previews_in_cloud` is that of the [`SyncStatus`].
 Future<List<Photo>> listPhotos({
   required String folder,

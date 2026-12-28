@@ -203,6 +203,7 @@ pub struct SyncStatus {
 }
 
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
+/// Rejected ones are left out.
 /// `previews_in_cloud` is that of the [`SyncStatus`].
 pub fn list_photos(folder: String, previews_in_cloud: Vec<String>) -> Result<Vec<Photo>, String> {
     library::list(Path::new(&folder), &previews_in_cloud)
@@ -329,8 +330,8 @@ impl OpenPhoto {
             .map_err(|error| error.to_string())
     }
 
-    /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
-    /// path. It is named after the photo and replaces the one written before.
+    /// Write the photo with its edits, as large as it gets, to a new JPEG file in `folder` and return
+    /// its path. It is named after the photo, with a number if there is such a file already.
     pub fn write_jpeg(&self, folder: String) -> Result<String, String> {
         share::write(self, Path::new(&folder))
             .map(|path| path.to_string_lossy().into_owned())
