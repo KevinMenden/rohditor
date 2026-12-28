@@ -7,7 +7,9 @@ import 'package:flutter/widgets.dart';
 import '../cloud/photo_sync.dart';
 import '../src/rust/api.dart';
 import '../src/rust/open_photo.dart';
+import 'before_photo.dart';
 import 'photo_transform.dart';
+import 'rendered_image.dart';
 
 /// Long edge of the renders while the dial is dragged: small enough to follow the finger.
 const dragLongEdge = 720;
@@ -44,6 +46,9 @@ class ViewedPhoto extends ChangeNotifier {
 
   /// How the photo is zoomed and moved.
   final transform = PhotoTransform();
+
+  /// The photo without its edits.
+  final before = BeforePhoto();
 
   /// The photo as it was read last.
   Photo get photo => _photo;
@@ -116,6 +121,7 @@ class ViewedPhoto extends ChangeNotifier {
     _sync.removeListener(_syncChanged);
     _image?.dispose();
     _image = null;
+    before.forget();
     final open = _open;
     _open = null;
     // A render that still runs keeps the photo alive in Rust until it is done.
@@ -127,6 +133,7 @@ class ViewedPhoto extends ChangeNotifier {
   void dispose() {
     if (!_closed) close();
     transform.dispose();
+    before.dispose();
     super.dispose();
   }
 
@@ -279,6 +286,7 @@ class ViewedPhoto extends ChangeNotifier {
       _open = open;
       _error = null;
       _revision++;
+      this.before.forget();
       notifyListeners();
       // A render that still runs keeps the old one alive in Rust until it is done.
       before.dispose();
@@ -350,19 +358,29 @@ class ViewedPhoto extends ChangeNotifier {
     unawaited(_renderIfNeeded());
   }
 
-  /// Long edge of [open] fitted to the whole screen.
-  int _fittedEdge(OpenPhoto open) => applyBoxFit(
-    BoxFit.contain,
-    Size(open.width.toDouble(), open.height.toDouble()),
-    _screen,
-  ).destination.longestSide.round();
+  /// Show [before] until it is hidden, if the photo itself is shown.
+  void showBefore() {
+    final open = _open;
+    if (open == null || _image == null || _error != null) return;
+    unawaited(before.show(open, _fittedEdge(open)));
+  }
+
+  /// Long edge of [open] fitted to the whole screen, or all of it if that is less.
+  int _fittedEdge(OpenPhoto open) => min(
+    max(open.width, open.height),
+    applyBoxFit(
+      BoxFit.contain,
+      Size(open.width.toDouble(), open.height.toDouble()),
+      _screen,
+    ).destination.longestSide.round(),
+  );
 
   /// Render again when the edit changed, or the photo is shown larger than its last render.
   Future<void> _renderIfNeeded() async {
     final open = _open;
     if (open == null || _rendering || _error != null) return;
     final full = max(open.width, open.height);
-    final fitted = min(_fittedEdge(open), full);
+    final fitted = _fittedEdge(open);
     final inFull = transform.zoomed && !_dragging;
     final wanted = _dragging
         ? min(dragLongEdge, fitted)
@@ -376,7 +394,7 @@ class ViewedPhoto extends ChangeNotifier {
     try {
       final watch = Stopwatch()..start();
       final rendered = await open.render(longEdge: wanted);
-      final image = await _toImage(rendered);
+      final image = await toImage(rendered);
       debugPrint(
         'viewer: ${rendered.width}x${rendered.height} rendered in '
         '${rendered.renderMicros ~/ 1000} ms, ready in ${watch.elapsedMilliseconds} ms',
@@ -400,16 +418,4 @@ class ViewedPhoto extends ChangeNotifier {
     // The user may have zoomed in, turned the phone or moved the dial meanwhile.
     if (!_closed) unawaited(_renderIfNeeded());
   }
-}
-
-Future<ui.Image> _toImage(RenderedPhoto photo) {
-  final completer = Completer<ui.Image>();
-  ui.decodeImageFromPixels(
-    photo.rgba,
-    photo.width,
-    photo.height,
-    ui.PixelFormat.rgba8888,
-    completer.complete,
-  );
-  return completer.future;
 }

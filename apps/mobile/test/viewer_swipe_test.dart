@@ -12,6 +12,7 @@ import 'package:rohditor_mobile/library/thumbnails.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
 import 'package:rohditor_mobile/viewer/filmstrip.dart';
+import 'package:rohditor_mobile/viewer/hold_detector.dart';
 import 'package:rohditor_mobile/viewer/photo_view.dart';
 import 'package:rohditor_mobile/viewer/viewer_page.dart';
 
@@ -255,6 +256,23 @@ void main() {
     await settle(tester);
     expect(find.text('1 of 2'), findsOneWidget);
     expect(scale(tester), 1, reason: 'it was left');
+  });
+
+  testWidgets('a finger that held the photo can still swipe', (tester) async {
+    await show(tester, [_photo(1), _photo(2)]);
+    final finger = await tester.startGesture(middle);
+    await tester.pump(holdDelay);
+    await settle(tester);
+    expect(find.text('Original'), findsOneWidget);
+    for (var step = 0; step < 6; step++) {
+      await finger.moveBy(const Offset(-50, 0));
+      await tester.pump();
+    }
+    expect(find.text('Original'), findsNothing);
+    await finger.up();
+    await settle(tester);
+    expect(find.text('2 of 2'), findsOneWidget);
+    expect(find.byType(Filmstrip).hitTestable(), findsOneWidget);
   });
 
   testWidgets('a pinch does not swipe, nor does the finger left of it', (

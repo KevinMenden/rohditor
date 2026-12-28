@@ -24,7 +24,8 @@ import 'viewer_bars.dart';
 const _stayDuration = Duration(milliseconds: 400);
 
 /// Shows one of the [photos] with its edits, to look at closely and to edit it. A swipe or the
-/// filmstrip goes to the others, and a tap on the photo hides everything around it.
+/// filmstrip goes to the others, a tap on the photo hides everything around it, and holding it shows it
+/// without its edits.
 ///
 /// Only the open photo and the ones beside it are in memory, each as a [ViewedPhoto].
 class ViewerPage extends StatefulWidget {
@@ -134,6 +135,7 @@ class _ViewerPageState extends State<ViewerPage>
 
   @override
   void didHaveMemoryPressure() {
+    _current.before.forget();
     _current.zoomOut();
     setState(() {
       _loadsNeighbors = false;

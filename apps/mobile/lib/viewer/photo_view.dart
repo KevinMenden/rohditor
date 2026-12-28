@@ -5,6 +5,8 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../look/app_theme.dart';
+import 'before_photo.dart';
+import 'hold_detector.dart';
 import 'photo_pager.dart';
 import 'viewed_photo.dart';
 
@@ -17,7 +19,8 @@ const _doubleTapScale = 2.5;
 const _gestureSettings = DeviceGestureSettings(touchSlop: 10);
 
 /// The picture of a photo, to zoom with two fingers or a double tap and to move with one. A finger
-/// that cannot move the photo itself, because its edge is in view, swipes to the next one.
+/// that cannot move the photo itself, because its edge is in view, swipes to the next one, and one that
+/// is held still shows the photo without its edits.
 class PhotoView extends StatefulWidget {
   const PhotoView({
     super.key,
@@ -137,17 +140,23 @@ class _PhotoViewState extends State<PhotoView>
       onPointerUp: (_) => _fingers--,
       onPointerCancel: (_) => _fingers--,
       child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
         onDoubleTapDown: (details) => _doubleTap = details.localPosition,
         onDoubleTap: _toggleZoom,
-        child: MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(gestureSettings: _gestureSettings),
-          child: ListenableBuilder(
-            listenable: widget.viewed,
-            builder: (context, _) =>
-                LayoutBuilder(builder: (_, room) => _viewer(room.biggest)),
+        child: HoldDetector(
+          onTap: widget.onTap,
+          onHold: widget.viewed.showBefore,
+          onRelease: widget.viewed.before.hide,
+          child: BeforeLabel(
+            before: widget.viewed.before,
+            child: MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(gestureSettings: _gestureSettings),
+              child: ListenableBuilder(
+                listenable: widget.viewed,
+                builder: (context, _) =>
+                    LayoutBuilder(builder: (_, room) => _viewer(room.biggest)),
+              ),
+            ),
           ),
         ),
       ),
@@ -196,10 +205,14 @@ class _PhotoViewState extends State<PhotoView>
       );
     }
     if (widget.viewed.image case final image?) {
-      return RawImage(
-        image: image,
-        fit: BoxFit.fill,
-        filterQuality: FilterQuality.medium,
+      final before = widget.viewed.before;
+      return ListenableBuilder(
+        listenable: before,
+        builder: (_, _) => RawImage(
+          image: before.shown ?? image,
+          fit: BoxFit.fill,
+          filterQuality: FilterQuality.medium,
+        ),
       );
     }
     return Stack(
