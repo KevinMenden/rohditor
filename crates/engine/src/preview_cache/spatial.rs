@@ -187,30 +187,39 @@ impl SpatialCache {
 
     /// Whether a CPU source-scale preview can start from a kept camera source: the sources stay in
     /// memory next to `retained_bytes` of other buffers, also while the preview renders with
-    /// `render_bytes`.
+    /// `render_bytes`. `key` names the camera source; a neural one that is ready is always kept,
+    /// so nothing else has to be.
     pub fn fits_source_scale(
         &self,
+        key: &NeuralKey,
         frame: &RawFrame,
         recipe: &EditRecipe,
         render_bytes: usize,
         retained_bytes: usize,
     ) -> bool {
-        let source = (frame.info.width)
+        let limit = rohditor_core::CPU_WORKING_SET_LIMIT_BYTES;
+        let image = (frame.info.width)
             .saturating_mul(frame.info.height)
             .saturating_mul(3 * size_of::<f32>());
         let neural = self.neural.as_ref().map_or(0, |n| n.source.buffer_bytes());
         let retained = retained_bytes.saturating_add(neural);
-        // The capture shares the camera source's image while no detail setting changes it.
-        let images = if rohditor_core::detail_is_active(recipe) {
-            2
+        let (source, develops) = if self.has_neural(key) {
+            // The image at another denoise strength, its capture, and the output of optics.
+            let developing = image.saturating_mul(3).saturating_add(retained);
+            (0, developing <= limit)
         } else {
-            1
+            (image, Self::retains(image, retained))
         };
-        let rendering = source
-            .saturating_mul(images)
-            .saturating_add(retained)
-            .saturating_add(render_bytes);
-        Self::retains(source, retained) && rendering <= rohditor_core::CPU_WORKING_SET_LIMIT_BYTES
+        // The capture shares the camera source's image while no detail setting changes it.
+        let captured = if rohditor_core::detail_is_active(recipe) {
+            image
+        } else {
+            0
+        };
+        let rendering = [source, captured, render_bytes]
+            .into_iter()
+            .fold(retained, usize::saturating_add);
+        develops && rendering <= limit
     }
 
     /// Whether the neural camera source for `key` is ready.
@@ -832,15 +841,46 @@ mod tests {
     fn source_scale_starts_from_a_kept_source_only_while_everything_fits() {
         const GIB: usize = 1 << 30;
         let mut frame = crate::preview_cache::test_support::frame();
-        let mut fits = |megapixels: usize, render_bytes, retained_bytes| {
+        let recipe = EditRecipe::default();
+        let options = PreviewOptions::default();
+        let mut fits = |cache: &SpatialCache, megapixels: usize, render_bytes, retained_bytes| {
             (frame.info.width, frame.info.height) = (1_000, megapixels * 1_000);
-            let recipe = EditRecipe::default();
-            SpatialCache::default().fits_source_scale(&frame, &recipe, render_bytes, retained_bytes)
+            let key = key_for(&frame, &recipe, options);
+            cache.fits_source_scale(&key, &frame, &recipe, render_bytes, retained_bytes)
         };
-        assert!(fits(24, GIB / 2, GIB / 4));
-        assert!(!fits(24, 2 * GIB, 0), "the render needs the room");
-        assert!(!fits(24, 0, GIB), "the other buffers need the room");
-        assert!(!fits(61, 0, 0));
+        let cache = SpatialCache::default();
+        assert!(fits(&cache, 24, GIB / 2, GIB / 4));
+        assert!(!fits(&cache, 24, 2 * GIB, 0), "the render needs the room");
+        assert!(!fits(&cache, 24, 0, GIB), "the other buffers need the room");
+        assert!(!fits(&cache, 61, 0, 0));
+    }
+
+    /// Dropping a finished neural source would run the network again for the next step.
+    #[test]
+    fn a_ready_neural_source_of_24_mp_is_used_at_source_scale() {
+        // At 24 MP a neural source and the levels of the fit view take about this much.
+        const HELD: usize = 850_000_000;
+        const RENDER: usize = 410_000_000;
+        let mut frame = crate::preview_cache::test_support::developable_frame();
+        let recipe = EditRecipe::default();
+        let options = PreviewOptions::default();
+        // Any source will do: the fixture has no model, and only the key and size count.
+        let source = CpuPipeline::default()
+            .prepare_camera_source(&frame, &recipe, options, &CancellationToken::new())
+            .expect("the fixture develops");
+        (frame.info.width, frame.info.height) = (6_000, 4_000);
+        let key = key_for(&frame, &recipe, options);
+        let mut cache = SpatialCache::default();
+        assert!(!cache.fits_source_scale(&key, &frame, &recipe, RENDER, HELD));
+
+        cache.install_neural(key.clone(), source);
+        assert!(cache.fits_source_scale(&key, &frame, &recipe, RENDER, HELD));
+        assert!(!cache.fits_source_scale(&key, &frame, &recipe, 2 * RENDER, 2 * HELD));
+    }
+
+    fn key_for(frame: &RawFrame, recipe: &EditRecipe, options: PreviewOptions) -> NeuralKey {
+        let keys = PreviewCacheKeys::new(1, frame, recipe, options);
+        NeuralKey::new(&keys, options, recipe)
     }
 }
 

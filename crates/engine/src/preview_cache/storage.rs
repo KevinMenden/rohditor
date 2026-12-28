@@ -223,9 +223,10 @@ impl PreviewCache {
         let retained = self
             .resident_bytes()
             .saturating_sub(self.spatial.resident_bytes());
+        let key = NeuralKey::new(keys, options, recipe);
         if !self
             .spatial
-            .fits_source_scale(frame, recipe, render_bytes, retained)
+            .fits_source_scale(&key, frame, recipe, render_bytes, retained)
         {
             return Ok(None);
         }

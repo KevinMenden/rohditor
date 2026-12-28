@@ -444,6 +444,51 @@ mod tests {
     }
 
     #[test]
+    fn source_scale_previews_keep_the_neural_source() {
+        let pipeline = neural_pipeline();
+        let (requests, finished) = mpsc::channel();
+        let (events, _received) = mpsc::channel();
+        let sink = EventSink::new(events, crate::wake::noop());
+        let mut stage = NeuralStage::start(&pipeline, requests);
+        let mut cache = PreviewCache::default();
+        let frame = Arc::new(crate::coordinator::fake_frame());
+        let mut recipe = EditRecipe::default();
+        let options = neural_options();
+        let keys = PreviewCacheKeys::new_for_pipeline(5, &frame, &recipe, options, &pipeline);
+        cache.prepare(&keys, &frame);
+        stage.route(5, &frame, &recipe, options, &cache, true);
+        stage.finish(*next_result(&finished), &mut cache, &sink);
+
+        for step in 0..3 {
+            recipe.light.exposure_ev = step as f32 * 0.5;
+            let routed = stage.route(5, &frame, &recipe, options, &cache, true);
+            assert_eq!(routed.render.demosaic, DemosaicAlgorithm::Neural);
+            let job = PreviewJob {
+                ticket: crate::document::PreviewTicket::edited(5, step, step),
+                photo_id: 5,
+                frame: Arc::clone(&frame),
+                recipe: recipe.clone(),
+                options: routed,
+                plugins: rohditor_core::PluginSet::default(),
+                backend: PreviewBackend::Cpu,
+                resolution: PreviewResolution::SourceScale,
+            };
+            let done = super::super::preview_job::process_source_scale_preview(
+                job,
+                &sink,
+                &CancellationToken::new(),
+                &pipeline,
+                &mut cache,
+            );
+            assert_eq!(
+                done,
+                super::super::super::scheduler::PreviewCompletion::Completed
+            );
+        }
+        assert!(finished.try_recv().is_err(), "no second neural pass");
+    }
+
+    #[test]
     fn without_a_model_neural_requests_get_the_stand_in() {
         let pipeline = CpuPipeline::default();
         let (requests, _finished) = mpsc::channel();
