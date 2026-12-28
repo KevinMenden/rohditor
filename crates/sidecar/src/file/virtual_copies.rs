@@ -3,12 +3,12 @@
 //! Each copy has its own `.copy-<n>.rohdit` sidecar beside the RAW file. The
 //! copy sidecars are the source of truth: a copy exists while its file does.
 
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use crate::{PhotoId, list_copy_numbers, next_copy_number, storage};
 
+use super::conflicts::{list_conflict_copies, remove};
 use super::photo_metadata::with_xmp_keywords;
 use super::{
     LibraryData, SidecarError, SidecarParts, effective_marks, lock_sidecars, read_parts,
@@ -68,7 +68,8 @@ pub fn create_copy(source: &PhotoId) -> Result<PhotoId, SidecarError> {
     }
 }
 
-/// Delete a **Virtual copy** by removing its sidecar file only.
+/// Delete a **Virtual copy** by removing its sidecar file and its **Conflict copies**, which a new
+/// virtual copy with the same number would otherwise take for its own.
 ///
 /// Refuses to delete an original photo (`id.is_original()`). Never touches the
 /// RAW file or the original photo's sidecar.
@@ -78,11 +79,10 @@ pub fn delete_copy(id: &PhotoId) -> Result<(), SidecarError> {
     }
     let path = sidecar_path(id)?;
     let _writing = lock_sidecars();
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(source) => Err(SidecarError::Write { path, source }),
+    for version in list_conflict_copies(id)? {
+        remove(&version)?;
     }
+    remove(&path)
 }
 
 fn write_new_project(path: &Path, parts: SidecarParts) -> Result<(), SidecarError> {
@@ -97,6 +97,7 @@ fn write_new_project(path: &Path, parts: SidecarParts) -> Result<(), SidecarErro
 mod tests {
     use std::fs;
 
+    use crate::conflict_copy_path;
     use crate::marks::{ColorLabel, MarksChange, PickFlag};
     use crate::photo_metadata::PhotoMetadata;
     use rohditor_edit::EditRecipe;
@@ -234,6 +235,25 @@ mod tests {
             load_photo_metadata(&copy).expect("copy metadata").keywords,
             None
         );
+    }
+
+    #[test]
+    fn a_new_copy_does_not_get_the_conflict_copies_of_a_deleted_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let raw = dir.path().join("a.ARW");
+        let original = PhotoId::original(&raw);
+        save_recipe(&original, &EditRecipe::default()).expect("save");
+        let copy = create_copy(&original).expect("create copy");
+        let sidecar = sidecar_path(&copy).expect("copy sidecar");
+        let of_copy = conflict_copy_path(&sidecar, "laptop", 1).expect("path");
+        fs::copy(&sidecar, &of_copy).expect("conflict copy");
+        let of_original = dir.path().join("a.ARW.conflict-laptop.rohdit");
+        fs::copy(&sidecar, &of_original).expect("conflict copy");
+
+        delete_copy(&copy).expect("delete copy");
+        assert_eq!(create_copy(&original).expect("create copy"), copy);
+        assert!(list_conflict_copies(&copy).expect("list").is_empty());
+        assert!(of_original.exists());
     }
 
     #[test]

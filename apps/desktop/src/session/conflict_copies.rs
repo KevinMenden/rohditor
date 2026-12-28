@@ -2,6 +2,7 @@
 
 use gpui::Context;
 use rohditor_engine::catalog::describing::write_keywords_to_xmp;
+use rohditor_engine::mask_inference::MaskService;
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::tools::ActiveTool;
 
@@ -13,14 +14,15 @@ const DEVICE: &str = "desktop";
 impl Session {
     /// Show the other version of the open photo's edit in place of this one, or say why not.
     pub fn use_other_version(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        // Their answers are meant for the version shown so far.
-        if let Some(document) = self.document.as_mut() {
-            document.cancel_ai_mask(&self.masks);
-            document.cancel_command();
-        }
         let automatic = self.renderer.settings.auto_noise_reduction();
         self.change_versions(
-            |document, tool| document.use_other_version(tool, DEVICE, automatic),
+            |document, tool, masks| {
+                document.use_other_version(tool, DEVICE, automatic)?;
+                // Their answers are meant for the version shown so far.
+                document.cancel_ai_mask(masks);
+                document.cancel_command();
+                Ok(())
+            },
             cx,
         )?;
         // The keywords belong to the version.
@@ -33,12 +35,12 @@ impl Session {
 
     /// Delete the other versions of the open photo's edit, or say why not.
     pub fn keep_this_version(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
-        self.change_versions(OpenDocument::keep_this_version, cx)
+        self.change_versions(|document, tool, _| document.keep_this_version(tool), cx)
     }
 
     fn change_versions(
         &mut self,
-        change: impl FnOnce(&mut OpenDocument, &mut ActiveTool) -> Result<(), String>,
+        change: impl FnOnce(&mut OpenDocument, &mut ActiveTool, &MaskService) -> Result<(), String>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let Some(document) = self.document.as_mut() else {
@@ -48,7 +50,7 @@ impl Session {
         // A save that is under way, or is tried again later, would end up in the wrong version.
         self.saves.check_idle(&photo)?;
         self.saves.check_saved([&photo].into_iter())?;
-        let result = change(document, &mut self.tool);
+        let result = change(document, &mut self.tool, &self.masks);
         // Also after a failure: unsaved edits may be saved now, and a tool's draft applied.
         self.queue_preview();
         let options = self.renderer.settings.render_options();
