@@ -90,7 +90,7 @@ class BackgroundSync {
       networkType: NetworkType.unmetered,
       requiresBatteryNotLow: true,
     ),
-    // Leaves the time of the next one as it is.
+    // Leaves the time of the next one as it is. On iOS the interval starts again.
     existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
   );
 

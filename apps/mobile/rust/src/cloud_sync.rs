@@ -90,11 +90,10 @@ impl CloudSync {
         let result = (self.sync_folder(&folder)).sync(&mut state, report, &save, &self.cancelled);
         // Also after a failed or cancelled sync, so that the next one only does the rest.
         state.save(&self.state_file())?;
+        // Not only after downloads: iOS may have ended an earlier sync before it got here. If this
+        // fails, the backup is only larger.
         #[cfg(target_os = "ios")]
-        if !report.previews.is_empty() {
-            // If this fails, the backup is only larger.
-            let _ = crate::backup::exclude_smart_previews(&folder);
-        }
+        let _ = crate::backup::exclude_smart_previews(&folder);
         Ok(result?)
     }
 

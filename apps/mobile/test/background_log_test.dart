@@ -34,6 +34,17 @@ void main() {
     expect(BackgroundLog(folder.path).lastDay(now), hasLength(1));
   });
 
+  test('a file that cannot be read starts again', () {
+    final file = File('${folder.path}/background-syncs.txt')
+      ..writeAsBytesSync([0xff, 0xfe]);
+    final now = DateTime.now();
+    final log = BackgroundLog(folder.path);
+    expect(log.lastDay(now), isEmpty);
+    log.add(now);
+    expect(log.lastDay(now), hasLength(1));
+    expect(file.readAsLinesSync(), hasLength(1));
+  });
+
   test('the text says how often it was', () {
     expect([0, 1, 3].map(backgroundSyncText), [
       'Background sync: not in the last 24 hours',

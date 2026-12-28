@@ -13,13 +13,18 @@ class BackgroundLog {
 
   /// The runs in the 24 hours before [now], oldest first.
   List<DateTime> lastDay(DateTime now) {
-    if (!_file.existsSync()) return const [];
-    return [
-      for (final line in _file.readAsLinesSync())
-        if (DateTime.tryParse(line) case final time?
-            when now.difference(time) < const Duration(days: 1))
-          time,
-    ];
+    try {
+      if (!_file.existsSync()) return const [];
+      return [
+        for (final line in _file.readAsLinesSync())
+          if (DateTime.tryParse(line) case final time?
+              when now.difference(time) < const Duration(days: 1))
+            time,
+      ];
+    } on FileSystemException catch (error) {
+      debugPrint('background sync: $error');
+      return const [];
+    }
   }
 
   /// Note a run, and forget those from before the last day. A failure is not worth the sync.
