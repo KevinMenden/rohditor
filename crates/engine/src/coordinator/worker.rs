@@ -8,7 +8,6 @@ use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use image::RgbImage;
 use rohditor_core::{
     CancellationToken, CpuPipeline, ExportReport, ExportSettings, HighlightDiagnostics, Histogram,
     MemoryEstimate, OpticsProvenance, OpticsService, PipelineError, PluginSet, PreviewOptions,
@@ -18,7 +17,7 @@ use rohditor_core::{
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
 use rohditor_gpu::{GpuPreviewError, GpuPreviewFrame, GpuSpatialPreview};
-use rohditor_image::{DisplayRgbImage, Orientation, OrientationMap};
+use rohditor_image::{DisplayRgbImage, Orientation, orient_rgb8};
 use rohditor_neural::{Backend, UpscaleFactor, Upscaler};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame, RawSession, RawlerDecoder};
 use tracing::{info, info_span};
@@ -2309,49 +2308,14 @@ fn decode_placeholder(bytes: &[u8], orientation: Orientation) -> Result<WorkerIm
     let decoded = image::load_from_memory(bytes)
         .map_err(|error| format!("JPEG decoding failed: {error}"))?
         .to_rgb8();
-    let oriented = orient_rgb8(&decoded, orientation)?;
-    WorkerImage::from_rgb(
-        oriented.width() as usize,
-        oriented.height() as usize,
-        oriented.into_raw(),
+    let (samples, width, height) = orient_rgb8(
+        decoded.as_raw(),
+        decoded.width() as usize,
+        decoded.height() as usize,
+        orientation,
     )
-}
-
-fn orient_rgb8(source: &RgbImage, orientation: Orientation) -> Result<RgbImage, String> {
-    let (source_width, source_height) = source.dimensions();
-    let source_width = usize::try_from(source_width)
-        .map_err(|_| "embedded preview width exceeds this system's usize".to_owned())?;
-    let source_height = usize::try_from(source_height)
-        .map_err(|_| "embedded preview height exceeds this system's usize".to_owned())?;
-    let orientation_map = OrientationMap::new(source_width, source_height, orientation)
-        .map_err(|error| error.to_string())?;
-    let (output_width, output_height) = orientation_map.output_dimensions();
-    let samples = output_width
-        .checked_mul(output_height)
-        .and_then(|pixels| pixels.checked_mul(3))
-        .ok_or_else(|| "embedded preview dimensions overflowed".to_owned())?;
-    let mut output = vec![0_u8; samples];
-
-    for output_y in 0..output_height {
-        for output_x in 0..output_width {
-            let (source_x, source_y) = orientation_map
-                .source_coordinate(output_x, output_y)
-                .ok_or_else(|| "embedded preview coordinate was out of range".to_owned())?;
-            let source_x = u32::try_from(source_x)
-                .map_err(|_| "embedded preview x coordinate exceeds u32".to_owned())?;
-            let source_y = u32::try_from(source_y)
-                .map_err(|_| "embedded preview y coordinate exceeds u32".to_owned())?;
-            let source_pixel = source.get_pixel(source_x, source_y).0;
-            let output_index = (output_y * output_width + output_x) * 3;
-            output[output_index..output_index + 3].copy_from_slice(&source_pixel);
-        }
-    }
-    let output_width =
-        u32::try_from(output_width).map_err(|_| "oriented preview width exceeds u32".to_owned())?;
-    let output_height = u32::try_from(output_height)
-        .map_err(|_| "oriented preview height exceeds u32".to_owned())?;
-    RgbImage::from_raw(output_width, output_height, output)
-        .ok_or_else(|| "could not construct the oriented embedded preview".to_owned())
+    .map_err(|error| error.to_string())?;
+    WorkerImage::from_rgb(width, height, samples)
 }
 
 /// The events every worker job reports besides its result: progress and failure.

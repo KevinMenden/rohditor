@@ -6,7 +6,7 @@ use rohditor_edit::{
     CameraProfileSelection, EditRecipe, RenderingAdjustments, RenderingProfileSelection,
     WhiteBalance,
 };
-use rohditor_image::{DisplayColorSpace, DisplayRgbImage, ImageError, Orientation, OrientationMap};
+use rohditor_image::{DisplayColorSpace, DisplayRgbImage, Orientation, orient_rgb8};
 use rohditor_look::{
     ToneFit, ToneFitError, common_aspect_crops, fit_camera_tone, luminance_histogram,
 };
@@ -64,40 +64,18 @@ pub fn decode_camera_preview(
     let decoded = image::load_from_memory_with_format(&preview.bytes, ImageFormat::Jpeg)?;
     let rgb = decoded.into_rgb8();
     let (width, height) = (rgb.width() as usize, rgb.height() as usize);
-    orient_rgb8(rgb.as_raw(), width, height, orientation).map_err(|error| {
-        CameraLookError::Render(PipelineError::InvalidDimensions {
-            width,
-            height,
-            row_stride: width * 3,
-            reason: error.to_string(),
+    orient_rgb8(rgb.as_raw(), width, height, orientation)
+        .and_then(|(data, width, height)| {
+            DisplayRgbImage::new(width, height, width * 3, DisplayColorSpace::SRGB, data)
         })
-    })
-}
-
-/// Physically apply an EXIF orientation to tightly packed RGB8 samples.
-fn orient_rgb8(
-    samples: &[u8],
-    width: usize,
-    height: usize,
-    orientation: Orientation,
-) -> Result<DisplayRgbImage<u8>, ImageError> {
-    let map = OrientationMap::new(width, height, orientation)?;
-    let (output_width, output_height) = map.output_dimensions();
-    let mut data = Vec::with_capacity(output_width * output_height * 3);
-    for y in 0..output_height {
-        for x in 0..output_width {
-            let (source_x, source_y) = map.source_coordinate_in_bounds(x, y);
-            let start = (source_y * width + source_x) * 3;
-            data.extend_from_slice(&samples[start..start + 3]);
-        }
-    }
-    DisplayRgbImage::new(
-        output_width,
-        output_height,
-        output_width * 3,
-        DisplayColorSpace::SRGB,
-        data,
-    )
+        .map_err(|error| {
+            CameraLookError::Render(PipelineError::InvalidDimensions {
+                width,
+                height,
+                row_stride: width * 3,
+                reason: error.to_string(),
+            })
+        })
 }
 
 /// Recipe used for the reference render: all controls neutral and the
@@ -189,19 +167,5 @@ mod tests {
         let recipe = neutral_reference_recipe(&CameraProfileSelection::Automatic);
         assert_eq!(recipe.color.white_balance, WhiteBalance::AsShot);
         assert_eq!(recipe.rendering.profile, RenderingProfileSelection::NEUTRAL);
-    }
-
-    #[test]
-    fn orienting_a_preview_moves_pixels_like_the_pipeline_does() {
-        // 2x3 image whose pixels are numbered by position (value = index).
-        let samples: Vec<u8> = (0..6_u8).flat_map(|index| [index; 3]).collect();
-        let upright = orient_rgb8(&samples, 2, 3, Orientation::Normal).expect("normal");
-        assert_eq!(upright.data(), samples);
-
-        let rotated = orient_rgb8(&samples, 2, 3, Orientation::Rotate90).expect("rotate 90");
-        assert_eq!((rotated.width(), rotated.height()), (3, 2));
-        // Same convention as OrientationMap: output (0, 0) comes from source (0, 2).
-        assert_eq!(rotated.pixel(0, 0), Some(&[4, 4, 4][..]));
-        assert_eq!(rotated.pixel(2, 1), Some(&[1, 1, 1][..]));
     }
 }

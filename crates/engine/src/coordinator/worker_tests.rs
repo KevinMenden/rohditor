@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use image::{Rgb, RgbImage};
 use rohditor_core::{CpuPipeline, ExportFormat, JPEG_QUALITY_DEFAULT};
 use rohditor_edit::{HighlightMethod, WhiteBalance};
 use rohditor_raw::{RawError, RawSession};
@@ -937,24 +936,6 @@ fn photos_left_while_they_wait_are_not_opened() {
     }
     let opened = opened.lock().expect("not poisoned").clone();
     assert_eq!(opened, [PathBuf::from("0.raw"), PathBuf::from("4.raw")]);
-}
-
-#[test]
-fn embedded_preview_orientation_uses_the_pipeline_coordinate_contract() {
-    let mut source = RgbImage::new(2, 3);
-    let mut value = 1_u8;
-    for y in 0..3 {
-        for x in 0..2 {
-            source.put_pixel(x, y, Rgb([value, 0, 0]));
-            value += 1;
-        }
-    }
-
-    let rotated = orient_rgb8(&source, Orientation::Rotate90).expect("valid preview");
-    assert_eq!(rotated.dimensions(), (3, 2));
-    assert_eq!(rotated.get_pixel(0, 0).0[0], 5);
-    assert_eq!(rotated.get_pixel(2, 0).0[0], 1);
-    assert_eq!(rotated.get_pixel(0, 1).0[0], 6);
 }
 
 #[test]
