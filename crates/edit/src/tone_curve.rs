@@ -181,15 +181,17 @@ impl ToneCurve {
         if !input.is_finite() {
             return None;
         }
+        let last = self.points.len() - 1;
+        // A point between the ends does not move the tones beyond them.
+        let between_the_ends = (self.points[0][0]..=self.points[last][0]).contains(&input);
         let nearest = (0..self.points.len())
-            .filter(|&index| self.is_removable(index))
+            .filter(|&index| between_the_ends && self.is_removable(index))
             .map(|index| (index, (self.points[index][0] - input).abs()))
             .filter(|&(_, distance)| distance <= TONE_CURVE_GRAB_RADIUS)
             .min_by(|left, right| left.1.total_cmp(&right.1));
         if let Some((index, _)) = nearest {
             return Some((self.clone(), index));
         }
-        let last = self.points.len() - 1;
         if input < self.points[0][0] + TONE_CURVE_MIN_SPACING {
             Some((self.clone(), 0))
         } else if input > self.points[last][0] - TONE_CURVE_MIN_SPACING {
@@ -469,6 +471,9 @@ mod tests {
         assert_eq!(index, 1, "a new point");
         let crushed = curve.with_point_moved(0, [0.1, 0.0]);
         assert_eq!(crushed.with_point_grabbed(0.04), Some((crushed.clone(), 0)));
+        // Also with another point nearby, which would not move that tone.
+        let crowded = curve.with_point_moved(0, [0.22, 0.0]);
+        assert_eq!(crowded.with_point_grabbed(0.21), Some((crowded.clone(), 0)));
 
         // A full curve takes no more points.
         assert!(curve.with_point_grabbed(f32::NAN).is_none());
