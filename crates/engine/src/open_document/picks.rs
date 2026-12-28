@@ -82,7 +82,7 @@ impl OpenDocument {
 
     /// A white-balance sample arrived. Returns whether it changed the recipe, so
     /// the caller must queue a preview.
-    pub fn white_balance_picked(
+    pub(super) fn white_balance_picked(
         &mut self,
         ticket: PreviewTicket,
         sample: Result<[f32; 3], String>,
@@ -94,7 +94,7 @@ impl OpenDocument {
     }
 
     /// A color mixer sample arrived. Returns the channel to select.
-    pub fn color_mixer_picked(
+    pub(super) fn color_mixer_picked(
         &mut self,
         ticket: PreviewTicket,
         channel: Result<usize, String>,
@@ -104,7 +104,7 @@ impl OpenDocument {
 
     /// The tone under a press of the tone targeting tool arrived. Returns the input of the tone
     /// curve to grab.
-    pub fn tone_picked(
+    pub(super) fn tone_picked(
         &mut self,
         ticket: PreviewTicket,
         input: Result<f32, String>,

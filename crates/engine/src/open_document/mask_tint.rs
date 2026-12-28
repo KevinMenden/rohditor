@@ -80,7 +80,7 @@ impl OpenDocument {
 
     /// The worker measured a mask. It is shown if the recipe is still the one it was measured
     /// for; otherwise a newer one is already on its way.
-    pub fn mask_overlay_ready(
+    pub(super) fn mask_overlay_ready(
         &mut self,
         ticket: PreviewTicket,
         layer: u32,
@@ -104,7 +104,7 @@ impl OpenDocument {
 
     /// A mask could not be measured: show no tint rather than one that no longer matches. A
     /// failure for a recipe that was edited since says nothing about the current one.
-    pub fn mask_overlay_failed(&mut self, ticket: PreviewTicket) -> TintUpdate {
+    pub(super) fn mask_overlay_failed(&mut self, ticket: PreviewTicket) -> TintUpdate {
         if self.edits.revision() == ticket.revision {
             self.clear_mask_tint()
         } else {

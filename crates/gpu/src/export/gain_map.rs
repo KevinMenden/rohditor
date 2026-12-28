@@ -51,14 +51,18 @@ impl GpuExportProcessor {
         size.validate().map_err(input_error)?;
         let (full, metrics) =
             self.develop_full_source(cpu, frame, recipe, options, cancellation)?;
-        let output = (size, None, color_space.display());
-        let render = |band_output, dithering| {
+        let render = |band, dithering| {
+            let output = PassOutput {
+                band,
+                dithering,
+                size,
+                sharpening: None,
+                color_space: color_space.display(),
+            };
             self.render_spatial_source(
                 &full,
                 recipe,
                 options.output_policy,
-                band_output,
-                dithering,
                 output,
                 cancellation,
                 metrics,

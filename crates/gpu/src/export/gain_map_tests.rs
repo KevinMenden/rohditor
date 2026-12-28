@@ -75,9 +75,13 @@ fn extended_rendition_and_gain_map_match_cpu_on_direct_and_staged_paths() {
                             &full,
                             &recipe,
                             output_policy,
-                            BandOutput::Extended { headroom },
-                            DitherMode::None,
-                            (size, None, color_space.display()),
+                            PassOutput {
+                                band: BandOutput::Extended { headroom },
+                                dithering: DitherMode::None,
+                                size,
+                                sharpening: None,
+                                color_space: color_space.display(),
+                            },
                             &token,
                             metrics,
                         )

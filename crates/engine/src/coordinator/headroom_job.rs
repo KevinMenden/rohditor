@@ -18,8 +18,8 @@ use rohditor_image::RgbPrimaries;
 use rohditor_raw::RawFrame;
 
 use super::{
-    PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent, cache_invariant,
-    ensure_preview_base,
+    PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent,
+    preview_job::{cache_invariant, ensure_preview_base},
 };
 use crate::document::PreviewTicket;
 use crate::preview_cache::{PreviewCache, PreviewCacheKeys};

@@ -84,7 +84,7 @@ impl OpenDocument {
     }
 
     /// The worker's answer to `run`. One this document no longer waits for is ignored.
-    pub fn command_finished(&mut self, run: u64, answer: CommandAnswer) {
+    pub(super) fn command_finished(&mut self, run: u64, answer: CommandAnswer) {
         if let Some(current) = &mut self.command.current
             && current.run == run
         {

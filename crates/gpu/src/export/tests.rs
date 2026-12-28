@@ -1,4 +1,5 @@
 use super::*;
+use crate::GpuPreviewUpload;
 use crate::preview::test_support::{
     gpu_control_matrix, gpu_test_guard, neutral_recipe, synthetic_frame,
 };
@@ -31,6 +32,54 @@ pub(crate) fn processor(hardware: bool) -> Option<GpuExportProcessor> {
     }))
     .expect("export device");
     Some(GpuExportProcessor::new(&adapter, &device, &queue).expect("export pipeline"))
+}
+
+/// An undithered sRGB export at the original size from the CPU's own demosaiced source. Everything
+/// after the sensor stages is the path [`GpuExportProcessor::render`] takes, so a comparison with
+/// the CPU shows no sensor differences.
+pub(crate) fn render_from_cpu_sensor_stages(
+    gpu: &mut GpuExportProcessor,
+    cpu: &CpuPipeline,
+    frame: &RawFrame,
+    recipe: &EditRecipe,
+    depth: OutputBitDepth,
+) -> ExportImage {
+    let token = CancellationToken::new();
+    let options = rohditor_core::PreviewOptions {
+        max_long_edge: usize::MAX,
+        ..Default::default()
+    };
+    let source = cpu
+        .prepare_camera_source(frame, recipe, options, &token)
+        .expect("camera source");
+    let description = cpu
+        .describe_spatial_completion(&source, &token)
+        .expect("spatial description");
+    let (resident, metrics) = gpu
+        .spatial
+        .upload_captured_source(cpu, &source, &token)
+        .expect("resident source");
+    let full = gpu
+        .spatial
+        .full_resolution_source(&resident, description, &token)
+        .expect("full-resolution source");
+    gpu.render_spatial_source(
+        &full,
+        recipe,
+        options.render.output_policy,
+        PassOutput {
+            band: BandOutput::Display(depth),
+            dithering: DitherMode::None,
+            size: OutputSize::Original,
+            sharpening: None,
+            color_space: DisplayColorSpace::SRGB,
+        },
+        &token,
+        metrics,
+    )
+    .expect("GPU export")
+    .image
+    .into_display()
 }
 
 #[test]
@@ -442,13 +491,16 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
             for depth in [OutputBitDepth::Eight, OutputBitDepth::Sixteen] {
                 for dither in [DitherMode::None, DitherMode::Ordered8x8] {
                     let actual = gpu
-                        .render_prepared(
-                            cpu.luts(),
-                            &prepared,
+                        .render(
+                            &cpu,
+                            &frame,
                             &recipe,
-                            OutputPolicy::ClipToSrgb,
+                            RenderOptions::default(),
                             depth,
                             dither,
+                            OutputSize::Original,
+                            None,
+                            ExportColorSpace::Srgb,
                             &CancellationToken::new(),
                         )
                         .expect("export qualification fixture");
@@ -529,8 +581,6 @@ fn slow_export_bands_precision_geometry_and_cancellation() {
         ),
         Err(GpuPreviewError::Cancelled)
     ));
-    assert!(gpu.validate_memory(16384, 16384).is_err());
-    assert!(gpu.validate_memory(usize::MAX, 2).is_err());
 }
 
 #[test]

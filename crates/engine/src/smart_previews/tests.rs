@@ -273,6 +273,7 @@ fn a_preview_does_not_wait_for_a_smart_preview() {
             Arc::new(frame()),
             EditRecipe::default(),
             PreviewOptions::default(),
+            rohditor_core::PluginSet::default(),
         )
         .expect("queue preview");
     let deadline = Instant::now() + TIMEOUT;

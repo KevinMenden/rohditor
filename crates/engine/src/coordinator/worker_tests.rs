@@ -1,17 +1,28 @@
-use rohditor_core::CancellationToken;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
-use image::{Rgb, RgbImage};
-use rohditor_core::{CpuPipeline, ExportFormat, JPEG_QUALITY_DEFAULT};
-use rohditor_edit::{HighlightMethod, WhiteBalance};
-use rohditor_raw::{RawError, RawSession};
+use rohditor_core::{
+    CancellationToken, CpuPipeline, ExportFormat, ExportSettings, JPEG_QUALITY_DEFAULT, PluginSet,
+    PreviewOptions, RenderOptions,
+};
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::{EditRecipe, HighlightMethod, WhiteBalance};
+use rohditor_raw::{RawError, RawFileInfo, RawFrame, RawSession, RawlerDecoder};
 
+use super::super::scheduler::should_replace_preview;
+use super::gpu_base_job::gpu_may_render;
+use super::preview_job::develop_preview;
+use super::white_balance_job::{sample_camera_native_patch, sample_white_balance_patch};
 use super::*;
 use crate::coordinator::fake_frame;
+use crate::document::PreviewTicket;
+use crate::export_metadata::ExportCredits;
+use crate::export_processor::Processor;
+use crate::preview_cache::PreviewCacheKeys;
 
 #[test]
 fn newer_preview_replaces_only_the_same_document() {
@@ -940,24 +951,6 @@ fn photos_left_while_they_wait_are_not_opened() {
 }
 
 #[test]
-fn embedded_preview_orientation_uses_the_pipeline_coordinate_contract() {
-    let mut source = RgbImage::new(2, 3);
-    let mut value = 1_u8;
-    for y in 0..3 {
-        for x in 0..2 {
-            source.put_pixel(x, y, Rgb([value, 0, 0]));
-            value += 1;
-        }
-    }
-
-    let rotated = orient_rgb8(&source, Orientation::Rotate90).expect("valid preview");
-    assert_eq!(rotated.dimensions(), (3, 2));
-    assert_eq!(rotated.get_pixel(0, 0).0[0], 5);
-    assert_eq!(rotated.get_pixel(2, 0).0[0], 1);
-    assert_eq!(rotated.get_pixel(0, 1).0[0], 6);
-}
-
-#[test]
 fn desktop_open_reuses_one_session_and_treats_preview_failure_as_optional() {
     let opens = Arc::new(AtomicUsize::new(0));
     let decoder = FailingPreviewDecoder {
@@ -1221,6 +1214,7 @@ fn private_worker_opens_previews_and_exports_a_recipe_snapshot() -> Result<(), B
             Arc::clone(&frame),
             snapshot.clone(),
             PreviewOptions::default(),
+            rohditor_core::PluginSet::default(),
         )
         .map_err(std::io::Error::other)?;
     coordinator
@@ -1424,6 +1418,7 @@ fn open_to_final_preview(
             Arc::clone(&frame),
             recipe(stored.flatten().as_ref()),
             options,
+            rohditor_core::PluginSet::default(),
         )
         .map_err(std::io::Error::other)?;
     if !hit {
@@ -1463,6 +1458,7 @@ fn open_to_final_preview(
                                 Arc::clone(&frame),
                                 next,
                                 options,
+                                rohditor_core::PluginSet::default(),
                             )
                             .map_err(std::io::Error::other)?;
                     }

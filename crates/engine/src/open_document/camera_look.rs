@@ -76,7 +76,7 @@ impl OpenDocument {
     /// Apply the stored outcome of the fit, if there is one and nothing was fitted yet. Call it
     /// when the RAW frame arrived, before the first preview is queued, so that preview already
     /// has the look. Returns whether the recipe changed.
-    pub fn use_cached_camera_look(&mut self, coordinator: &RenderCoordinator) -> bool {
+    pub(super) fn use_cached_camera_look(&mut self, coordinator: &RenderCoordinator) -> bool {
         if !self.wants_camera_look() || !matches!(self.camera_look, CameraLookState::Idle) {
             return false;
         }
@@ -152,7 +152,7 @@ impl OpenDocument {
 
     /// Record a finished (or failed) fit. Returns whether the recipe changed, so
     /// the caller must queue a preview.
-    pub fn camera_look_ready(
+    pub(super) fn camera_look_ready(
         &mut self,
         coordinator: &RenderCoordinator,
         fitted_for: &CameraProfileSelection,
