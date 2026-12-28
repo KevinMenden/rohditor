@@ -287,3 +287,57 @@ fn a_deleted_virtual_copy_does_not_come_back_with_its_unsaved_edits() {
     });
     assert!(!sidecar.exists());
 }
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn deleting_a_virtual_copy_asks_with_its_file_name() {
+    let Some((first, second)) = scratch_photos("name-copy") else {
+        return;
+    };
+    let original = rohditor_sidecar::PhotoId::original(&first);
+    let copy = rohditor_sidecar::create_copy(&original).expect("copy");
+    let mut harness = Harness::new();
+    harness.open_folder(second.parent().expect("a folder"));
+    harness.with_session(|session, cx| session.open_photo(copy.clone(), cx));
+    harness.wait_until("the photo", frame_shown);
+
+    // Another photo is selected than the copy that is open and will be deleted.
+    harness.keys("g");
+    harness.click("thumbnail:B.ARW");
+    assert_eq!(selected(&mut harness), ["B.ARW"]);
+    harness
+        .cx
+        .update_window(harness.window.into(), |_, window, cx| {
+            window.dispatch_action(Box::new(actions::DeleteVirtualCopy), cx);
+        })
+        .expect("window is open");
+    harness.cx.run_until_parked();
+    harness.capture("delete-virtual-copy");
+    let window = harness.window;
+    let title = harness.cx.update(|cx| {
+        let overlays = window.read(cx).expect("window is open").overlays();
+        let question = overlays.read(cx).dialog::<crate::ui::confirm::Confirm>();
+        question.map(|question| question.read(cx).title().to_owned())
+    });
+    assert_eq!(title.as_deref(), Some("Delete A.ARW, Copy 2?"));
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn a_copy_of_the_open_photo_has_its_unsaved_edits() {
+    let Some((first, _)) = scratch_photos("copy-unsaved") else {
+        return;
+    };
+    let original = rohditor_sidecar::PhotoId::original(&first);
+    let mut harness = Harness::new();
+    harness.with_session(|session, cx| session.open_photo(original.clone(), cx));
+    harness.wait_until("the photo", frame_shown);
+    let copy = harness.with_session(|session, cx| {
+        session.toggle_black_and_white(cx);
+        assert!(session.document().is_some_and(|open| open.is_dirty()));
+        session.create_copy(&original).expect("copy")
+    });
+    let recipe = rohditor_sidecar::load_recipe(&copy).expect("readable");
+    let recipe = recipe.expect("the copy's edits");
+    assert!(recipe.color.black_and_white.enabled);
+}

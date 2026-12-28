@@ -99,147 +99,123 @@ fn band_passes(
     Ok(passes)
 }
 
-impl GpuExportProcessor {
-    /// Resize `cropped` to `target` and/or sharpen, entirely on the GPU.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_staged(
-        &self,
-        images: FullImages<'_>,
-        geometry: OutputGeometry,
-        planes: &[&rohditor_edit::MaskShape],
-        refined: &crate::masks::refine::RefinedMaskPlanes,
-        presence: &PresencePlanes,
+/// The sizes of a staged export: what each band holds, and the buffers for it.
+struct StagedPlan {
+    /// Of the exported image.
+    size: (u32, u32),
+    /// Without one, the export is only sharpened.
+    area: Option<AreaReductionPlan>,
+    /// The settings and the blur kernel.
+    sharpen: Option<(OutputSharpen, Vec<f32>)>,
+    /// Rows of the blur around the ones a band writes.
+    radius: u32,
+    /// The most rows of the cropped image that one band develops.
+    developed_rows: u32,
+    // One buffer holds the reduction scratch, the encoded band and the
+    // sharpening planes (see `staged_output.wgsl`).
+    scratch_elements: u64,
+    encoded_elements: u64,
+    planes_elements: u64,
+    table_bytes: u64,
+}
+
+impl StagedPlan {
+    fn new(
+        cropped: (usize, usize),
         target: (usize, usize),
-        band_output: BandOutput,
-        color_space: DisplayColorSpace,
-        dithering: DitherMode,
         sharpening: Option<OutputSharpening>,
-        cancellation: &CancellationToken,
-        spatial_metrics: crate::SpatialMetrics,
-    ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
-        let source = images.source;
-        let description = &source.description;
-        let device = &self.processor.device;
-        let queue = &self.processor.queue;
-        let cropped = geometry.output_dimensions();
-        self.processor
-            .capabilities
-            .validate_dimensions(target.0, target.1)?;
-        let plan = (target != cropped)
+    ) -> Result<Self, GpuPreviewError> {
+        let area = (target != cropped)
             .then(|| AreaReductionPlan::new(cropped.0, cropped.1, target.0, target.1))
             .transpose()
             .map_err(input_error)?;
-        let sharpen: Option<(OutputSharpen, Vec<f32>)> = sharpening.map(|preset| {
+        let sharpen = sharpening.map(|preset| {
             let params = preset.params();
             (params, gaussian_kernel(params.sigma))
         });
-        let radius = sharpen
-            .as_ref()
-            .map_or(0, |(_, kernel)| (kernel.len() / 2) as u32);
-        let (width, height) = (target.0 as u32, target.1 as u32);
+        let kernel_len = (sharpen.as_ref()).map_or(0, |(_, kernel)| kernel.len());
+        let radius = (kernel_len / 2) as u32;
+        let size = (target.0 as u32, target.1 as u32);
 
-        // Largest buffers any band needs.
         let held_rows = BAND_ROWS + 2 * radius;
         let mut scratch_rows = 1;
-        if let Some(plan) = &plan {
-            for first in (0..height).step_by(BAND_ROWS as usize) {
-                let band = BandRows::new(first, BAND_ROWS.min(height - first), radius, height);
+        if let Some(area) = &area {
+            for first in (0..size.1).step_by(BAND_ROWS as usize) {
+                let band = BandRows::new(first, BAND_ROWS.min(size.1 - first), radius, size.1);
                 let (_, count) = source_rows_for_band(
-                    plan.vertical(),
+                    area.vertical(),
                     band.held.0 as usize,
                     band.held.1 as usize,
                 )?;
                 scratch_rows = scratch_rows.max(count as u64);
             }
         }
-        // Rows of the cropped image one band develops: the reduction reads
-        // `scratch_rows` of them, otherwise a band's rows are cropped rows.
-        let developed_rows = if plan.is_some() {
-            scratch_rows as u32
-        } else {
-            held_rows
-        };
-        let source_dimensions = description.source_dimensions();
-        let mut coverage = BandCoverage::new(
-            device,
-            planes,
-            (source_dimensions.0 as u32, source_dimensions.1 as u32),
-            geometry,
-            developed_rows,
-            MEMORY_BUDGET,
-        )?;
-        let pixels = |rows: u64| u64::from(width) * rows;
-        // One buffer holds the reduction scratch, the encoded band and the
-        // sharpening planes (see `staged_output.wgsl`).
-        let scratch_elements = if plan.is_some() {
-            pixels(scratch_rows) * 3
-        } else {
-            0
-        };
-        let encoded_elements = pixels(u64::from(held_rows)) * 3;
-        let planes_elements = if sharpen.is_some() {
-            pixels(u64::from(held_rows)) * 2
-        } else {
-            0
-        };
-        let work_bytes = (scratch_elements + encoded_elements + planes_elements) * 4;
-        let band_bytes = pixels(u64::from(BAND_ROWS)) * 12;
-        let tables_bytes = match &plan {
-            Some(plan) => plan_table_bytes(plan)?,
-            None => 0,
-        } + sharpen
-            .as_ref()
-            .map_or(0, |(_, kernel)| 4 * kernel.len() as u64);
-        let working_bytes = work_bytes + band_bytes * 2 + tables_bytes * 2 + 64 * 1024;
-        let limits = device.limits();
-        let largest = work_bytes.max(band_bytes);
+        let pixels = |rows: u64| u64::from(size.0) * rows;
+        Ok(Self {
+            size,
+            radius,
+            // The reduction reads `scratch_rows` of them, otherwise a band's rows are cropped rows.
+            developed_rows: if area.is_some() {
+                scratch_rows as u32
+            } else {
+                held_rows
+            },
+            scratch_elements: if area.is_some() {
+                pixels(scratch_rows) * 3
+            } else {
+                0
+            },
+            encoded_elements: pixels(u64::from(held_rows)) * 3,
+            planes_elements: if sharpen.is_some() {
+                pixels(u64::from(held_rows)) * 2
+            } else {
+                0
+            },
+            table_bytes: area.as_ref().map_or(Ok(0), plan_table_bytes)? + 4 * kernel_len as u64,
+            area,
+            sharpen,
+        })
+    }
+
+    const fn work_bytes(&self) -> u64 {
+        (self.scratch_elements + self.encoded_elements + self.planes_elements) * 4
+    }
+
+    fn band_bytes(&self) -> u64 {
+        u64::from(self.size.0) * u64::from(BAND_ROWS) * 12
+    }
+
+    /// All GPU memory the export allocates for itself.
+    fn working_bytes(&self) -> u64 {
+        self.work_bytes() + self.band_bytes() * 2 + self.table_bytes * 2 + 64 * 1024
+    }
+
+    fn check_limits(&self, limits: &wgpu::Limits) -> Result<(), GpuPreviewError> {
+        let largest = self.work_bytes().max(self.band_bytes());
         if largest > limits.max_buffer_size
             || largest > limits.max_storage_buffer_binding_size
-            || width.div_ceil(WORKGROUP_EDGE) > limits.max_compute_workgroups_per_dimension
+            || self.size.0.div_ceil(WORKGROUP_EDGE) > limits.max_compute_workgroups_per_dimension
         {
             return Err(GpuPreviewError::OverBudget {
                 reason: "resized or sharpened export exceeds a buffer or dispatch limit".into(),
             });
         }
-        let estimated_gpu_bytes = source
-            .estimated_bytes()
-            .saturating_add(working_bytes)
-            .saturating_add(coverage.reserved_bytes())
-            .saturating_add(refined.reserved_bytes())
-            .saturating_add(presence.reserved_bytes())
-            .max(spatial_metrics.estimated_gpu_bytes)
-            .max(spatial_metrics.capture.estimated_gpu_bytes);
-        if estimated_gpu_bytes > MEMORY_BUDGET.limit() {
-            return Err(GpuPreviewError::OverBudget {
-                reason: format!(
-                    "resident export needs an estimated {estimated_gpu_bytes} GPU bytes; budget is {}",
-                    MEMORY_BUDGET.limit()
-                ),
-            });
-        }
-        let output_pixels = target.0 as u64 * target.1 as u64;
-        let source_pixels =
-            description.source_dimensions().0 as u64 * description.source_dimensions().1 as u64;
-        let estimated_cpu_bytes = description.decoded_raw_bytes() as u64
-            + description.normalized_mosaic_bytes() as u64
-            + description.highlight_scratch_bytes() as u64
-            + if spatial_metrics.sensor_gpu {
-                0
-            } else {
-                source_pixels * 12
-            }
-            + output_pixels * 3 * band_output.sample_bytes()
-            + band_bytes
-            + coverage.cpu_bytes();
-        if estimated_cpu_bytes > rohditor_core::CPU_WORKING_SET_LIMIT_BYTES as u64 {
-            return Err(GpuPreviewError::OverBudget {
-                reason: format!(
-                    "export CPU buffers need {estimated_cpu_bytes} bytes, exceeding the CPU working-set budget"
-                ),
-            });
-        }
-        let _reservation = crate::memory::Reservation::try_new(working_bytes, MEMORY_BUDGET)?;
+        Ok(())
+    }
+}
 
+/// The buffers of a staged export, with the tables of its plan filled in.
+struct StagedBuffers {
+    work: wgpu::Buffer,
+    output: wgpu::Buffer,
+    staging: wgpu::Buffer,
+    area_samples: wgpu::Buffer,
+    area_weights: wgpu::Buffer,
+    offsets: Offsets,
+}
+
+impl StagedBuffers {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, plan: &StagedPlan) -> Self {
         let storage = |label, size: u64, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -248,25 +224,9 @@ impl GpuExportProcessor {
                 mapped_at_creation: false,
             })
         };
-        let work = storage(
-            "staged export work",
-            work_bytes,
-            wgpu::BufferUsages::empty(),
-        );
-        let output = storage(
-            "staged export integer band",
-            band_bytes,
-            wgpu::BufferUsages::COPY_SRC,
-        );
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("staged export band readback"),
-            size: band_bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let tables = Tables::new(
-            plan.as_ref(),
-            sharpen.as_ref().map(|(_, kernel)| kernel.as_slice()),
+            plan.area.as_ref(),
+            (plan.sharpen.as_ref()).map(|(_, kernel)| kernel.as_slice()),
         );
         let area_samples = storage(
             "staged export area samples",
@@ -280,35 +240,73 @@ impl GpuExportProcessor {
         );
         queue.write_buffer(&area_samples, 0, bytemuck::cast_slice(&tables.samples));
         queue.write_buffer(&area_weights, 0, bytemuck::cast_slice(&tables.weights));
-        let offsets = Offsets {
-            encoded: scratch_elements as u32,
-            planes: (scratch_elements + encoded_elements) as u32,
-            vertical_samples: tables.vertical_samples,
-            vertical_weights: tables.vertical_weights,
-            gaussian: tables.gaussian,
-        };
-        let shared = self.shared_bindings(
-            &self.staged_pipeline,
-            images,
-            coverage.view(),
-            &refined.view,
-            &presence.views,
-        );
+        Self {
+            work: storage(
+                "staged export work",
+                plan.work_bytes(),
+                wgpu::BufferUsages::empty(),
+            ),
+            output: storage(
+                "staged export integer band",
+                plan.band_bytes(),
+                wgpu::BufferUsages::COPY_SRC,
+            ),
+            staging: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("staged export band readback"),
+                size: plan.band_bytes(),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            area_samples,
+            area_weights,
+            offsets: Offsets {
+                encoded: plan.scratch_elements as u32,
+                planes: (plan.scratch_elements + plan.encoded_elements) as u32,
+                vertical_samples: tables.vertical_samples,
+                vertical_weights: tables.vertical_weights,
+                gaussian: tables.gaussian,
+            },
+        }
+    }
+}
+
+impl GpuExportProcessor {
+    /// Resize the cropped photo of `pass` to `target` and/or sharpen it, entirely on the GPU.
+    pub(super) fn render_staged(
+        &self,
+        pass: &ResidentPass<'_>,
+        target: (usize, usize),
+    ) -> Result<GpuExportResult<BandImage>, GpuPreviewError> {
+        let device = &self.processor.device;
+        let queue = &self.processor.queue;
+        self.processor
+            .capabilities
+            .validate_dimensions(target.0, target.1)?;
+        let cropped = pass.geometry.output_dimensions();
+        let plan = StagedPlan::new(cropped, target, pass.output.sharpening)?;
+        let mut coverage = pass.coverage(device, plan.developed_rows)?;
+        plan.check_limits(&device.limits())?;
+        let working_bytes = plan.working_bytes();
+        let memory = pass.check_memory(target, working_bytes, plan.band_bytes(), &coverage)?;
+        let _reservation = crate::memory::Reservation::try_new(working_bytes, MEMORY_BUDGET)?;
+        let buffers = StagedBuffers::new(device, queue, &plan);
+        let shared = self.shared_bindings(&self.staged_pipeline, pass, &coverage);
         let layout = self.staged_pipeline.get_bind_group_layout(1);
-        let params = sharpen.as_ref().map(|(params, _)| *params);
 
         let started = Instant::now();
-        let image = self.read_bands_with(
-            target.0,
-            target.1,
-            band_output,
-            color_space,
-            cancellation,
-            &output,
-            &staging,
+        let image = self.read_bands(
+            pass,
+            target,
+            &buffers.output,
+            &buffers.staging,
             |encoder, first, rows, maximum| {
-                let band = BandRows::new(first, rows, radius, height);
-                let passes = band_passes(width, band, plan.as_ref(), sharpen.is_some())?;
+                let band = BandRows::new(first, rows, plan.radius, plan.size.1);
+                let passes = band_passes(
+                    plan.size.0,
+                    band,
+                    plan.area.as_ref(),
+                    plan.sharpen.is_some(),
+                )?;
                 // Only the first pass develops pixels; it runs on these rows.
                 let (first_developed, developed) = passes[0].developed_rows(band);
                 coverage.write_rows(
@@ -317,81 +315,80 @@ impl GpuExportProcessor {
                     first_developed,
                     developed,
                 );
-                // Each pass has its own parameters; they are all written
-                // before this band's submission.
-                let groups: Vec<wgpu::BindGroup> = passes
-                    .iter()
-                    .map(|pass| {
-                        let words = stage_words(
-                            pass,
-                            (width, height),
-                            band,
-                            radius,
-                            maximum,
-                            dithering,
-                            params,
-                            offsets,
-                        );
-                        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-                            label: Some("staged export pass parameters"),
-                            size: 80,
-                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                            mapped_at_creation: false,
-                        });
-                        queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&words));
-                        device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("staged export pass bindings"),
-                            layout: &layout,
-                            entries: &[
-                                entry(7, &work),
-                                entry(8, &area_samples),
-                                entry(9, &uniform),
-                                entry(10, &area_weights),
-                                entry(11, &output),
-                            ],
-                        })
-                    })
-                    .collect();
-                let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("staged export band"),
-                    timestamp_writes: None,
-                });
-                compute.set_pipeline(&self.staged_pipeline);
-                compute.set_bind_group(0, &shared.color, &[]);
-                compute.set_bind_group(2, &shared.camera.group, &[]);
-                for (pass, group) in passes.iter().zip(&groups) {
-                    compute.set_bind_group(1, group, &[]);
-                    compute.dispatch_workgroups(
-                        pass.domain.0.div_ceil(WORKGROUP_EDGE),
-                        pass.domain.1.div_ceil(WORKGROUP_EDGE),
-                        1,
-                    );
-                }
+                let words = |stage: &Pass| {
+                    stage_words(
+                        stage,
+                        &plan,
+                        band,
+                        maximum,
+                        pass.output.dithering,
+                        buffers.offsets,
+                    )
+                };
+                let words: Vec<_> = passes.iter().map(words).collect();
+                self.record_band(encoder, &passes, &words, &layout, &buffers, &shared);
                 Ok(())
             },
         )?;
-        let camera = &shared.camera;
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("staged export failure readback"),
-        });
-        encoder.copy_buffer_to_buffer(&camera.failure, 0, &camera.failure_staging, 0, 4);
-        queue.submit([encoder.finish()]);
-        crate::spatial::reduction::read_failure(device, &camera.failure_staging, cancellation)?;
+        self.finish_export(
+            pass,
+            (image, target),
+            started,
+            &shared.camera,
+            &coverage,
+            memory,
+        )
+    }
 
-        Ok(GpuExportResult {
-            sensor_gpu: spatial_metrics.sensor_gpu,
-            combined_gpu_reservations: crate::gpu_memory_reservations(),
-            capture: spatial_metrics.capture,
-            image,
-            preparation: preparation_timings(description, &spatial_metrics),
-            upload_time: spatial_metrics.upload,
-            color_and_readback_time: started.elapsed(),
-            estimated_gpu_bytes,
-            estimated_cpu_bytes,
-            uploaded_bytes: spatial_metrics.uploaded_bytes + coverage.uploaded_bytes(),
-            readback_bytes: output_pixels * 12 + 4 + spatial_metrics.readback_bytes,
-            submissions: spatial_metrics.submissions + height.div_ceil(BAND_ROWS) + 1,
-        })
+    /// Record the `passes` of one band, each with its `ExportStage` uniform from `words`.
+    fn record_band(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        passes: &[Pass],
+        words: &[[u32; 20]],
+        layout: &wgpu::BindGroupLayout,
+        buffers: &StagedBuffers,
+        shared: &resident::SharedBindings,
+    ) {
+        let device = &self.processor.device;
+        // Each pass has its own parameters; they are all written
+        // before this band's submission.
+        let group = |words: &[u32; 20]| {
+            let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("staged export pass parameters"),
+                size: 80,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            (self.processor.queue).write_buffer(&uniform, 0, bytemuck::cast_slice(words));
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("staged export pass bindings"),
+                layout,
+                entries: &[
+                    entry(7, &buffers.work),
+                    entry(8, &buffers.area_samples),
+                    entry(9, &uniform),
+                    entry(10, &buffers.area_weights),
+                    entry(11, &buffers.output),
+                ],
+            })
+        };
+        let groups: Vec<wgpu::BindGroup> = words.iter().map(group).collect();
+        let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("staged export band"),
+            timestamp_writes: None,
+        });
+        compute.set_pipeline(&self.staged_pipeline);
+        compute.set_bind_group(0, &shared.color, &[]);
+        compute.set_bind_group(2, &shared.camera.group, &[]);
+        for (pass, group) in passes.iter().zip(&groups) {
+            compute.set_bind_group(1, group, &[]);
+            compute.dispatch_workgroups(
+                pass.domain.0.div_ceil(WORKGROUP_EDGE),
+                pass.domain.1.div_ceil(WORKGROUP_EDGE),
+                1,
+            );
+        }
     }
 }
 
@@ -403,17 +400,15 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 }
 
 /// The `ExportStage` uniform of `staged_output.wgsl` for one pass.
-#[allow(clippy::too_many_arguments)]
 fn stage_words(
     pass: &Pass,
-    (width, height): (u32, u32),
+    plan: &StagedPlan,
     band: BandRows,
-    radius: u32,
     maximum: u32,
     dithering: DitherMode,
-    sharpen: Option<OutputSharpen>,
     offsets: Offsets,
 ) -> [u32; 20] {
+    let sharpen = plan.sharpen.as_ref().map(|(params, _)| *params);
     let params = sharpen.unwrap_or(OutputSharpen {
         sigma: 1.0,
         amount: 0.0,
@@ -422,13 +417,13 @@ fn stage_words(
     });
     [
         pass.mode,
-        width,
-        height,
+        plan.size.0,
+        plan.size.1,
         band.held.0,
         band.held.1,
         band.core.0,
         band.core.1,
-        radius,
+        plan.radius,
         pass.source_rows.0,
         pass.source_rows.1,
         maximum,

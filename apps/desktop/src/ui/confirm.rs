@@ -44,6 +44,13 @@ impl Confirm {
     }
 }
 
+#[cfg(test)]
+impl Confirm {
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+}
+
 impl Render for Confirm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();

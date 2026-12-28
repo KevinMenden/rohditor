@@ -12,7 +12,8 @@ use rohditor_core::{
 };
 use rohditor_edit::EditRecipe;
 
-use super::{PreviewJob, cache_invariant};
+use super::PreviewJob;
+use super::preview_job::cache_invariant;
 use crate::preview_cache::{PreviewCache, PreviewCacheKeys};
 
 /// The developed copies `job.recipe` needs, reusing cached reconstructions.
@@ -77,7 +78,8 @@ mod tests {
     };
     use rohditor_raw::RawFrame;
 
-    use super::super::{PreviewBackend, PreviewResolution, develop_preview};
+    use super::super::preview_job::develop_preview;
+    use super::super::{PreviewBackend, PreviewResolution};
     use super::*;
     use crate::coordinator::fake_frame;
     use crate::document::PreviewTicket;

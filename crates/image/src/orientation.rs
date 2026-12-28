@@ -279,6 +279,48 @@ impl OrientationMap {
     }
 }
 
+/// Physically apply `orientation` to `samples`, a tightly packed `width` x `height` RGB8 image.
+/// Returns the packed upright samples with their width and height.
+///
+/// # Errors
+///
+/// [`ImageError::InvalidDimensions`] when a dimension is zero or `samples` has another length than
+/// they need, and [`ImageError::Allocation`] when there is no memory for the output.
+pub fn orient_rgb8(
+    samples: &[u8],
+    width: usize,
+    height: usize,
+    orientation: Orientation,
+) -> Result<(Vec<u8>, usize, usize), ImageError> {
+    let map = OrientationMap::new(width, height, orientation)?;
+    let count = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(3));
+    if count != Some(samples.len()) {
+        return Err(ImageError::InvalidDimensions {
+            width,
+            height,
+            row_stride: width.saturating_mul(3),
+            reason: format!("{} samples are not a packed RGB8 image", samples.len()),
+        });
+    }
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(samples.len())
+        .map_err(|_| ImageError::Allocation {
+            elements: samples.len(),
+        })?;
+    let (output_width, output_height) = map.output_dimensions();
+    for y in 0..output_height {
+        for x in 0..output_width {
+            let (source_x, source_y) = map.source_coordinate_in_bounds(x, y);
+            let start = (source_y * width + source_x) * 3;
+            output.extend_from_slice(&samples[start..start + 3]);
+        }
+    }
+    Ok((output, output_width, output_height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,5 +465,44 @@ mod tests {
             Orientation::Unknown.rotated_clockwise(),
             Orientation::Rotate90
         );
+    }
+
+    #[test]
+    fn orienting_rgb8_moves_whole_pixels_for_every_orientation() {
+        // 2x3, with the channels of pixel `n` being 10n, 10n + 1 and 10n + 2:
+        //   0 1
+        //   2 3
+        //   4 5
+        let source: Vec<u8> = (0..6_u8)
+            .flat_map(|n| [10 * n, 10 * n + 1, 10 * n + 2])
+            .collect();
+        let expected: [(Orientation, (usize, usize), [u8; 6]); 8] = [
+            (Orientation::Normal, (2, 3), [0, 1, 2, 3, 4, 5]),
+            (Orientation::HorizontalFlip, (2, 3), [1, 0, 3, 2, 5, 4]),
+            (Orientation::Rotate180, (2, 3), [5, 4, 3, 2, 1, 0]),
+            (Orientation::VerticalFlip, (2, 3), [4, 5, 2, 3, 0, 1]),
+            (Orientation::Transpose, (3, 2), [0, 2, 4, 1, 3, 5]),
+            (Orientation::Rotate90, (3, 2), [4, 2, 0, 5, 3, 1]),
+            (Orientation::Transverse, (3, 2), [5, 3, 1, 4, 2, 0]),
+            (Orientation::Rotate270, (3, 2), [1, 3, 5, 0, 2, 4]),
+        ];
+        for (orientation, dimensions, pixels) in expected {
+            let (output, width, height) =
+                orient_rgb8(&source, 2, 3, orientation).expect("valid image");
+            assert_eq!((width, height), dimensions, "{orientation}");
+            let whole: Vec<u8> = pixels
+                .iter()
+                .flat_map(|n| [10 * n, 10 * n + 1, 10 * n + 2])
+                .collect();
+            assert_eq!(output, whole, "{orientation}");
+        }
+    }
+
+    #[test]
+    fn orienting_rgb8_rejects_a_buffer_that_does_not_fit_its_dimensions() {
+        for (samples, width, height) in [(17, 2, 3), (19, 2, 3), (0, 0, 3), (0, usize::MAX, 2)] {
+            let result = orient_rgb8(&vec![0; samples], width, height, Orientation::Rotate90);
+            assert!(matches!(result, Err(ImageError::InvalidDimensions { .. })));
+        }
     }
 }

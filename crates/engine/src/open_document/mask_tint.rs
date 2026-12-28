@@ -30,7 +30,7 @@ pub enum TintUpdate {
 impl OpenDocument {
     /// Bring the tint up to date with the recipe and the selected mask. A mask with a luminance or
     /// color range or edge refinement depends on the photo, so the worker measures it and the
-    /// tint follows with [`Self::mask_overlay_ready`]. The old one stays until then, so that
+    /// tint follows with [`Self::worker_event`]. The old one stays until then, so that
     /// dragging a range does not make it flicker.
     pub fn refresh_mask_tint(
         &mut self,
@@ -80,7 +80,7 @@ impl OpenDocument {
 
     /// The worker measured a mask. It is shown if the recipe is still the one it was measured
     /// for; otherwise a newer one is already on its way.
-    pub fn mask_overlay_ready(
+    pub(super) fn mask_overlay_ready(
         &mut self,
         ticket: PreviewTicket,
         layer: u32,
@@ -104,7 +104,7 @@ impl OpenDocument {
 
     /// A mask could not be measured: show no tint rather than one that no longer matches. A
     /// failure for a recipe that was edited since says nothing about the current one.
-    pub fn mask_overlay_failed(&mut self, ticket: PreviewTicket) -> TintUpdate {
+    pub(super) fn mask_overlay_failed(&mut self, ticket: PreviewTicket) -> TintUpdate {
         if self.edits.revision() == ticket.revision {
             self.clear_mask_tint()
         } else {

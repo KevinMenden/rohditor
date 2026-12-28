@@ -95,7 +95,7 @@ impl LensProfiles {
 }
 
 impl OpenDocument {
-    pub fn lens_profiles_ready(&mut self, profiles: LensProfiles) {
+    pub(super) fn lens_profiles_ready(&mut self, profiles: LensProfiles) {
         self.lens_profiles = Arc::new(profiles);
     }
 

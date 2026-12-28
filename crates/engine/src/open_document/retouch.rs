@@ -82,7 +82,7 @@ impl OpenDocument {
 
     /// The worker found a source for spot `id`, or could not look for one: then the spot is
     /// dropped, and the error says why.
-    pub fn spot_source_found(&mut self, id: u64, source: Result<MaskPoint, String>) {
+    pub(super) fn spot_source_found(&mut self, id: u64, source: Result<MaskPoint, String>) {
         let waiting = &mut self.placed_spots.waiting;
         let Some(index) = waiting.iter().position(|waiting| waiting.id == id) else {
             return;

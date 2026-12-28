@@ -10,10 +10,21 @@
 //! cache and the frontend is told to ask for a fresh preview, which then uses
 //! it. Exports run the neural demosaic directly and never come here.
 
-use super::*;
-use rohditor_core::{DemosaicedCameraSource, NEURAL_FALLBACK_DEMOSAIC};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::thread;
+use std::time::Instant;
 
-use crate::preview_cache::NeuralKey;
+use rohditor_core::{
+    CancellationToken, DemosaicedCameraSource, NEURAL_FALLBACK_DEMOSAIC, PipelineError,
+    PreviewOptions, RenderOptions,
+};
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::EditRecipe;
+use rohditor_raw::RawFrame;
+use tracing::info;
+
+use super::*;
+use crate::preview_cache::{NeuralKey, PreviewCacheKeys};
 
 /// One neural camera source to build.
 struct NeuralJob {
@@ -297,6 +308,8 @@ fn spawn(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use rohditor_edit::HighlightMethod;
     use rohditor_neural::{ModelId, NeuralDemosaicer, NeuralError, TileRunner, TileTensor};

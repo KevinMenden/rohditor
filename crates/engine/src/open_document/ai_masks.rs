@@ -259,7 +259,7 @@ impl OpenDocument {
     }
 
     /// The worker could not render the proxy.
-    pub fn ai_mask_proxy_failed(&mut self, ticket: PreviewTicket, message: String) {
+    pub(super) fn ai_mask_proxy_failed(&mut self, ticket: PreviewTicket, message: String) {
         if self.object_proxy_failed(ticket, &message) {
             return;
         }

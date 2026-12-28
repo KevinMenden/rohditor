@@ -12,7 +12,7 @@ use rohditor_image::Orientation;
 use rohditor_raw::RawFrame;
 
 use super::PresenceSliders;
-use crate::export::tests::processor;
+use crate::export::tests::{processor, render_from_cpu_sensor_stages};
 use crate::masks::test_recipes::{
     brush, colored_frame, component, layer, luminance, with_unique_ids,
 };
@@ -135,11 +135,11 @@ fn the_shader_bits_follow_the_sliders_that_do_something() {
     assert_eq!(bits(&masks), 6);
 }
 
-/// The prepared path starts from the CPU's own reconstruction, so only the color pass and
-/// presence can differ. The fit preview renders the same source through its own passes.
+/// Both start from the CPU's own sensor stages, so only the color pass and presence can differ. The
+/// fit preview renders the source through its own passes.
 #[test]
-#[ignore = "requires a GPU adapter; presence on a prepared source against the CPU reference"]
-fn presence_matches_the_cpu_in_a_prepared_export_and_the_fit_preview() {
+#[ignore = "requires a GPU adapter; every presence slider against the CPU reference"]
+fn presence_matches_the_cpu_in_an_export_and_the_fit_preview() {
     let _guard = gpu_test_guard();
     let mut gpu = processor(false).expect("export device");
     let cpu = CpuPipeline::default();
@@ -162,18 +162,8 @@ fn presence_matches_the_cpu_in_a_prepared_export_and_the_fit_preview() {
         let effect = Comparison::exports(&expected, &plain);
         assert!(effect.max() > 1000.0, "{}", effect.report(name));
 
-        let exported = gpu
-            .render_prepared(
-                cpu.luts(),
-                &prepared,
-                &recipe,
-                options.output_policy,
-                depth,
-                DitherMode::None,
-                &token,
-            )
-            .expect("GPU export");
-        let comparison = Comparison::exports(&exported.image, &expected);
+        let exported = render_from_cpu_sensor_stages(&mut gpu, &cpu, &frame, &recipe, depth);
+        let comparison = Comparison::exports(&exported, &expected);
         eprintln!("{}", comparison.report(name));
         comparison.assert_within(name, &EXPORT_16_BIT);
 

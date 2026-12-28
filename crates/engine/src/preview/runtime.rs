@@ -312,7 +312,7 @@ impl PreviewRuntime {
             {
                 source.drop_detail_copies();
             }
-            return match coordinator.source_scale_preview_with_plugins(
+            return match coordinator.source_scale_preview(
                 ticket,
                 frame,
                 recipe,
@@ -351,7 +351,7 @@ impl PreviewRuntime {
             {
                 source.drop_unused_detail_copies(&recipe);
             }
-            return match coordinator.prepare_gpu_base_with_plugins(
+            return match coordinator.prepare_gpu_base(
                 ticket,
                 frame,
                 recipe,
@@ -376,7 +376,7 @@ impl PreviewRuntime {
             plugins = plugins.for_dragging();
         }
         preview.plugins_reduced = plugins.reduces(&recipe);
-        match coordinator.preview_with_plugins(ticket, frame, recipe, options, plugins) {
+        match coordinator.preview(ticket, frame, recipe, options, plugins) {
             Ok(()) => {
                 info!(
                     document_id = ticket.document_id,

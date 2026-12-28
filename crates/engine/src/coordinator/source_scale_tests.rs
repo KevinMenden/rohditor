@@ -1,13 +1,20 @@
 //! CPU source-scale (1:1) previews: what they reuse, and what they keep for the fit view.
 
+use std::time::Instant;
+
+use rohditor_core::{CancellationToken, OpticsService, PluginSet, PreviewOptions, RenderOptions};
 use rohditor_edit::{
-    HighlightMethod, LensProfileSelection, LinearGradient, LocalDetail, LocalSettings,
+    EditRecipe, HighlightMethod, LensProfileSelection, LinearGradient, LocalDetail, LocalSettings,
     MaskComponent, MaskLayer, MaskMode, MaskPoint, MaskShape,
 };
-use rohditor_raw::{EmbeddedCorrectionSource, EmbeddedLensCorrection, RadialCurve, RadialFrame};
+use rohditor_raw::{
+    EmbeddedCorrectionSource, EmbeddedLensCorrection, RadialCurve, RadialFrame, RawFrame,
+};
 
+use super::preview_job::{process_preview, process_source_scale_preview};
 use super::*;
 use crate::coordinator::test_support::sized_frame;
+use crate::document::PreviewTicket;
 
 /// A noisy gradient with edges and clipped highlights, so every stage has work to do.
 fn textured_frame(width: usize, height: usize) -> RawFrame {
