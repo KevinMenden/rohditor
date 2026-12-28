@@ -17,6 +17,9 @@ const regularSyncName = 'io.github.kevinmenden.rohditor.regular-sync';
 
 /// iOS ends background work after about 30 seconds, and may then end the app. This leaves the rest
 /// to finish the current file. The next sync goes on from there.
+///
+/// A sync that the app does for the worker is not cancelled, only no longer waited for: iOS suspends
+/// it with the app, which syncs again as soon as it is opened.
 const _iosTimeLimit = Duration(seconds: 20);
 
 /// The names under which the isolates of one process find each other. The app's takes ports, to

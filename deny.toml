@@ -21,7 +21,8 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: transitive through GPUI's Linux accessibility" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: transitive through GPUI's Linux accessibility" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: transitive through GPUI's Linux accessibility" },
-    # Can go once the advisory lists zbus 5.19.1, which has the fix, besides 6.9.0.
+    # Can go once the advisory lists zbus 5.19.1, which has the fix, besides 6.9.0. Until then
+    # `deny` below rejects the affected versions.
     { id = "RUSTSEC-2026-0724", reason = "zbus: fixed in the 5.19.1 and 6.9.0 that we use" },
 ]
 
@@ -57,6 +58,8 @@ confidence-threshold = 0.9
 ignore = true
 
 [bans]
+# Stands in for RUSTSEC-2026-0724 while it is ignored above. Ranges need ":", not "@".
+deny = [{ crate = "zbus:<5.19.1" }, { crate = "zbus:>=6.0.0, <6.9.0" }]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
