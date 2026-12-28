@@ -12,8 +12,9 @@
 //! - **Everything else** (switches, enums, profile selections, the crop, mask
 //!   layers, fitted looks) cannot be halfway, so it switches from the base
 //!   value to the preset value at `t >= 0.5`.
-//! - **The tone curve** interpolates its outputs when both curves have points
-//!   at the same inputs, and switches at `t >= 0.5` otherwise.
+//! - **Curves** (the tone curve and the channel curves) interpolate their outputs
+//!   when both have points at the same inputs, or when one of them is the
+//!   straight line, which has every input. Others switch at `t >= 0.5`.
 //! - **White balance** interpolates its numbers when both sides use the same
 //!   mode, and switches at `t >= 0.5` when the modes differ.
 //! - **A LUT** changes its amount when both sides use the same one, or when only
@@ -34,7 +35,7 @@ use crate::{
     HighlightAdjustments, HslChannelAdjustments, LutLook, NoiseReduction, OpposedAdjustments,
     PluginEdit, PluginParamValue, PresenceAdjustments, ToneCurve, Vignette, WhiteBalance,
 };
-use crate::{EditRecipe, RecipeSection};
+use crate::{EditRecipe, RecipeSection, TONE_CURVE_MAX_POINTS, TONE_CURVE_MIN_SPACING};
 
 /// `base` with `sections` taken from `source`; all other sections are kept.
 #[must_use]
@@ -64,6 +65,37 @@ pub fn blend_sections(
         blend_section(&mut blended, base, preset, section, mix);
     }
     blended
+}
+
+/// `curve` at `strength` (between 0 and 1): the outputs of its points moved
+/// towards the diagonal.
+///
+/// The tones beyond an end point that was moved inwards are not on a straight
+/// line, so the end is first continued to the edge of the axis with another
+/// point. In a full curve, or with no room for a point, the end moves there
+/// itself.
+fn weakened(curve: &ToneCurve, strength: f32) -> ToneCurve {
+    let mut points = curve.points.clone();
+    let [x, y] = points[0];
+    if x >= TONE_CURVE_MIN_SPACING && points.len() < TONE_CURVE_MAX_POINTS {
+        points.insert(0, [0.0, y]);
+    } else {
+        points[0][0] = 0.0;
+    }
+    let last = points.len() - 1;
+    let [x, y] = points[last];
+    if 1.0 - x >= TONE_CURVE_MIN_SPACING && points.len() < TONE_CURVE_MAX_POINTS {
+        points.push([1.0, y]);
+    } else {
+        points[last][0] = 1.0;
+    }
+    let mut previous = 0.0_f32;
+    for [x, y] in &mut points {
+        // Rounding must not make the curve fall.
+        previous = (*x + (*y - *x) * strength).clamp(previous, 1.0);
+        *y = previous;
+    }
+    ToneCurve { points }
 }
 
 /// The blend strength and the rules for combining values at that strength.
@@ -106,8 +138,8 @@ impl Mix {
         if self.t >= 0.5 { preset } else { base }.clone()
     }
 
-    /// Curves with points at the same inputs move their outputs. Others
-    /// cannot be halfway and switch.
+    /// Curves with points at the same inputs move their outputs, and so does a
+    /// curve against the straight line. Others cannot be halfway and switch.
     fn tone_curve(self, base: &ToneCurve, preset: &ToneCurve) -> ToneCurve {
         let same_inputs = base.points.len() == preset.points.len()
             && base
@@ -116,7 +148,15 @@ impl Mix {
                 .zip(&preset.points)
                 .all(|(b, p)| b[0] == p[0]);
         if !same_inputs {
-            return self.pick(base, preset);
+            return if self.t <= 0.0 || self.t >= 1.0 {
+                self.pick(base, preset)
+            } else if base.is_identity() {
+                weakened(preset, self.t)
+            } else if preset.is_identity() {
+                weakened(base, 1.0 - self.t)
+            } else {
+                self.pick(base, preset)
+            };
         }
         let points = base.points.iter().zip(&preset.points);
         ToneCurve {

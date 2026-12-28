@@ -5,9 +5,14 @@
 //! The pipeline works on linear luminance: [`ToneCurve::evaluate_linear`]
 //! encodes, evaluates the monotone spline and decodes again.
 //!
-//! The end points are fixed at `(0, 0)` and `(1, 1)`. Inputs outside `0..=1`
-//! pass through unchanged, which keeps HDR (extended rendition) highlights and
-//! negative working samples, and is continuous only because the ends are fixed.
+//! The end points start at `(0, 0)` and `(1, 1)` and can be moved, which gives a
+//! faded look (lifted black, lowered white). Tones left of the first point take
+//! its output, tones right of the last point take its output.
+//!
+//! Linear values outside `0..=1` follow the ends without a jump: values above 1
+//! (HDR highlights) go on from the output at 1 with unit slope, and negative
+//! working samples take the output of a moved first point. With unmoved ends both
+//! pass through unchanged.
 
 use rohditor_color::{linear_srgb_to_srgb, srgb_to_linear_srgb};
 use serde::{Deserialize, Serialize};
@@ -36,7 +41,8 @@ const END: [f32; 2] = [1.0, 1.0];
 /// deserialize to the identity curve.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToneCurve {
-    /// Sorted by input, starting at `(0, 0)` and ending at `(1, 1)`.
+    /// Sorted by input. The first and last are the end points, which cannot be
+    /// removed.
     #[serde(default = "identity_points")]
     pub points: Vec<[f32; 2]>,
 }
@@ -54,15 +60,20 @@ impl Default for ToneCurve {
 }
 
 impl ToneCurve {
-    /// A curve through the end points and `inner` points, which are not
-    /// checked; see [`Self::validate`].
+    /// A curve through `points`, sorted by input, from `(0, 0)` to `(1, 1)`. A
+    /// point at input 0 or 1 takes the place of that end point. The points are
+    /// not checked; see [`Self::validate`].
     #[must_use]
-    pub fn through(inner: &[[f32; 2]]) -> Self {
-        let mut points = Vec::with_capacity(inner.len() + 2);
-        points.push(START);
-        points.extend_from_slice(inner);
-        points.push(END);
-        Self { points }
+    pub fn through(points: &[[f32; 2]]) -> Self {
+        let mut all = Vec::with_capacity(points.len() + 2);
+        if points.first().is_none_or(|first| first[0] != START[0]) {
+            all.push(START);
+        }
+        all.extend_from_slice(points);
+        if points.last().is_none_or(|last| last[0] != END[0]) {
+            all.push(END);
+        }
+        Self { points: all }
     }
 
     /// Check the contract the evaluation and the editing rely on.
@@ -80,53 +91,61 @@ impl ToneCurve {
                 "{count} points is outside 2..={TONE_CURVE_MAX_POINTS}"
             )));
         }
-        if self.points[0] != START || self.points[count - 1] != END {
-            return Err(error("curve must run from (0, 0) to (1, 1)".to_owned()));
+        // Also rejects NaN.
+        if !(self.points.iter().flatten()).all(|value| (0.0..=1.0).contains(value)) {
+            return Err(error("points must be within 0..=1".to_owned()));
         }
         for pair in self.points.windows(2) {
             let ([x0, y0], [x1, y1]) = (pair[0], pair[1]);
-            if !(x1.is_finite() && y1.is_finite()) {
-                return Err(error("points must be finite".to_owned()));
-            }
             if x1 - x0 < TONE_CURVE_MIN_SPACING - SPACING_TOLERANCE {
                 return Err(error(format!(
                     "inputs must increase by at least {TONE_CURVE_MIN_SPACING}"
                 )));
             }
-            if y1 < y0 || !(0.0..=1.0).contains(&y1) {
-                return Err(error(
-                    "outputs must be non-decreasing and within 0..=1".to_owned(),
-                ));
+            if y1 < y0 {
+                return Err(error("outputs must not decrease".to_owned()));
             }
         }
         Ok(())
     }
 
     /// Whether the curve changes nothing. A monotone cubic through points on
-    /// the diagonal is the diagonal.
+    /// the diagonal is the diagonal, but an end moved along it still holds the
+    /// tones beyond it.
     #[must_use]
     pub fn is_identity(&self) -> bool {
-        self.points.iter().all(|[x, y]| x == y)
+        !self.start_moved()
+            && self.points.last() == Some(&END)
+            && self.points.iter().all(|[x, y]| x == y)
     }
 
-    /// The curve on its own sRGB-encoded axes. Inputs outside `0..=1` and NaN
-    /// pass through.
+    /// Whether the first point is not at `(0, 0)`, so that negative working
+    /// samples take its output instead of passing through.
+    #[must_use]
+    pub fn start_moved(&self) -> bool {
+        self.points.first() != Some(&START)
+    }
+
+    /// The curve on its own sRGB-encoded axes. Inputs beyond an end point take
+    /// its output; NaN stays NaN.
     #[must_use]
     pub fn evaluate(&self, input: f32) -> f32 {
-        if !(0.0..=1.0).contains(&input) {
-            return input;
-        }
         monotone_spline::evaluate(&self.points, input)
     }
 
-    /// The curve on linear luminance, as the pipeline applies it. Inputs
-    /// outside `0..=1` and NaN pass through.
+    /// The curve on linear luminance, as the pipeline applies it; see the
+    /// module documentation for inputs outside `0..=1`.
     #[must_use]
     pub fn evaluate_linear(&self, input: f32) -> f32 {
-        if !(0.0..=1.0).contains(&input) {
-            return input;
-        }
-        srgb_to_linear_srgb(self.evaluate(linear_srgb_to_srgb(input)))
+        let within = |input: f32| {
+            // Encoding 1 and decoding it again gives slightly less, which would move every
+            // value above 1 of a curve that keeps white.
+            if input == 1.0 && self.evaluate(1.0) == 1.0 {
+                return 1.0;
+            }
+            srgb_to_linear_srgb(self.evaluate(linear_srgb_to_srgb(input)))
+        };
+        extend(input, self.start_moved(), within)
     }
 
     /// Where a point at `input` would go, or `None` if the curve is full or
@@ -151,46 +170,56 @@ impl ToneCurve {
     }
 
     /// The point a drag on the photo grabs at the tone `input` (on the curve's
-    /// input axis): the nearest movable point within [`TONE_CURVE_GRAB_RADIUS`],
-    /// or else a new point on the curve at `input`. `None` if the curve is full
-    /// or `input` is too close to an end point. The curve is only changed by
-    /// the point that was added; move the point with [`Self::with_point_moved`].
+    /// input axis): the nearest point between the ends within
+    /// [`TONE_CURVE_GRAB_RADIUS`], or else a new point on the curve at `input`.
+    /// An end point is only grabbed by tones beyond it, or too close to it for a
+    /// new point, because moving it moves all the tones beyond it. `None` if the
+    /// curve is full. The curve is only changed by the point that was added;
+    /// move the point with [`Self::with_point_moved`].
     #[must_use]
     pub fn with_point_grabbed(&self, input: f32) -> Option<(Self, usize)> {
         if !input.is_finite() {
             return None;
         }
         let nearest = (0..self.points.len())
-            .filter(|&index| self.is_movable(index))
+            .filter(|&index| self.is_removable(index))
             .map(|index| (index, (self.points[index][0] - input).abs()))
             .filter(|&(_, distance)| distance <= TONE_CURVE_GRAB_RADIUS)
             .min_by(|left, right| left.1.total_cmp(&right.1));
-        match nearest {
-            Some((index, _)) => Some((self.clone(), index)),
-            None => self.with_point_added(input),
+        if let Some((index, _)) = nearest {
+            return Some((self.clone(), index));
+        }
+        let last = self.points.len() - 1;
+        if input < self.points[0][0] + TONE_CURVE_MIN_SPACING {
+            Some((self.clone(), 0))
+        } else if input > self.points[last][0] - TONE_CURVE_MIN_SPACING {
+            Some((self.clone(), last))
+        } else {
+            self.with_point_added(input)
         }
     }
 
-    /// Whether the point can be moved or removed: every point but the ends.
+    /// Whether the point can be removed: every point but the ends.
     #[must_use]
-    pub fn is_movable(&self, index: usize) -> bool {
+    pub fn is_removable(&self, index: usize) -> bool {
         index > 0 && index + 1 < self.points.len()
     }
 
     /// The curve with the point at `index` moved towards `to`. It stops short
-    /// of its neighbours, so the points stay in order and the curve monotone.
-    /// The end points do not move.
+    /// of its neighbours and at the edges of the axes, so the points stay in
+    /// order and the curve monotone.
     #[must_use]
     pub fn with_point_moved(&self, index: usize, to: [f32; 2]) -> Self {
         let mut next = self.clone();
-        if !self.is_movable(index) || !to.iter().all(|value| value.is_finite()) {
+        if index >= self.points.len() || !to.iter().all(|value| value.is_finite()) {
             return next;
         }
-        let ([x0, y0], [x1, y1]) = (self.points[index - 1], self.points[index + 1]);
-        next.points[index] = [
-            to[0].clamp(x0 + TONE_CURVE_MIN_SPACING, x1 - TONE_CURVE_MIN_SPACING),
-            to[1].clamp(y0, y1),
-        ];
+        let before = index.checked_sub(1).map(|before| self.points[before]);
+        let after = self.points.get(index + 1);
+        let [x0, y0] = before.map_or(START, |[x, y]| [x + TONE_CURVE_MIN_SPACING, y]);
+        let [x1, y1] = after.map_or(END, |[x, y]| [x - TONE_CURVE_MIN_SPACING, *y]);
+        // Not `clamp`, which panics when rounding leaves no room between the neighbours.
+        next.points[index] = [to[0].min(x1).max(x0), to[1].clamp(y0, y1)];
         next
     }
 
@@ -198,10 +227,26 @@ impl ToneCurve {
     #[must_use]
     pub fn with_point_removed(&self, index: usize) -> Self {
         let mut next = self.clone();
-        if self.is_movable(index) {
+        if self.is_removable(index) {
             next.points.remove(index);
         }
         next
+    }
+}
+
+/// Continue `within`, a curve over linear `0..=1`, to all inputs. Above 1 it goes
+/// on with unit slope, so a brighter input never becomes darker. Below 0 it stays
+/// at the output of 0 if `start_moved`, and is the identity otherwise. NaN stays
+/// NaN.
+#[inline]
+fn extend(input: f32, start_moved: bool, within: impl Fn(f32) -> f32) -> f32 {
+    if input > 1.0 {
+        // In this order, a curve that keeps 1 keeps the input exactly.
+        input + (within(1.0) - 1.0)
+    } else if input < 0.0 {
+        if start_moved { within(0.0) } else { input }
+    } else {
+        within(input)
     }
 }
 
@@ -211,6 +256,7 @@ impl ToneCurve {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToneCurveLut {
     values: [f32; TONE_CURVE_LUT_SIZE],
+    start_moved: bool,
 }
 
 impl ToneCurveLut {
@@ -218,13 +264,26 @@ impl ToneCurveLut {
     pub fn new(curve: &ToneCurve) -> Self {
         let denominator = (TONE_CURVE_LUT_SIZE - 1) as f32;
         let values = std::array::from_fn(|index| curve.evaluate_linear(index as f32 / denominator));
-        Self { values }
+        Self {
+            values,
+            start_moved: curve.start_moved(),
+        }
     }
 
-    /// Evaluate with linear interpolation. Inputs outside `0..=1` pass through.
+    /// Evaluate with linear interpolation, and outside `0..=1` as
+    /// [`ToneCurve::evaluate_linear`].
+    #[inline]
     #[must_use]
     pub fn sample(&self, input: f32) -> f32 {
-        sample_lut(&self.values, input)
+        extend(input, self.start_moved, |input| {
+            sample_lut(&self.values, input)
+        })
+    }
+
+    /// The output at 0: above 0 when the curve lifts black.
+    #[must_use]
+    pub const fn black(&self) -> f32 {
+        self.values[0]
     }
 
     /// Packed samples for a GPU storage-buffer upload.
@@ -283,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn inputs_outside_the_unit_range_pass_through() {
+    fn inputs_outside_the_unit_range_pass_through_unmoved_ends() {
         let curve = s_curve();
         let lut = ToneCurveLut::new(&curve);
         for input in [-0.5, -1.0e-4, 1.0001, 4.0, f32::INFINITY] {
@@ -349,11 +408,16 @@ mod tests {
         full.push([0.99, 0.99]);
         let invalid = [
             ToneCurve { points: vec![END] },
+            ToneCurve::through(&[[0.0, 0.6], [1.0, 0.5]]),
+            ToneCurve::through(&[[0.0, -0.1]]),
             ToneCurve {
-                points: vec![[0.0, 0.1], END],
+                points: vec![[-0.1, 0.0], END],
             },
             ToneCurve {
-                points: vec![START, [1.0, 0.9]],
+                points: vec![START, [1.1, 1.0]],
+            },
+            ToneCurve {
+                points: vec![[f32::NAN, 0.0], END],
             },
             ToneCurve::through(&[[0.6, 0.5], [0.4, 0.6]]),
             ToneCurve::through(&[[0.4, 0.5], [0.405, 0.6]]),
@@ -379,7 +443,6 @@ mod tests {
         let moved = added.with_point_moved(index, [0.1, 1.0]);
         moved.validate().expect("still valid");
         assert_eq!(moved.points[index], [0.5 + TONE_CURVE_MIN_SPACING, 0.84]);
-        assert_eq!(added.with_point_moved(0, [0.2, 0.4]), added, "ends stay");
 
         let removed = added.with_point_removed(index);
         assert_eq!(removed, curve);
@@ -399,8 +462,15 @@ mod tests {
         assert_eq!(added.points.len(), curve.points.len() + 1);
         assert!((added.evaluate(0.62) - curve.evaluate(0.62)).abs() < 1.0e-6);
 
-        // The ends never move, and a full curve takes no more points.
-        assert!(curve.with_point_grabbed(0.005).is_none());
+        // Only a tone at or beyond an end point grabs it.
+        assert_eq!(curve.with_point_grabbed(0.005), Some((curve.clone(), 0)));
+        assert_eq!(curve.with_point_grabbed(1.0), Some((curve.clone(), 4)));
+        let (_, index) = curve.with_point_grabbed(0.03).expect("room for it");
+        assert_eq!(index, 1, "a new point");
+        let crushed = curve.with_point_moved(0, [0.1, 0.0]);
+        assert_eq!(crushed.with_point_grabbed(0.04), Some((crushed.clone(), 0)));
+
+        // A full curve takes no more points.
         assert!(curve.with_point_grabbed(f32::NAN).is_none());
         let crowded: Vec<_> = (1..TONE_CURVE_MAX_POINTS - 1)
             .map(|index| [index as f32 / 16.0, index as f32 / 16.0])
@@ -422,6 +492,94 @@ mod tests {
         assert_eq!(top.points[index], [0.5, 0.84]);
         let bottom = grabbed.with_point_moved(index, [0.5, -3.0]);
         assert_eq!(bottom.points[index], [0.5, 0.18]);
+    }
+
+    /// Lifted black and lowered white, moved along both axes.
+    fn faded() -> ToneCurve {
+        ToneCurve {
+            points: vec![[0.05, 0.12], [0.4, 0.42], [0.9, 0.8]],
+        }
+    }
+
+    #[test]
+    fn tones_beyond_a_moved_end_take_its_output() {
+        let curve = faded();
+        curve.validate().expect("valid");
+        assert!(!curve.is_identity());
+        assert_monotone(&curve);
+        for input in [0.0, 0.03, 0.05] {
+            assert_eq!(curve.evaluate(input), 0.12);
+        }
+        for input in [0.9, 0.95, 1.0] {
+            assert_eq!(curve.evaluate(input), 0.8);
+        }
+        assert!((curve.evaluate(0.4) - 0.42).abs() < 1.0e-6);
+        // An end on the diagonal still holds the tones beyond it.
+        let on_diagonal = ToneCurve {
+            points: vec![[0.1, 0.1], END],
+        };
+        assert!(!on_diagonal.is_identity());
+        assert_eq!(on_diagonal.evaluate(0.02), 0.1);
+    }
+
+    #[test]
+    fn values_outside_the_unit_range_follow_moved_ends_without_a_jump() {
+        let curve = faded();
+        let lut = ToneCurveLut::new(&curve);
+        let (black, white) = (srgb_to_linear_srgb(0.12), srgb_to_linear_srgb(0.8));
+        assert!((lut.black() - black).abs() < 1.0e-6);
+        for sample in
+            [&|x| curve.evaluate_linear(x), &|x| lut.sample(x)] as [&dyn Fn(f32) -> f32; 2]
+        {
+            for input in [-3.0, -0.01, 0.0] {
+                assert!((sample(input) - black).abs() < 1.0e-6, "at {input}");
+            }
+            for input in [1.0, 1.0001, 1.5, 4.0] {
+                let expected = white + input - 1.0;
+                assert!((sample(input) - expected).abs() < 1.0e-6, "at {input}");
+            }
+            let mut previous = f32::MIN;
+            for step in -200..=600 {
+                let output = sample(step as f32 / 200.0);
+                assert!(output >= previous, "falls at step {step}");
+                previous = output;
+            }
+            assert!(sample(f32::NAN).is_nan());
+        }
+        // Each end follows its own rule.
+        let lowered_white = ToneCurveLut::new(&ToneCurve::through(&[[1.0, 0.9]]));
+        assert_eq!(lowered_white.sample(-0.02), -0.02);
+        let lifted_black = ToneCurveLut::new(&ToneCurve::through(&[[0.0, 0.1]]));
+        assert_eq!(lifted_black.sample(2.5), 2.5);
+    }
+
+    #[test]
+    fn points_at_the_edges_take_the_place_of_the_ends() {
+        let curve = ToneCurve::through(&[[0.0, 0.1], [0.5, 0.5], [1.0, 0.9]]);
+        assert_eq!(curve.points, [[0.0, 0.1], [0.5, 0.5], [1.0, 0.9]]);
+    }
+
+    #[test]
+    fn ends_move_along_both_axes_up_to_their_neighbour_and_the_edges() {
+        let curve = s_curve();
+        let moved = curve
+            .with_point_moved(0, [0.05, 0.1])
+            .with_point_moved(4, [0.95, 0.9]);
+        moved.validate().expect("valid");
+        assert_eq!(moved.points[0], [0.05, 0.1]);
+        assert_eq!(moved.points[4], [0.95, 0.9]);
+        assert_eq!(moved.with_point_removed(0), moved);
+
+        let far = curve
+            .with_point_moved(0, [0.9, 0.9])
+            .with_point_moved(4, [0.1, 0.1]);
+        far.validate().expect("valid");
+        assert_eq!(far.points[0], [0.25 - TONE_CURVE_MIN_SPACING, 0.18]);
+        assert_eq!(far.points[4], [0.75 + TONE_CURVE_MIN_SPACING, 0.84]);
+        let out = curve
+            .with_point_moved(0, [-1.0, -1.0])
+            .with_point_moved(4, [2.0, 2.0]);
+        assert_eq!(out, curve);
     }
 
     #[test]

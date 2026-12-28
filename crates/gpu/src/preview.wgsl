@@ -7,9 +7,10 @@ struct PreviewParameters {
     shadows: f32,
     whites: f32,
     blacks: f32,
-    // 1 when the tone curve LUT in adjustment_tables is not the identity.
+    // Bit 0 is set when the tone curve LUT in adjustment_tables is not the identity, bit 3 when the
+    // curve's first point was moved.
     tone_curve_active: u32,
-    // Bit n is set when channel n (red, green, blue) has a curve that is not the identity.
+    // The same bits for the channel curves, shifted by n for channel n (red, green, blue).
     channel_curves_active: u32,
     // The rendition: 0 for SDR, otherwise the linear headroom of the
     // extended-range (HDR) rendition, and the OKLab lightness of a neutral at it.
@@ -429,11 +430,19 @@ const TONE_CURVE_OFFSET: u32 = 151424u;
 const CHANNEL_CURVE_OFFSET: u32 = 155520u;
 const TONE_CURVE_LUT_SIZE: u32 = 4096u;
 
-// rohditor_edit::ToneCurveLut::sample: 4096 entries over linear 0..=1, with
-// values outside that range passed through. `offset` is the LUT's first word.
-fn tone_curve_value(offset: u32, input: f32) -> f32 {
-    if input < 0.0 || input > 1.0 {
-        return input;
+// Shift from the bit of an active curve to the one for a moved first point, in
+// tone_curve_active and channel_curves_active (preview/parameters.rs).
+const CURVE_START_MOVED_SHIFT: u32 = 3u;
+
+// rohditor_edit::ToneCurveLut::sample: 4096 entries over linear 0..=1. Above 1 the curve goes on
+// from its output at 1 with unit slope; below 0 it stays at its output at 0 if the first point was
+// moved, and passes the input through otherwise. `offset` is the LUT's first word.
+fn tone_curve_value(offset: u32, input: f32, start_moved: bool) -> f32 {
+    if input > 1.0 {
+        return input + (adjustment_tables[offset + 4095u] - 1.0);
+    }
+    if input < 0.0 {
+        return select(input, adjustment_tables[offset], start_moved);
     }
     let position = input * 4095.0;
     let lower = u32(floor(position));
@@ -450,11 +459,15 @@ fn apply_tone_curve(pixel: vec3<f32>) -> vec3<f32> {
         return pixel;
     }
     let current = dot(pixel, vec3<f32>(0.2627, 0.6780, 0.0593));
-    let adjusted_luminance = tone_curve_value(TONE_CURVE_OFFSET, current);
-    if adjusted_luminance == current {
+    let start_moved = (parameters.tone_curve_active >> CURVE_START_MOVED_SHIFT) != 0u;
+    let adjusted_luminance = tone_curve_value(TONE_CURVE_OFFSET, current, start_moved);
+    let black = adjustment_tables[TONE_CURVE_OFFSET];
+    if !finite_value(current) || (black == 0.0 && adjusted_luminance == current) {
         return pixel;
     }
-    return apply_luminance_delta(pixel, current, adjusted_luminance);
+    // Lifted black is added as gray, so noise near black is not scaled up (apply_tone_curve in
+    // rohditor-core's cpu/adjustments.rs).
+    return apply_luminance_delta(pixel, current, adjusted_luminance - black) + vec3<f32>(black);
 }
 
 // rohditor_edit::ChannelCurveLuts::apply: each channel with a curve goes
@@ -469,6 +482,7 @@ fn apply_channel_curves(pixel: vec3<f32>) -> vec3<f32> {
             result[channel] = tone_curve_value(
                 CHANNEL_CURVE_OFFSET + channel * TONE_CURVE_LUT_SIZE,
                 pixel[channel],
+                (parameters.channel_curves_active & (1u << (channel + CURVE_START_MOVED_SHIFT))) != 0u,
             );
         }
     }

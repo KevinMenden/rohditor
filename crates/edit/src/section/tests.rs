@@ -251,7 +251,7 @@ fn blending_black_and_white_switches_at_half_and_moves_the_amounts() {
 }
 
 #[test]
-fn blend_moves_curve_outputs_only_when_the_inputs_match() {
+fn two_bent_curves_blend_only_when_their_inputs_match() {
     let mut base = EditRecipe::default();
     base.light.tone_curve = ToneCurve::through(&[[0.25, 0.25], [0.75, 0.75]]);
     let mut preset = EditRecipe::default();
@@ -267,6 +267,7 @@ fn blend_moves_curve_outputs_only_when_the_inputs_match() {
     assert_eq!(blended.points[1], [0.25, 0.2]);
     assert_eq!(blended.points[2], [0.75, 0.85]);
 
+    base.light.tone_curve = ToneCurve::through(&[[0.25, 0.3], [0.75, 0.75]]);
     preset.light.tone_curve = ToneCurve::through(&[[0.4, 0.6]]);
     let below = blend_sections(&base, &preset, &section, 0.4)
         .light
@@ -276,6 +277,62 @@ fn blend_moves_curve_outputs_only_when_the_inputs_match() {
         .tone_curve;
     assert_eq!(below, base.light.tone_curve);
     assert_eq!(above, preset.light.tone_curve);
+}
+
+/// The tone curve of `preset` over that of `base` at `amount`.
+fn blended_curve(base: &ToneCurve, preset: &ToneCurve, amount: f32) -> ToneCurve {
+    let recipe = |curve: &ToneCurve| {
+        let mut recipe = EditRecipe::default();
+        recipe.light.tone_curve = curve.clone();
+        recipe
+    };
+    let section = [RecipeSection::ToneCurve];
+    let blended = blend_sections(&recipe(base), &recipe(preset), &section, amount);
+    blended.validate().expect("a blend of valid curves");
+    blended.light.tone_curve
+}
+
+#[test]
+fn a_curve_blends_with_the_straight_line_at_every_amount() {
+    let straight = ToneCurve::default();
+    let curve = ToneCurve::through(&[[0.0, 0.1], [0.3, 0.2], [0.7, 0.8], [1.0, 0.9]]);
+    let weak = blended_curve(&straight, &curve, 0.4);
+    let expected = [[0.0, 0.04], [0.3, 0.26], [0.7, 0.74], [1.0, 0.96]];
+    assert_eq!(weak.points.len(), expected.len());
+    for (point, expected) in weak.points.iter().zip(expected) {
+        assert_eq!(point[0], expected[0]);
+        assert!((point[1] - expected[1]).abs() < 1.0e-6, "{weak:?}");
+    }
+    // Towards a straight preset the photo's own curve fades out.
+    let fading = blended_curve(&curve, &straight, 0.6);
+    for (point, expected) in fading.points.iter().zip(expected) {
+        assert!((point[1] - expected[1]).abs() < 1.0e-6, "{fading:?}");
+    }
+    assert_eq!(blended_curve(&straight, &curve, 0.0), straight);
+    assert_eq!(blended_curve(&straight, &curve, 1.0), curve);
+}
+
+#[test]
+fn a_weak_curve_with_ends_moved_inwards_stays_near_the_straight_line() {
+    let straight = ToneCurve::default();
+    // Sixteen points leave no room for more.
+    let full = ToneCurve {
+        points: (0..16)
+            .map(|index| 0.1 + 0.05 * index as f32)
+            .map(|x| [x, x * x])
+            .collect(),
+    };
+    let crushed = ToneCurve {
+        points: vec![[0.2, 0.0], [0.5, 0.6], [0.995, 0.9]],
+    };
+    for curve in [full, crushed] {
+        curve.validate().expect("valid");
+        for step in 0..=100 {
+            let input = step as f32 / 100.0;
+            let weak = blended_curve(&straight, &curve, 0.01).evaluate(input);
+            assert!((weak - input).abs() < 0.02, "{input} became {weak}");
+        }
+    }
 }
 
 #[test]

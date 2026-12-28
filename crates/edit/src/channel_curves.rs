@@ -5,9 +5,8 @@
 //! editing, evaluated on the sRGB-encoded axes of that channel's linear value
 //! in the working space. They apply right after the luminance curve and before
 //! the color adjustments, so a channel curve colors the tones the luminance
-//! curve has already shaped. Values outside `0..=1` pass through per channel,
-//! as for the luminance curve, which keeps HDR highlights and negative
-//! working samples.
+//! curve has already shaped. Values outside `0..=1` follow the same rules per
+//! channel as for the luminance curve, which keeps HDR highlights.
 
 use serde::{Deserialize, Serialize};
 
@@ -181,6 +180,17 @@ mod tests {
         let mut pixel = [-0.01, 2.0, 0.3];
         luts.apply(&mut pixel);
         assert_eq!(pixel, [-0.01, 2.0, 0.3]);
+    }
+
+    #[test]
+    fn a_channel_with_moved_ends_is_not_skipped() {
+        let lifted = ToneCurve::through(&[[0.0, 0.2]]);
+        let curves = ChannelCurves::default().with_curve(CurveChannel::Green, lifted);
+        let luts = ChannelCurveLuts::new(&curves).expect("not neutral");
+        let mut pixel = [0.0, -0.01, 0.0];
+        luts.apply(&mut pixel);
+        assert!(pixel[1] > 0.03, "{pixel:?}");
+        assert_eq!([pixel[0], pixel[2]], [0.0, 0.0]);
     }
 
     #[test]

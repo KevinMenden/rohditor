@@ -211,12 +211,21 @@ mod tests {
     }
 
     #[test]
-    fn a_tone_with_no_room_for_a_point_grabs_nothing() {
+    fn dragging_black_up_lifts_the_first_point() {
         let mut drag = curve_drag(0.0);
-        assert!(
-            !grab_curve(&mut drag, s_curve(), 0.001),
-            "too close to the end"
-        );
+        assert!(grab_curve(&mut drag, s_curve(), 0.001));
+        drag.moved(-50.0);
+        let lifted = curve_of(drag.edit());
+        assert_eq!(lifted.points.len(), s_curve().points.len());
+        assert_eq!(lifted.points[0], [0.0, 0.1]);
+    }
+
+    #[test]
+    fn a_full_curve_with_no_point_near_the_tone_grabs_nothing() {
+        // Fourteen points between the ends, all in the shadows.
+        let crowded: Vec<_> = (1..15).map(|index| [0.02 * index as f32; 2]).collect();
+        let mut drag = curve_drag(0.0);
+        assert!(!grab_curve(&mut drag, ToneCurve::through(&crowded), 0.7));
         drag.moved(-50.0);
         assert_eq!(drag.edit(), None);
     }

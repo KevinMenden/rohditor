@@ -27,12 +27,18 @@ pub fn match_tone_curve(
 ) -> Result<ToneCurve, ToneFitError> {
     let fit = fit_tone(photo, reference, ["photo", "reference"])?;
     let mut previous = 0.0_f32;
-    let points = CURVE_INPUTS.map(|input| {
+    // The fit keeps black and white, so the ends only move if those of `current` did.
+    let points = [&[0.0], CURVE_INPUTS.as_slice(), &[1.0]]
+        .concat()
+        .into_iter();
+    let points = points.map(|input| {
         // Rounding in the two splines must not make the curve fall.
         previous = (fit.tone.evaluate(current.evaluate(input))).clamp(previous, 1.0);
         [input, previous]
     });
-    Ok(ToneCurve::through(&points))
+    Ok(ToneCurve {
+        points: points.collect(),
+    })
 }
 
 /// How far apart the tones of two images are: the mean distance, in 8-bit display levels,
@@ -104,6 +110,23 @@ mod tests {
         let curve = match_tone_curve(&current, &photo, &reference).expect("fit");
         let after = tone_difference(&through(&unedited, &curve), &reference).expect("pixels");
         assert!(after < 2.5, "{after}");
+    }
+
+    #[test]
+    fn matching_works_through_a_faded_curve() {
+        let (unedited, reference) = (histogram(60), histogram(150));
+        let current = ToneCurve::through(&[[0.0, 0.15], [0.5, 0.5], [1.0, 0.85]]);
+        let photo = through(&unedited, &current);
+        let curve = match_tone_curve(&current, &photo, &reference).expect("fit");
+        curve.validate().expect("valid curve");
+        let after = tone_difference(&through(&unedited, &curve), &reference).expect("pixels");
+        assert!(after < 2.5, "{after}");
+        // Matched to itself, the photo keeps its lifted black and lowered white.
+        let same = match_tone_curve(&current, &photo, &photo).expect("fit");
+        for (input, kept) in [(0.0, 0.15), (1.0, 0.85)] {
+            let output = same.evaluate(input);
+            assert!((output - kept).abs() < 0.02, "{input} became {output}");
+        }
     }
 
     #[test]

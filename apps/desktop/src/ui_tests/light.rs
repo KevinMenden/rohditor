@@ -108,6 +108,41 @@ fn the_tone_curve_gets_points_that_are_dragged_and_removed() {
 
 #[test]
 #[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_ends_of_the_tone_curve_are_dragged_but_not_removed() {
+    let Some((mut harness, ..)) = opened("curve-ends") else {
+        return;
+    };
+    harness.click("section:ToneCurve");
+    // Lift black straight up, and lower white from beside its point.
+    let black = on_graph(&mut harness, [0.0, 0.0]) + point(px(2.0), px(-2.0));
+    drag(&mut harness, black, point(px(0.0), px(-27.0)));
+    let white = on_graph(&mut harness, [1.0, 1.0]) + point(px(-2.0), px(2.0));
+    drag(&mut harness, white, point(px(-9.0), px(18.0)));
+    let faded = curve_points(&mut harness);
+    assert_eq!(faded.len(), 2, "no point was added: {faded:?}");
+    let ([x0, y0], [x1, y1]) = (faded[0], faded[1]);
+    assert!(x0 == 0.0 && (0.1..0.2).contains(&y0), "{faded:?}");
+    assert!(
+        (0.9..1.0).contains(&x1) && (0.85..0.95).contains(&y1),
+        "{faded:?}"
+    );
+    harness.find("changed:ToneCurve");
+    harness.find("adjustment:CurveOutput");
+    harness.wait_until("the edited preview", settled);
+    harness.capture("tone-curve-faded");
+
+    // Neither Delete nor a double click removes an end.
+    harness.keys("delete");
+    let white = on_graph(&mut harness, faded[1]);
+    harness.press(white, 1);
+    harness.release(white);
+    harness.press(white, 2);
+    harness.release(white);
+    assert_eq!(curve_points(&mut harness), faded);
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
 fn the_channel_selector_edits_the_red_green_and_blue_curves() {
     let Some((mut harness, ..)) = opened("curve-channels") else {
         return;
@@ -129,7 +164,7 @@ fn the_channel_selector_edits_the_red_green_and_blue_curves() {
 
     // Back on RGB the graph shows the untouched luminance curve, and one undo step undoes the drag.
     harness.click("curve-channel:RGB");
-    assert_eq!(harness.lookup("curve-point:1"), None);
+    assert_eq!(harness.lookup("curve-point:2"), None);
     harness.keys("secondary-z");
     assert!(recipe(&mut harness).light.channel_curves.is_identity());
 }
