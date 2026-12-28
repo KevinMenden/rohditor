@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 
@@ -12,10 +12,12 @@ use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 use rohditor_smartpreview::encode_smart_preview;
 
+use super::folder_run::{FolderJob, FolderRun};
 use super::{RefreshError, SmartPreviews, outdated_in, store};
 use crate::luts::LutLibrary;
 use crate::noise_cache::NoiseCache;
 use crate::pipeline::session_pipeline;
+use crate::wake::WakeFn;
 
 /// A photo whose smart preview may be missing or out of date.
 struct Request {
@@ -36,13 +38,26 @@ struct FolderRequest {
 
 enum Job {
     Photo(Request),
+    /// One step of a folder that the user asked for.
+    Run(FolderJob),
     Folder(FolderRequest),
+}
+
+/// What the worker does outside the queue.
+enum Work {
+    Photo(Request, CancellationToken),
+    Run(FolderJob),
 }
 
 #[derive(Default)]
 struct Queue {
     /// Photos the user opened or edited. They go first.
     waiting: VecDeque<Request>,
+    /// Folders the user asked for as a whole. The first one goes back to the front after each
+    /// photo, so that opened photos come in between.
+    runs: VecDeque<FolderJob>,
+    /// Cancels the run whose photo is being developed.
+    active_run: Option<CancellationToken>,
     /// Folders still to be looked through.
     folders: VecDeque<FolderRequest>,
     /// What was found in the folders.
@@ -56,10 +71,12 @@ impl Queue {
     fn pop(&mut self) -> Option<Job> {
         let opened = self.waiting.pop_front().map(Job::Photo);
         opened
+            .or_else(|| self.runs.pop_front().map(Job::Run))
             .or_else(|| self.folders.pop_front().map(Job::Folder))
             .or_else(|| self.outdated.pop_front().map(Job::Photo))
     }
 
+    /// Forget everything but the folders that the user asked for.
     fn clear(&mut self) {
         self.waiting.clear();
         self.folders.clear();
@@ -90,8 +107,8 @@ impl Shared {
         Ok(writing)
     }
 
-    /// Wait for the next photo; `None` once the writer is gone.
-    fn next(&self) -> Option<(Request, CancellationToken)> {
+    /// Wait for the next photo or run; `None` once the writer is gone.
+    fn next(&self) -> Option<Work> {
         let mut queue = self.lock();
         loop {
             if queue.stopped {
@@ -102,10 +119,17 @@ impl Shared {
                 continue;
             };
             let cancellation = CancellationToken::new();
-            queue.active = Some(cancellation.clone());
             match job {
-                Job::Photo(request) => return Some((request, cancellation)),
+                Job::Photo(request) => {
+                    queue.active = Some(cancellation.clone());
+                    return Some(Work::Photo(request, cancellation));
+                }
+                Job::Run(run) => {
+                    queue.active_run = Some(run.cancellation.clone());
+                    return Some(Work::Run(run));
+                }
                 Job::Folder(request) => {
+                    queue.active = Some(cancellation.clone());
                     drop(queue);
                     let found = find_outdated(&request);
                     queue = self.lock();
@@ -210,7 +234,26 @@ impl SmartPreviewWriter {
         self.shared.changed.notify_one();
     }
 
-    /// Forget the waiting photos and folders, and stop the one being developed.
+    /// Write the missing and outdated smart previews of `folder` and all its subfolders, except those
+    /// of rejected photos. Photos given to [`Self::refresh`] still go first. Call it when the user
+    /// asks for it: [`Self::cancel_all`] does not stop it, only the returned handle does. The edits
+    /// are read from the sidecars, so save them first. `wake` is called after each event. The other
+    /// two are the editor's settings.
+    pub fn write_folder(
+        &self,
+        folder: PathBuf,
+        render_options: RenderOptions,
+        automatic_noise_reduction: bool,
+        wake: WakeFn,
+    ) -> FolderRun {
+        let (job, run) = FolderJob::new(folder, render_options, automatic_noise_reduction, wake);
+        self.shared.lock().runs.push_back(job);
+        self.shared.changed.notify_one();
+        run
+    }
+
+    /// Forget the waiting photos and folders, and stop the one being developed. A folder given to
+    /// [`Self::write_folder`] goes on.
     pub fn cancel_all(&self) {
         let mut queue = self.shared.lock();
         queue.clear();
@@ -223,7 +266,13 @@ impl SmartPreviewWriter {
     /// closing the app stays quick. Photos left out are written when they are next opened.
     pub fn shut_down(&self) {
         self.cancel_all();
-        self.shared.lock().stopped = true;
+        let mut queue = self.shared.lock();
+        queue.stopped = true;
+        queue.runs.clear();
+        if let Some(run) = &queue.active_run {
+            run.cancel();
+        }
+        drop(queue);
         self.shared.changed.notify_one();
         drop(self.shared.writing.lock());
     }
@@ -270,54 +319,87 @@ fn run(
     luts: LutLibrary,
     pipeline: impl FnOnce() -> CpuPipeline,
 ) {
-    let Some(mut next) = shared.next() else {
+    let Some(mut work) = shared.next() else {
         return;
     };
     let mut previews = SmartPreviews {
         pipeline: pipeline(),
         decoder,
-        render_options: next.0.render_options,
-        automatic_noise_reduction: next.0.automatic_noise_reduction,
+        // Set for each photo.
+        render_options: RenderOptions::default(),
+        automatic_noise_reduction: false,
         noise_cache,
         luts,
     };
     loop {
-        let (request, cancellation) = next;
-        previews.render_options = request.render_options;
-        previews.automatic_noise_reduction = request.automatic_noise_reduction;
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            threads.install(|| refresh(shared, &previews, &request, &cancellation))
-        }));
-        shared.lock().active = None;
-        let file = request.raw_file.display();
-        match result {
-            Ok(Ok(()) | Err(RefreshError::Develop(PipelineError::Cancelled))) => {}
-            Ok(Err(error)) => tracing::warn!(%file, %error, "could not write the smart preview"),
-            // One damaged photo must not end the smart previews of the others.
-            Err(_) => tracing::error!(%file, "writing the smart preview panicked"),
+        match work {
+            Work::Photo(request, cancellation) => {
+                previews.render_options = request.render_options;
+                previews.automatic_noise_reduction = request.automatic_noise_reduction;
+                let frame = request.frame.upgrade();
+                // Logged there, and tried again when the photo is next opened.
+                let _ = threads.install(|| {
+                    refresh(shared, &previews, &request.raw_file, frame, &cancellation)
+                });
+                shared.lock().active = None;
+            }
+            Work::Run(mut run) => {
+                previews.render_options = run.render_options;
+                previews.automatic_noise_reduction = run.automatic_noise_reduction;
+                let cancellation = run.cancellation.clone();
+                let more = run.step(|raw_file| {
+                    threads.install(|| refresh(shared, &previews, raw_file, None, &cancellation))
+                });
+                let mut queue = shared.lock();
+                queue.active_run = None;
+                if more {
+                    queue.runs.push_front(run);
+                }
+            }
         }
-        next = match shared.next() {
-            Some(next) => next,
+        work = match shared.next() {
+            Some(work) => work,
             None => return,
         };
     }
 }
 
+/// Bring the smart preview of `raw_file` up to date, and return whether it was written. Failures are
+/// logged. A panic is one too: a damaged photo must not end the smart previews of the others.
 fn refresh(
     shared: &Shared,
     previews: &SmartPreviews,
-    request: &Request,
+    raw_file: &Path,
+    frame: Option<Arc<RawFrame>>,
     cancellation: &CancellationToken,
-) -> Result<(), RefreshError> {
-    share_luts(shared, previews, request, cancellation)?;
-    if previews.is_current(&request.raw_file)? {
-        return Ok(());
+) -> Result<bool, RefreshError> {
+    let attempt = AssertUnwindSafe(|| try_refresh(shared, previews, raw_file, frame, cancellation));
+    let result = catch_unwind(attempt).unwrap_or(Err(RefreshError::Panicked));
+    if let Err(error) = &result
+        && !matches!(error, RefreshError::Develop(PipelineError::Cancelled))
+    {
+        tracing::warn!(file = %raw_file.display(), %error, "could not write the smart preview");
     }
-    let preview = previews.develop(&request.raw_file, request.frame.upgrade(), cancellation)?;
+    result
+}
+
+fn try_refresh(
+    shared: &Shared,
+    previews: &SmartPreviews,
+    raw_file: &Path,
+    frame: Option<Arc<RawFrame>>,
+    cancellation: &CancellationToken,
+) -> Result<bool, RefreshError> {
+    share_luts(shared, previews, raw_file, cancellation)?;
+    if previews.is_current(raw_file)? {
+        return Ok(false);
+    }
+    let preview = previews.develop(raw_file, frame, cancellation)?;
     // Before taking the lock, which closing the app waits for: this takes seconds.
     let bytes = encode_smart_preview(&preview)?;
     let _writing = shared.start_writing(cancellation)?;
-    store(&request.raw_file, &bytes)
+    store(raw_file, &bytes)?;
+    Ok(true)
 }
 
 /// Copy the LUTs of the photo. One that cannot be copied is no reason to go without the smart
@@ -325,12 +407,12 @@ fn refresh(
 fn share_luts(
     shared: &Shared,
     previews: &SmartPreviews,
-    request: &Request,
+    raw_file: &Path,
     cancellation: &CancellationToken,
 ) -> Result<(), PipelineError> {
     let _writing = shared.start_writing(cancellation)?;
-    if let Err(error) = previews.share_luts(&request.raw_file) {
-        tracing::warn!(file = %request.raw_file.display(), %error, "could not share a LUT");
+    if let Err(error) = previews.share_luts(raw_file) {
+        tracing::warn!(file = %raw_file.display(), %error, "could not share a LUT");
     }
     Ok(())
 }

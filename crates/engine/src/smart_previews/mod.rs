@@ -2,7 +2,8 @@
 //!
 //! [`SmartPreviews`] checks and writes one; the command line runs it over a folder.
 //! [`SmartPreviewWriter`] runs it in the background for the photos an interactive frontend opens
-//! and edits, and renews the outdated ones of a folder.
+//! and edits, renews the outdated ones of a folder, and writes all of a folder and its subfolders
+//! when the user asks for that ([`FolderRun`]).
 //!
 //! The LUTs of those photos are copied beside them too (**Shared LUTs**), because the phone has no
 //! other way to get them.
@@ -10,6 +11,7 @@
 //! A photo has one smart preview, which follows the edit saved in its own sidecar, because that is
 //! what the phone reads. **Virtual copies** share it.
 
+mod folder_run;
 mod writer;
 
 use std::path::{Path, PathBuf};
@@ -21,7 +23,8 @@ use rohditor_core::{
 };
 use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawError, RawFrame};
-use rohditor_sidecar::{PhotoId, SidecarError, list_copies, load_recipe};
+use rohditor_sidecar::marks::PickFlag;
+use rohditor_sidecar::{PhotoId, SidecarError, list_copies, load_marks, load_recipe};
 use rohditor_smartpreview::{
     FORMAT_VERSION, SMART_PREVIEW_SUFFIX, SmartPreview, SmartPreviewError, encode_smart_preview,
     read_smart_preview_metadata, smart_preview_path, write_smart_preview_bytes,
@@ -31,6 +34,7 @@ use thiserror::Error;
 use crate::luts::LutLibrary;
 use crate::noise_cache::{NoiseCache, noise_profile};
 
+pub use folder_run::{FolderEvent, FolderPhotos, FolderRun, FolderSummary, photos_below};
 pub use writer::SmartPreviewWriter;
 
 /// Why a smart preview could not be brought up to date. An older file then stays.
@@ -48,6 +52,8 @@ pub enum RefreshError {
     Lut { name: String, reason: String },
     #[error(transparent)]
     File(#[from] SmartPreviewError),
+    #[error("it stopped unexpectedly")]
+    Panicked,
 }
 
 /// Checks and writes smart previews with settings that are not part of a recipe.
@@ -168,6 +174,13 @@ impl SmartPreviews {
             .noise_reduction
             .chroma
     }
+}
+
+/// Whether culling dropped the photo. Writing the smart previews of a whole folder leaves those out.
+/// Its **Virtual copies** do not count: the smart preview belongs to the photo itself.
+#[must_use]
+pub fn is_rejected(raw_file: &Path) -> bool {
+    load_marks(&PhotoId::original(raw_file)).is_ok_and(|marks| marks.flag == PickFlag::Rejected)
 }
 
 /// Write the encoded smart preview of `raw_file`.

@@ -30,6 +30,7 @@
 - [Merge photos](library/merge-photos.md)
 - [Export](library/export.md)
 - [Batch export](library/batch-export.md)
+- [From a shoot to your phone](library/phone.md)
 
 # AI agents
 

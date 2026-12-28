@@ -12,10 +12,13 @@ use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
 use rohditor_lut::shared_lut_path;
 use rohditor_raw::{RawDecoder, RawError, RawFrame, RawSession, SourceIdentity};
-use rohditor_sidecar::{PhotoId, create_copy, save_recipe};
+use rohditor_sidecar::marks::PickFlag;
+use rohditor_sidecar::{PhotoId, create_copy, save_recipe, update_marks};
 use rohditor_smartpreview::{FORMAT_VERSION, read_smart_preview_metadata, smart_preview_path};
 
-use super::{SmartPreviewWriter, SmartPreviews, outdated_in};
+use super::{
+    FolderEvent, FolderRun, FolderSummary, SmartPreviewWriter, SmartPreviews, outdated_in,
+};
 use crate::coordinator::test_support::{PathDecoder, sized_frame};
 use crate::coordinator::{RenderCoordinator, WorkerEvent};
 use crate::document::PreviewTicket;
@@ -444,4 +447,138 @@ fn the_folder_shown_last_is_renewed_first() {
         earlier.join("b.ARW"),
     ];
     assert_eq!(rest, expected);
+}
+
+/// Wait for the end of `run`. Returns the progress reported on the way too.
+fn finish(run: &FolderRun) -> (Vec<(usize, usize)>, Result<FolderSummary, String>) {
+    let mut progress = Vec::new();
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        for event in run.try_events() {
+            match event {
+                FolderEvent::Progress { done, total } => progress.push((done, total)),
+                FolderEvent::Finished(result) => return (progress, result),
+            }
+        }
+        assert!(Instant::now() < deadline, "the run did not end");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn has_smart_preview(raw_file: &Path) -> bool {
+    smart_preview_path(raw_file).expect("path").exists()
+}
+
+/// Empty RAW files `names` below `folder`, whose subfolders are made too.
+fn write_raws<const N: usize>(folder: &Path, names: [&str; N]) -> [PathBuf; N] {
+    names.map(|name| {
+        let raw_file = folder.join(name);
+        std::fs::create_dir_all(raw_file.parent().expect("a folder")).expect("photo folder");
+        std::fs::write(&raw_file, "RAW").expect("write the RAW");
+        raw_file
+    })
+}
+
+#[test]
+fn a_folder_is_written_with_its_subfolders_but_without_rejected_photos() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let names = [
+        "a.ARW",
+        "rejected.ARW",
+        "damaged.ARW",
+        "day 2/b.ARW",
+        "day 10/night/c.ARW",
+    ];
+    let photos = write_raws(folder.path(), names);
+    let [a, rejected, damaged, b, c] = &photos;
+    let old = write_current(rejected);
+    make_outdated(rejected);
+    let kept = std::fs::read(&old).expect("read");
+    update_marks(&PhotoId::original(rejected), |mut marks| {
+        marks.flag = PickFlag::Rejected;
+        marks
+    })
+    .expect("reject");
+
+    let mut decoder = PathDecoder::default();
+    for photo in [a, rejected, b, c] {
+        decoder = decoder.with(photo.to_str().expect("UTF-8 path"), frame());
+    }
+    let writer = writer(decoder);
+    let run = |writer: &SmartPreviewWriter| {
+        let folder = folder.path().to_owned();
+        finish(&writer.write_folder(folder, options(), true, crate::wake::noop()))
+    };
+    let (progress, summary) = run(&writer);
+    let summary = summary.expect("the folder can be read");
+    assert_eq!(progress, [(0, 5), (1, 5), (2, 5), (3, 5), (4, 5), (5, 5)]);
+    assert_eq!((summary.written, summary.up_to_date), (3, 0));
+    assert_eq!((summary.rejected, summary.failed.len()), (1, 1));
+    assert_eq!(&summary.failed[0].0, damaged);
+    assert!(!summary.cancelled);
+    assert!([a, b, c].into_iter().all(|photo| has_smart_preview(photo)));
+    assert_eq!(std::fs::read(&old).expect("read"), kept);
+
+    // Nothing is written twice.
+    let (_, again) = run(&writer);
+    let again = again.expect("the folder can be read");
+    assert_eq!((again.written, again.up_to_date), (0, 3));
+
+    let gone = folder.path().join("gone");
+    let run = writer.write_folder(gone, options(), true, crate::wake::noop());
+    assert!(finish(&run).1.is_err());
+}
+
+#[test]
+fn opened_photos_go_before_the_rest_of_a_folder_and_a_cancelled_one_can_go_on() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let trip = folder.path().join("trip");
+    let [a, b, c] = write_raws(&trip, ["a.ARW", "b.ARW", "c.ARW"]);
+    let opened = folder.path().join("opened.ARW");
+    let (decoder, starts, release) = gated_decoder();
+    let writer = writer(decoder);
+    let started = || starts.recv_timeout(TIMEOUT).expect("a job started");
+    let go_on = || release.send(()).expect("release a job");
+
+    let run = writer.write_folder(trip.clone(), options(), true, crate::wake::noop());
+    assert_eq!(started(), a);
+    // Turning the setting off must not stop it.
+    writer.cancel_all();
+    writer.refresh(opened.clone(), None, options(), true);
+    go_on();
+    assert_eq!(started(), opened);
+    go_on();
+    assert_eq!(started(), b);
+    run.cancel();
+    go_on();
+    let (_, summary) = finish(&run);
+    let summary = summary.expect("the folder can be read");
+    assert!(summary.cancelled);
+    assert_eq!((summary.done(), summary.total), (1, 3));
+    assert!(has_smart_preview(&a) && !has_smart_preview(&b));
+
+    let run = writer.write_folder(trip, options(), true, crate::wake::noop());
+    assert_eq!(started(), b);
+    go_on();
+    assert_eq!(started(), c);
+    go_on();
+    let summary = finish(&run).1.expect("the folder can be read");
+    assert_eq!((summary.written, summary.up_to_date), (2, 1));
+    assert!(!summary.cancelled);
+}
+
+#[test]
+fn shutting_down_stops_a_folder() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let [a, _] = write_raws(folder.path(), ["a.ARW", "b.ARW"]);
+    let (decoder, starts, release) = gated_decoder();
+    let writer = writer(decoder);
+    let path = folder.path().to_owned();
+    let _run = writer.write_folder(path, options(), true, crate::wake::noop());
+    assert_eq!(starts.recv_timeout(TIMEOUT), Ok(a.clone()));
+    writer.shut_down();
+    release.send(()).expect("release the job");
+    // The decoder goes away with the worker.
+    assert!(starts.recv_timeout(TIMEOUT).is_err());
+    assert!(!has_smart_preview(&a));
 }

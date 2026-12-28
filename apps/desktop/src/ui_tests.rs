@@ -38,6 +38,7 @@ mod rating;
 mod retouch;
 mod search;
 mod settings;
+mod smart_previews;
 mod snapshots;
 mod viewport;
 

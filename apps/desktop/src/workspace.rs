@@ -13,6 +13,7 @@ mod notifications;
 mod peek;
 mod plugin_commands;
 mod retouch;
+mod smart_previews;
 mod tools;
 mod views;
 mod window_controls;
@@ -49,7 +50,7 @@ use crate::actions::{
     StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
     ToggleAgentPanel, ToggleBlackAndWhite, ToggleClipping, ToggleCommandPalette, ToggleComparison,
     ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom,
-    ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT, ZoomToFit,
+    ToggleLinkedZoom, Undo, WORKSPACE_CONTEXT, WriteSmartPreviews, WriteSmartPreviewsOf, ZoomToFit,
 };
 use crate::agent::AgentBridge;
 use crate::library::Library;
@@ -679,6 +680,12 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &RebuildIndex, _, cx| {
                 this.library.update(cx, Library::rebuild_index);
+            }))
+            .on_action(cx.listener(|this, _: &WriteSmartPreviews, _, cx| {
+                this.write_smart_previews(None, cx);
+            }))
+            .on_action(cx.listener(|this, action: &WriteSmartPreviewsOf, _, cx| {
+                this.write_smart_previews(Some(action.0.clone()), cx);
             }))
             .on_action(cx.listener(|this, _: &ZoomToFit, _, cx| {
                 this.viewport.update(cx, Viewport::zoom_to_fit);

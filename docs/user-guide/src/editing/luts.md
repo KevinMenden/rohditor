@@ -26,9 +26,8 @@ are shown and exported without it. Import the same file again to get the look ba
 
 ## In the phone app
 
-With **Write smart previews** on in the [settings](../reference/settings.md), Rohditor also copies
-the LUT of each photo you open next to it, as a `.rohlut` file. The phone app downloads and applies
-it. Until it arrives, a note under the photo names it. You cannot change the LUT on the phone.
+When Rohditor writes the smart preview of a photo [for the phone](../library/phone.md), it also
+copies its LUT next to it, as a `.rohlut` file. The phone app downloads and applies it. Until it arrives, a note under the photo names it. You cannot change the LUT on the phone.
 Removing a LUT on the computer leaves these copies, so the phone keeps applying it.
 
 ## Tips
