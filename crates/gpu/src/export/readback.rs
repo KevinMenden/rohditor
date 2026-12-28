@@ -121,80 +121,24 @@ impl Samples {
 }
 
 impl GpuExportProcessor {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn read_bands_with_pipeline(
-        &self,
-        width: usize,
-        height: usize,
-        band_output: BandOutput,
-        color_space: DisplayColorSpace,
-        dithering: DitherMode,
-        cancellation: &CancellationToken,
-        output: &wgpu::Buffer,
-        staging: &wgpu::Buffer,
-        band_parameters: &wgpu::Buffer,
-        pipeline: &wgpu::ComputePipeline,
-        bindings: &[(u32, &wgpu::BindGroup)],
-        coverage: &mut BandCoverage,
-    ) -> Result<BandImage, GpuPreviewError> {
-        self.read_bands_with(
-            width,
-            height,
-            band_output,
-            color_space,
-            cancellation,
-            output,
-            staging,
-            |encoder, first, rows, maximum| {
-                let words = [
-                    first,
-                    rows,
-                    maximum,
-                    u32::from(dithering == DitherMode::Ordered8x8),
-                ];
-                self.processor
-                    .queue
-                    .write_buffer(band_parameters, 0, bytemuck::cast_slice(&words));
-                coverage.write_rows(
-                    &self.processor.queue,
-                    &self.processor.parameters,
-                    first,
-                    rows,
-                );
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("rohditor export color band"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(pipeline);
-                for (index, bindings) in bindings {
-                    pass.set_bind_group(*index, *bindings, &[]);
-                }
-                pass.dispatch_workgroups(
-                    (width as u32).div_ceil(WORKGROUP_EDGE),
-                    rows.div_ceil(WORKGROUP_EDGE),
-                    1,
-                );
-                Ok(())
-            },
-        )
-    }
-
-    /// Run `record` for each band of output rows to fill `output` with the
+    /// Run `record` for each band of an image's rows to fill `output` with the
     /// band's 32-bit samples (integer codes, or f32 bits for the extended
     /// rendition), read them back through `staging`, and assemble the image.
     /// Only one band is in flight at a time.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn read_bands_with(
+    pub(super) fn read_bands(
         &self,
-        width: usize,
-        height: usize,
-        band_output: BandOutput,
-        color_space: DisplayColorSpace,
-        cancellation: &CancellationToken,
+        pass: &ResidentPass<'_>,
+        (width, height): (usize, usize),
         output: &wgpu::Buffer,
         staging: &wgpu::Buffer,
         mut record: impl FnMut(&mut wgpu::CommandEncoder, u32, u32, u32) -> Result<(), GpuPreviewError>,
     ) -> Result<BandImage, GpuPreviewError> {
+        let PassOutput {
+            band: band_output,
+            color_space,
+            ..
+        } = pass.output;
+        let cancellation = pass.cancellation;
         let count = width
             .checked_mul(height)
             .and_then(|n| n.checked_mul(3))

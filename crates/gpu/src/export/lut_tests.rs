@@ -77,9 +77,13 @@ fn lut_exports_match_the_cpu_in_both_renditions() {
                     &full,
                     &recipe,
                     options.output_policy,
-                    BandOutput::Extended { headroom: HEADROOM },
-                    DitherMode::None,
-                    (size, None, ExportColorSpace::Srgb.display()),
+                    PassOutput {
+                        band: BandOutput::Extended { headroom: HEADROOM },
+                        dithering: DitherMode::None,
+                        size,
+                        sharpening: None,
+                        color_space: ExportColorSpace::Srgb.display(),
+                    },
                     &token,
                     metrics,
                 )

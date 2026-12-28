@@ -67,9 +67,13 @@ pub(crate) fn render_from_cpu_sensor_stages(
         &full,
         recipe,
         options.render.output_policy,
-        BandOutput::Display(depth),
-        DitherMode::None,
-        (OutputSize::Original, None, DisplayColorSpace::SRGB),
+        PassOutput {
+            band: BandOutput::Display(depth),
+            dithering: DitherMode::None,
+            size: OutputSize::Original,
+            sharpening: None,
+            color_space: DisplayColorSpace::SRGB,
+        },
         &token,
         metrics,
     )
