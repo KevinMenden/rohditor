@@ -230,6 +230,24 @@ void main() {
     expect(rust.opened.every((photo) => photo.isDisposed), isTrue);
   });
 
+  testWidgets('going back while a finger drags it only closes the viewer', (
+    tester,
+  ) async {
+    await library(tester);
+    await open(tester, 1);
+    final finger = await tester.startGesture(picture(tester).center);
+    for (var step = 0; step < 8; step++) {
+      await finger.moveBy(const Offset(0, 20));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(ViewerPage), findsNothing);
+    expect(find.text('Library'), findsOneWidget);
+  });
+
   testWidgets('a flick closes it, but not while zoomed in or editing', (
     tester,
   ) async {

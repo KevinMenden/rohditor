@@ -318,6 +318,8 @@ class _ViewerPageState extends State<ViewerPage>
   Future<void> _endDragAway(Offset velocity, Offset direction) async {
     if (!_dragging) return;
     _dragging = false;
+    // The page may close already, as by the back button, which also ends the gesture.
+    if (!ModalRoute.of(context)!.isCurrent) return;
     if (_flight.closes(velocity, direction)) {
       return Navigator.of(context).pop();
     }
