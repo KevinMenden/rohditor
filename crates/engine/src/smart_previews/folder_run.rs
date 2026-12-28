@@ -183,6 +183,8 @@ impl FolderJob {
             Ok(found) => {
                 self.summary.total = found.photos.len();
                 self.summary.unreadable_folders = found.unreadable_folders;
+                // The list may then be cut short, also to nothing.
+                self.summary.cancelled = self.cancellation.is_cancelled();
                 self.waiting = Some(found.photos.into_iter());
                 self.report_progress();
                 true
@@ -204,7 +206,7 @@ impl FolderJob {
 
     fn finish(&mut self) -> bool {
         // A cancel after the last photo changed nothing.
-        self.summary.cancelled =
+        self.summary.cancelled |=
             self.cancellation.is_cancelled() && self.summary.done() < self.summary.total;
         let summary = std::mem::take(&mut self.summary);
         self.events.send(FolderEvent::Finished(Ok(summary)));

@@ -568,6 +568,24 @@ fn opened_photos_go_before_the_rest_of_a_folder_and_a_cancelled_one_can_go_on() 
 }
 
 #[test]
+fn a_folder_cancelled_before_its_photos_are_found_counts_as_cancelled() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let trip = folder.path().join("trip");
+    let [photo] = write_raws(&trip, ["day/a.ARW"]);
+    let (decoder, starts, release) = gated_decoder();
+    let writer = writer(decoder);
+    writer.refresh(folder.path().join("opened.ARW"), None, options(), true);
+    starts.recv_timeout(TIMEOUT).expect("a job started");
+
+    let run = writer.write_folder(trip, options(), true, crate::wake::noop());
+    run.cancel();
+    release.send(()).expect("release the job");
+    let summary = finish(&run).1.expect("the folder can be read");
+    assert!(summary.cancelled);
+    assert!(!has_smart_preview(&photo));
+}
+
+#[test]
 fn shutting_down_stops_a_folder() {
     let folder = tempfile::tempdir().expect("scratch folder");
     let [a, _] = write_raws(folder.path(), ["a.ARW", "b.ARW"]);
