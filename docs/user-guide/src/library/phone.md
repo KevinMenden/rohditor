@@ -29,7 +29,8 @@ The phone app needs OneDrive. Between computers, any sync app will do.
 - The cross in the status bar cancels. Choose **Write Smart Previews** again to go on where it
   stopped: photos that are up to date are skipped.
 - Point at the result in the status bar to see which photos failed, and why.
-- The phone app shows the photos directly in the folder you choose, not those in its subfolders.
+- The phone app downloads the folder you choose with all its subfolders, but for now shows only
+  the photos directly in it.
 - Turn on **Write smart previews** in the [settings](../reference/settings.md) to keep the photos you
   open and edit up to date. Without it, do step 3 again after a change such as noise reduction.
 - On the command line: `rohditor-cli smart-preview --recursive FOLDER`.

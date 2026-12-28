@@ -22,9 +22,9 @@ struct UploadSession {
 }
 
 impl OneDrive {
-    /// Upload a new file. The reply is a conflict if there is one with this name.
-    pub(super) fn upload_new(&self, name: &str, contents: &[u8]) -> Result<Reply, StorageError> {
-        let file = self.url_by_name(name);
+    /// Upload a new file. The reply is a conflict if there is one at this path.
+    pub(super) fn upload_new(&self, path: &str, contents: &[u8]) -> Result<Reply, StorageError> {
+        let file = self.url_by_path(path);
         if contents.len() > FRAGMENT {
             let url = format!("{file}/createUploadSession");
             return self.upload_large(Call::new(Method::POST, &url), "fail", contents);

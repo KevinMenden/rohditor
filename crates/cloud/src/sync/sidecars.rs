@@ -9,16 +9,23 @@ use rohditor_sidecar::{
     parse_conflict_copy_name, replace_sidecar,
 };
 
+use super::changes::Listed;
+use super::fetch::{PARALLEL_READS, read_all};
+use super::local::{folder_of, join, name_of};
 use super::{
     LatestChanges, Run, SkipReason, Skipped, SyncError, is_cleared, is_removable, local_sidecars,
     read_file,
 };
 use crate::file_kind::FileKind;
 use crate::state::SyncedSidecar;
-use crate::storage::{ItemId, RemoteItem, StorageError, VersionTag};
+use crate::storage::{ItemId, RemoteFile, StorageError, VersionTag};
 
 /// How often to push one sidecar while other devices keep changing it.
 const MAX_ATTEMPTS: usize = 5;
+
+/// How many sidecars are read before they are applied: whole rounds of parallel reads, and few
+/// enough that a sync that is stopped early has done some.
+const BATCH: usize = 3 * PARALLEL_READS;
 
 /// How pulling one sidecar ended.
 enum Pulled {
@@ -33,29 +40,55 @@ impl Run<'_> {
         &mut self,
         changes: &LatestChanges,
     ) -> Result<(), SyncError> {
-        let present: Vec<&RemoteItem> = (changes.values().flatten())
-            .filter(|item| FileKind::of(&item.name).is_some_and(FileKind::is_two_way))
+        let two_way =
+            |item: &Listed| FileKind::of_path(&item.path).is_some_and(FileKind::is_two_way);
+        let present: Vec<&Listed> = (changes.values().flatten())
+            .filter(|item| two_way(item))
             .collect();
         // Deletions come before renames, which may reuse a name that a deletion frees.
         self.adopt_replaced(changes, &present);
-        let is_gone = |item: &Option<RemoteItem>| {
-            let kind = item.as_ref().and_then(|item| FileKind::of(&item.name));
-            !kind.is_some_and(FileKind::is_two_way)
-        };
+        let is_gone = |item: &Option<Listed>| !item.as_ref().is_some_and(two_way);
         for (id, _) in changes.iter().filter(|(_, item)| is_gone(item)) {
             self.check_cancelled()?;
             self.remove_deleted(id)?;
         }
         self.rename_sidecars(&present)?;
-        for item in present {
-            self.check_cancelled()?;
-            let synced = self.state.sidecars.get(&item.id);
+        self.carry_new_sidecars(changes)?;
+        self.pull_all(&present)
+    }
+
+    /// Pull what is new or changed, a batch at a time, so that a sync that is stopped early has
+    /// still done some.
+    fn pull_all(&mut self, present: &[&Listed]) -> Result<(), SyncError> {
+        let changed: Vec<&Listed> = (present.iter().copied())
             // The change may be our own push.
-            if synced.is_some_and(|synced| synced.version == item.version) {
-                continue;
+            .filter(|item| {
+                let synced = self.state.sidecars.get(&item.id);
+                synced.is_none_or(|synced| synced.version != item.version)
+            })
+            .collect();
+        for batch in changed.chunks(BATCH) {
+            self.check_cancelled()?;
+            let ids: Vec<&ItemId> = batch.iter().map(|item| &item.id).collect();
+            let files = read_all(self.target.storage, &ids, self.cancelled);
+            let mut failure = None;
+            for (item, file) in batch.iter().zip(files) {
+                self.check_cancelled()?;
+                match file {
+                    // Those that came are kept, and then the sync fails.
+                    Some(Err(error)) if !matches!(error, StorageError::NotFound) => {
+                        failure.get_or_insert(error);
+                    }
+                    Some(file) => {
+                        if let Pulled::Damaged = self.apply_pulled(&item.id, &item.path, file)? {
+                            self.skip(&item.path, SkipReason::DamagedInCloud);
+                        }
+                    }
+                    None => {}
+                }
             }
-            if let Pulled::Damaged = self.pull(&item.id, &item.name)? {
-                self.skip(&item.name, SkipReason::DamagedInCloud);
+            if let Some(error) = failure {
+                return Err(error.into());
             }
         }
         Ok(())
@@ -68,7 +101,7 @@ impl Run<'_> {
             self.state
                 .sidecars
                 .values()
-                .map(|synced| synced.name.clone()),
+                .map(|synced| synced.path.clone()),
         );
         let first_new = self.report.conflict_copies.len();
         for name in &names {
@@ -83,28 +116,32 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Rename the local files of the sidecars that were renamed in the cloud.
-    fn rename_sidecars(&mut self, present: &[&RemoteItem]) -> Result<(), SyncError> {
+    /// Move the local files of the sidecars that were renamed or moved in the cloud.
+    fn rename_sidecars(&mut self, present: &[&Listed]) -> Result<(), SyncError> {
         let mut unplaced = Vec::new();
         for item in present {
-            let renamed = self.state.sidecars.get(&item.id);
-            let Some(synced) = renamed.filter(|synced| synced.name != item.name) else {
+            let Some(synced) = self.state.sidecars.get_mut(&item.id) else {
                 continue;
             };
-            let (old_path, base) = (self.path(&synced.name), synced.base.clone());
+            synced.folder.clone_from(&item.folder);
+            if synced.path == item.path {
+                continue;
+            }
+            let (old_path, base) = (synced.path.clone(), synced.base.clone());
+            let old_path = self.path(&old_path);
             if let Some(local) = read_file(&old_path)? {
-                if !replace_sidecar(&self.path(&item.name), None, Some(&local))? {
-                    // The new name is taken, perhaps by a file that is about to be renamed too.
+                if !replace_sidecar(&self.path(&item.path), None, Some(&local))? {
+                    // The new path is taken, perhaps by a file that is about to be renamed too.
                     if local != base {
-                        self.keep_conflict_copy(&item.name, &local)?;
+                        self.keep_conflict_copy(&item.path, &local)?;
                     }
-                    unplaced.push((&item.name, base));
+                    unplaced.push((&item.path, base));
                 }
                 // If the app has just changed the old file, it stays and is pushed as a new one.
                 replace_sidecar(&old_path, Some(&local), None)?;
             }
             if let Some(synced) = self.state.sidecars.get_mut(&item.id) {
-                synced.name.clone_from(&item.name);
+                synced.path.clone_from(&item.path);
             }
         }
         for (name, contents) in unplaced {
@@ -125,15 +162,12 @@ impl Run<'_> {
 
     /// Some programs save a file by writing a new one in place of the old, which gives it a new id.
     /// It is still the same sidecar, with the same base.
-    fn adopt_replaced(&mut self, changes: &LatestChanges, present: &[&RemoteItem]) {
+    fn adopt_replaced(&mut self, changes: &LatestChanges, present: &[&Listed]) {
         for item in present {
             if self.state.sidecars.contains_key(&item.id) {
                 continue;
             }
-            let replaced = self
-                .state
-                .sidecar_named(&item.name)
-                .map(|(id, _)| id.clone());
+            let replaced = self.state.sidecar_at(&item.path).map(|(id, _)| id.clone());
             if let Some(old_id) = replaced
                 && changes.get(&old_id).is_some_and(Option::is_none)
                 && let Some(synced) = self.state.sidecars.remove(&old_id)
@@ -149,13 +183,13 @@ impl Run<'_> {
         let Some(synced) = self.state.sidecars.get(id) else {
             return Ok(());
         };
-        let path = self.path(&synced.name);
+        let path = self.path(&synced.path);
         // Again if the app writes the file at the same moment.
         while let Some(local) = read_file(&path)? {
             let result = if local == synced.base {
                 None
             } else if is_cleared(synced) && is_sidecar(&local) {
-                Some(merge(&synced.name, Some(&synced.base), &local, EMPTY_SIDECAR).bytes)
+                Some(merge(&synced.path, Some(&synced.base), &local, EMPTY_SIDECAR).bytes)
             } else {
                 Some(local.clone())
             };
@@ -163,7 +197,7 @@ impl Run<'_> {
                 break;
             }
             if replace_sidecar(&path, Some(&local), result.as_deref())? {
-                self.report.pulled.push(synced.name.clone());
+                self.report.pulled.push(synced.path.clone());
                 break;
             }
         }
@@ -173,7 +207,18 @@ impl Run<'_> {
 
     /// Bring the cloud's version of a sidecar here, merged with what changed here since the base.
     fn pull(&mut self, id: &ItemId, name: &str) -> Result<Pulled, SyncError> {
-        let remote = match self.target.storage.read(id) {
+        let remote = self.target.storage.read(id);
+        self.apply_pulled(id, name, remote)
+    }
+
+    /// Like [`Self::pull`], with the file as it was read.
+    fn apply_pulled(
+        &mut self,
+        id: &ItemId,
+        name: &str,
+        remote: Result<RemoteFile, StorageError>,
+    ) -> Result<Pulled, SyncError> {
+        let remote = match remote {
             Err(StorageError::NotFound) => {
                 self.remove_deleted(id)?;
                 return Ok(Pulled::Done);
@@ -188,6 +233,7 @@ impl Run<'_> {
         {
             // Only the version is new, so what was changed here still stands, also a removal.
             synced.version = remote.version;
+            synced.folder = remote.parent;
             return Ok(Pulled::Done);
         }
         let path = self.path(name);
@@ -231,7 +277,8 @@ impl Run<'_> {
         let known = self.state.sidecars.insert(
             id.clone(),
             SyncedSidecar {
-                name: name.to_owned(),
+                path: name.to_owned(),
+                folder: remote.parent,
                 version: remote.version,
                 base: remote.contents,
             },
@@ -264,7 +311,7 @@ impl Run<'_> {
     fn try_push(&mut self, name: &str) -> Result<Option<ItemId>, SyncError> {
         let storage = self.target.storage;
         let path = self.path(name);
-        let known = self.state.sidecar_named(name);
+        let known = self.state.sidecar_at(name);
         let known = known.map(|(id, synced)| (id.clone(), synced.clone()));
         let Some(local) = read_file(&path)? else {
             let Some((id, synced)) = known else {
@@ -300,7 +347,7 @@ impl Run<'_> {
         if let Some((id, synced)) = known {
             match storage.replace(&id, &synced.version, &local) {
                 Ok(version) => {
-                    self.pushed(id, name, version, local);
+                    self.pushed(id, name, synced.folder, version, local);
                     return Ok(None);
                 }
                 Err(StorageError::PreconditionFailed) => return Ok(Some(id)),
@@ -314,7 +361,7 @@ impl Run<'_> {
         }
         match storage.create(name, &local) {
             Ok(item) => {
-                self.pushed(item.id, name, item.version, local);
+                self.pushed(item.id, name, item.parent, item.version, local);
                 Ok(None)
             }
             Err(StorageError::NameTaken { id }) => Ok(Some(id)),
@@ -322,11 +369,18 @@ impl Run<'_> {
         }
     }
 
-    fn pushed(&mut self, id: ItemId, name: &str, version: VersionTag, base: Vec<u8>) {
-        self.report.pushed.push(name.to_owned());
-        let name = name.to_owned();
+    fn pushed(
+        &mut self,
+        id: ItemId,
+        path: &str,
+        folder: Option<ItemId>,
+        version: VersionTag,
+        base: Vec<u8>,
+    ) {
+        self.report.pushed.push(path.to_owned());
         let synced = SyncedSidecar {
-            name,
+            path: path.to_owned(),
+            folder,
             version,
             base,
         };
@@ -334,12 +388,18 @@ impl Run<'_> {
         self.save_state();
     }
 
-    /// Keep the losing version of the file `name` beside it, before the winner is written there. The
-    /// next push sends it to the cloud too.
-    fn keep_conflict_copy(&mut self, name: &str, losing: &[u8]) -> Result<(), SyncError> {
+    /// Keep the losing version of the file at `path` beside it, before the winner is written there.
+    /// The next push sends it to the cloud too.
+    pub(super) fn keep_conflict_copy(
+        &mut self,
+        path: &str,
+        losing: &[u8],
+    ) -> Result<(), SyncError> {
         // A conflict copy that clashes with another device's is one more copy of the same photo.
+        let name = name_of(path);
         let sidecar = parse_conflict_copy_name(name).unwrap_or_else(|| name.to_owned());
-        let (sidecar, replaced) = (self.path(&sidecar), self.path(name));
+        let folder = folder_of(path);
+        let (sidecar, replaced) = (self.path(folder).join(sidecar), self.path(path));
         let paths = (1..).map_while(|n| conflict_copy_path(&sidecar, self.target.device, n));
         for path in paths.filter(|path| *path != replaced) {
             // An interrupted sync may have kept it already.
@@ -348,7 +408,7 @@ impl Run<'_> {
             }
             if replace_sidecar(&path, None, Some(losing))? {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                self.report.conflict_copies.push(name.into_owned());
+                self.report.conflict_copies.push(join(folder, &name));
                 break;
             }
         }
@@ -366,12 +426,12 @@ impl Run<'_> {
 
 /// Whether a file may go to the other side. A damaged sidecar may not, but a conflict copy may be
 /// one: it is only kept, never merged.
-fn is_acceptable(name: &str, contents: &[u8]) -> bool {
-    FileKind::of(name) == Some(FileKind::ConflictCopy) || is_sidecar(contents)
+fn is_acceptable(path: &str, contents: &[u8]) -> bool {
+    FileKind::of_path(path) == Some(FileKind::ConflictCopy) || is_sidecar(contents)
 }
 
-fn merge(name: &str, base: Option<&[u8]>, local: &[u8], remote: &[u8]) -> MergedSidecar {
-    if FileKind::of(name) == Some(FileKind::ConflictCopy) {
+fn merge(path: &str, base: Option<&[u8]>, local: &[u8], remote: &[u8]) -> MergedSidecar {
+    if FileKind::of_path(path) == Some(FileKind::ConflictCopy) {
         // Two devices with the same name each made one.
         return MergedSidecar {
             bytes: remote.to_vec(),

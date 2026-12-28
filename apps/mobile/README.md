@@ -2,8 +2,8 @@
 
 A Flutter app whose image work happens in Rust (`rohditor-mobile` in `rust/`). It shows the photos
 of a folder with their edits, and one of them at a time to zoom into, edit lightly and share to other
-apps, with a swipe or the filmstrip to the next. It syncs them with a folder in OneDrive, also while
-it is not open.
+apps, with a swipe or the filmstrip to the next. It syncs them with a folder in OneDrive and its
+subfolders, also while it is not open.
 
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the
 rest of Rohditor.
