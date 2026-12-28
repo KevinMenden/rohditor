@@ -58,7 +58,6 @@ pub struct ReconstructedPreview {
     pub(super) decoded_raw_bytes: usize,
     pub(super) normalized_mosaic_bytes: usize,
     pub(super) highlight_scratch_bytes: usize,
-    pub(super) resample_intermediate_bytes: usize,
     pub(super) preparation_peak_bytes: usize,
 }
 
@@ -102,7 +101,6 @@ impl ReconstructedPreview {
             decoded_raw_bytes: description.decoded_raw_bytes,
             normalized_mosaic_bytes: 0,
             highlight_scratch_bytes: 0,
-            resample_intermediate_bytes: 0,
             preparation_peak_bytes: description.decoded_raw_bytes.saturating_add(image_bytes),
             image,
         })
@@ -237,11 +235,6 @@ impl ReconstructedPreview {
     }
 
     #[must_use]
-    pub const fn resample_intermediate_bytes(&self) -> usize {
-        self.resample_intermediate_bytes
-    }
-
-    #[must_use]
     pub const fn highlight_scratch_bytes(&self) -> usize {
         self.highlight_scratch_bytes
     }
@@ -307,7 +300,6 @@ pub struct DemosaicedBase {
     pub(super) decoded_raw_bytes: usize,
     pub(super) normalized_mosaic_bytes: usize,
     pub(super) highlight_scratch_bytes: usize,
-    pub(super) resample_intermediate_bytes: usize,
     pub(super) preparation_peak_bytes: usize,
 }
 
@@ -388,11 +380,6 @@ impl DemosaicedBase {
     #[must_use]
     pub const fn normalized_mosaic_bytes(&self) -> usize {
         self.normalized_mosaic_bytes
-    }
-
-    #[must_use]
-    pub const fn resample_intermediate_bytes(&self) -> usize {
-        self.resample_intermediate_bytes
     }
 
     #[must_use]
@@ -613,7 +600,6 @@ pub(super) fn prepare_demosaiced_preview_owned(
         decoded_raw_bytes: reconstructed.decoded_raw_bytes,
         normalized_mosaic_bytes: reconstructed.normalized_mosaic_bytes,
         highlight_scratch_bytes: reconstructed.highlight_scratch_bytes,
-        resample_intermediate_bytes: reconstructed.resample_intermediate_bytes,
         preparation_peak_bytes: reconstructed.preparation_peak_bytes,
     })
 }
@@ -716,7 +702,6 @@ pub(super) fn prepare_base(
         decoded_raw_bytes: buffers.decoded_raw,
         normalized_mosaic_bytes: buffers.normalized_mosaic,
         highlight_scratch_bytes: buffers.highlight_scratch,
-        resample_intermediate_bytes: 0,
         preparation_peak_bytes,
     })
 }

@@ -686,14 +686,6 @@ pub(super) fn complete_camera_source(
 
     let (target_width, target_height) = description.target_dimensions;
     let unchanged_dimensions = source_width == target_width && source_height == target_height;
-    let resample_intermediate_bytes = if unchanged_dimensions {
-        0
-    } else {
-        target_width
-            .checked_mul(source_height)
-            .and_then(|pixels| pixels.checked_mul(3 * size_of::<f32>()))
-            .ok_or_else(|| dimension_overflow(target_width, source_height))?
-    };
     let reduced_linear_bytes = target_width
         .checked_mul(target_height)
         .and_then(|pixels| pixels.checked_mul(3 * size_of::<f32>()))
@@ -713,8 +705,8 @@ pub(super) fn complete_camera_source(
     };
     let mut preparation_peak_bytes = buffers.peak()?;
     if !unchanged_dimensions {
-        preparation_peak_bytes = preparation_peak_bytes
-            .max(buffers.reduction_peak(resample_intermediate_bytes, reduced_linear_bytes)?);
+        preparation_peak_bytes =
+            preparation_peak_bytes.max(buffers.reduction_peak(reduced_linear_bytes)?);
     }
     validate_working_set(preparation_peak_bytes)?;
 
@@ -763,7 +755,6 @@ pub(super) fn complete_camera_source(
         decoded_raw_bytes,
         normalized_mosaic_bytes,
         highlight_scratch_bytes,
-        resample_intermediate_bytes,
         preparation_peak_bytes,
     })
 }

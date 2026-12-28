@@ -51,7 +51,6 @@ fn synthetic_pipeline_is_identical_with_one_and_multiple_rayon_threads()
     assert!(single.image.data().iter().any(|value| *value > 0));
     assert_eq!(single.memory.decoded_raw_bytes, 96);
     assert_eq!(single.memory.normalized_mosaic_bytes, 96);
-    assert_eq!(single.memory.resample_intermediate_bytes, 0);
     assert_eq!(single.memory.linear_rgb_bytes, 288);
     assert_eq!(single.memory.display_rgb_bytes, 72);
     assert_eq!(single.memory.estimated_peak_bytes, 480);
@@ -386,11 +385,10 @@ fn preview_pipeline_reconstructs_full_crop_before_area_reduction() -> Result<(),
     // The recommended crop is 6x4 and the fixture is rotated 270 degrees.
     assert_eq!((result.image.width(), result.image.height()), (2, 3));
     assert_eq!(result.memory.normalized_mosaic_bytes, 96);
-    assert_eq!(result.memory.resample_intermediate_bytes, 144);
     assert_eq!(result.memory.linear_rgb_bytes, 72);
     assert_eq!(result.memory.display_rgb_bytes, 18);
     assert_eq!(result.memory.decoded_raw_bytes, 96);
-    assert_eq!(result.memory.estimated_peak_bytes, 528);
+    assert_eq!(result.memory.estimated_peak_bytes, 480);
     Ok(())
 }
 
@@ -772,7 +770,6 @@ fn source_scale_preview_matches_full_output_dimensions_and_is_cancellable()
         &CancellationToken::new(),
     )?;
     assert_eq!((rendered.image.width(), rendered.image.height()), (4, 6));
-    assert_eq!(rendered.memory.resample_intermediate_bytes, 0);
 
     let cancellation = CancellationToken::new();
     cancellation.cancel();

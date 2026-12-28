@@ -1,5 +1,5 @@
 use rayon::prelude::*;
-use rohditor_image::{LinearRgbImage, LinearRgbSpace, allocate_zeroed_f32};
+use rohditor_image::{LinearRgbImage, allocate_zeroed_f32};
 
 use crate::{CancellationToken, PipelineError};
 
@@ -242,15 +242,11 @@ pub(crate) fn resize_area_with_plan_cancellable(
     if (image.width(), image.height()) == plan.target_dimensions() {
         return Ok(image);
     }
-    let intermediate = reduce_columns(&image, plan, cancellation)?;
-    let space = image.space();
-    // Free the source before the second pass allocates the output.
-    drop(image);
-    reduce_rows(intermediate, space, plan, cancellation)
+    reduce_area(&image, plan, cancellation)
 }
 
 /// [`resize_area_with_plan_cancellable`] for a caller that keeps its image, such as a cached
-/// base. Same result; the source stays alive during the second pass.
+/// base.
 pub(crate) fn resize_area_borrowed_cancellable(
     image: &LinearRgbImage<f32>,
     plan: &AreaReductionPlan,
@@ -261,8 +257,7 @@ pub(crate) fn resize_area_borrowed_cancellable(
     if (image.width(), image.height()) == plan.target_dimensions() {
         return Ok(image.clone());
     }
-    let intermediate = reduce_columns(image, plan, cancellation)?;
-    reduce_rows(intermediate, image.space(), plan, cancellation)
+    reduce_area(image, plan, cancellation)
 }
 
 fn check_plan_matches(
@@ -281,91 +276,83 @@ fn check_plan_matches(
     }
 }
 
-/// First pass: reduce every source row to the target width.
-fn reduce_columns(
+/// Reduce `image` to the target size of `plan`, which must match it.
+///
+/// Each output row first sums its source rows into one full-width line, then reduces that line's
+/// columns. The line is reused, so a thread only ever touches a few source rows at a time and no
+/// intermediate image is needed.
+fn reduce_area(
     image: &LinearRgbImage<f32>,
-    plan: &AreaReductionPlan,
-    cancellation: &CancellationToken,
-) -> Result<Vec<f32>, PipelineError> {
-    let source_height = image.height();
-    let (target_width, _) = plan.target_dimensions();
-    let intermediate_stride = target_width.checked_mul(3).ok_or_else(|| {
-        invalid_dimensions(target_width, source_height, 0, "RGB stride overflowed")
-    })?;
-    let intermediate_elements =
-        intermediate_stride
-            .checked_mul(source_height)
-            .ok_or_else(|| {
-                invalid_dimensions(
-                    target_width,
-                    source_height,
-                    intermediate_stride,
-                    "horizontal area-filter buffer overflowed",
-                )
-            })?;
-    let mut intermediate = allocate_zeroed_f32(intermediate_elements)?;
-    intermediate
-        .par_chunks_mut(intermediate_stride)
-        .enumerate()
-        .try_for_each(|(source_y, output_row)| -> Result<(), PipelineError> {
-            cancellation.checkpoint()?;
-            let source_row_start = source_y * image.row_stride();
-            for (target_x, destination) in output_row.as_chunks_mut::<3>().0.iter_mut().enumerate()
-            {
-                let sample = plan.horizontal.samples[target_x];
-                for (offset, &weight) in plan.horizontal.weights_for(sample).iter().enumerate() {
-                    let source_x = sample.first + offset;
-                    let source_start = source_row_start + source_x * 3;
-                    for (channel, destination) in destination.iter_mut().enumerate() {
-                        *destination += image.data()[source_start + channel] * weight;
-                    }
-                }
-            }
-            Ok(())
-        })?;
-    cancellation.checkpoint()?;
-    Ok(intermediate)
-}
-
-/// Second pass: reduce the columns-reduced rows to the target height.
-fn reduce_rows(
-    intermediate: Vec<f32>,
-    space: LinearRgbSpace,
     plan: &AreaReductionPlan,
     cancellation: &CancellationToken,
 ) -> Result<LinearRgbImage<f32>, PipelineError> {
     let (target_width, target_height) = plan.target_dimensions();
-    let intermediate_stride = target_width * 3;
-    let output_stride = intermediate_stride;
+    let output_stride = target_width.checked_mul(3).ok_or_else(|| {
+        invalid_dimensions(target_width, target_height, 0, "RGB stride overflowed")
+    })?;
     let output_elements = output_stride.checked_mul(target_height).ok_or_else(|| {
         invalid_dimensions(
             target_width,
             target_height,
             output_stride,
-            "vertical area-filter buffer overflowed",
+            "area-filter output buffer overflowed",
         )
     })?;
     let mut output = allocate_zeroed_f32(output_elements)?;
+    // Without the padding a source row may have. The image's own size check covers the product.
+    let line_length = image.width() * 3;
     output
         .par_chunks_mut(output_stride)
-        .enumerate()
-        .try_for_each(|(target_y, output_row)| -> Result<(), PipelineError> {
-            cancellation.checkpoint()?;
-            let sample = plan.vertical.samples[target_y];
-            for (offset, &weight) in plan.vertical.weights_for(sample).iter().enumerate() {
-                let source_y = sample.first + offset;
-                let source_row = &intermediate
-                    [source_y * intermediate_stride..(source_y + 1) * intermediate_stride];
-                for (destination, &source) in output_row.iter_mut().zip(source_row) {
-                    *destination += source * weight;
-                }
-            }
-            Ok(())
-        })?;
+        .zip(&plan.vertical.samples)
+        .try_for_each_init(
+            || vec![0.0_f32; line_length],
+            |line, (output_row, &sample)| -> Result<(), PipelineError> {
+                cancellation.checkpoint()?;
+                sum_source_rows(image, sample.first, plan.vertical.weights_for(sample), line);
+                reduce_line(line, &plan.horizontal, output_row);
+                Ok(())
+            },
+        )?;
     cancellation.checkpoint()?;
 
-    LinearRgbImage::new(target_width, target_height, output_stride, space, output)
-        .map_err(Into::into)
+    LinearRgbImage::new(
+        target_width,
+        target_height,
+        output_stride,
+        image.space(),
+        output,
+    )
+    .map_err(Into::into)
+}
+
+/// Overwrite `line` with the weighted sum of the source rows from `first_row` on.
+fn sum_source_rows(
+    image: &LinearRgbImage<f32>,
+    first_row: usize,
+    weights: &[f32],
+    line: &mut [f32],
+) {
+    line.fill(0.0);
+    let rows = image.data().chunks(image.row_stride()).skip(first_row);
+    for (row, &weight) in rows.zip(weights) {
+        for (sum, &source) in line.iter_mut().zip(row) {
+            *sum += source * weight;
+        }
+    }
+}
+
+/// Reduce the columns of one RGB `line` into the zeroed `output_row`.
+fn reduce_line(line: &[f32], axis: &AreaReductionAxis, output_row: &mut [f32]) {
+    let source = line.as_chunks::<3>().0;
+    let destinations = output_row.as_chunks_mut::<3>().0;
+    for (destination, &sample) in destinations.iter_mut().zip(&axis.samples) {
+        let pixels = &source[sample.first..sample.first + sample.weight_count];
+        for (pixel, &weight) in pixels.iter().zip(axis.weights_for(sample)) {
+            for (sum, &channel) in destination.iter_mut().zip(pixel) {
+                *sum += channel * weight;
+            }
+        }
+    }
 }
 
 fn area_axis_fingerprint(
@@ -459,6 +446,43 @@ mod tests {
             for (actual, expected) in pixel.iter().zip([0.25, -0.5, 1.5]) {
                 assert!((actual - expected).abs() <= 2.0e-7);
             }
+        }
+    }
+
+    /// A source with padded rows, against each destination pixel's overlap integral summed directly.
+    #[test]
+    fn asymmetric_padded_reduction_matches_a_direct_overlap_sum() {
+        let (width, height, stride) = (11, 7, 11 * 3 + 2);
+        let data: Vec<f32> = (0..stride * height)
+            .map(|index| (index * 37 % 101) as f32 / 50.0 - 0.5)
+            .collect();
+        let image = LinearRgbImage::new(width, height, stride, LinearRgbSpace::CameraNative, data)
+            .expect("valid source");
+        let plan = AreaReductionPlan::new(width, height, 4, 3).expect("valid plan");
+        let reduced = resize_area_borrowed_cancellable(&image, &plan, &CancellationToken::new())
+            .expect("valid reduction");
+
+        let overlap = |source: usize, target: usize, scale: f64| {
+            let left = (target as f64 * scale).max(source as f64);
+            let right = ((target + 1) as f64 * scale).min((source + 1) as f64);
+            (right - left).max(0.0) / scale
+        };
+        for (y, x, channel) in
+            (0..3).flat_map(|y| (0..4).flat_map(move |x| (0..3).map(move |c| (y, x, c))))
+        {
+            let mut expected = 0.0;
+            for source_y in 0..height {
+                for source_x in 0..width {
+                    expected += f64::from(image.data()[source_y * stride + source_x * 3 + channel])
+                        * overlap(source_x, x, 11.0 / 4.0)
+                        * overlap(source_y, y, 7.0 / 3.0);
+                }
+            }
+            let actual = f64::from(reduced.data()[y * reduced.row_stride() + x * 3 + channel]);
+            assert!(
+                (actual - expected).abs() <= 1.0e-6,
+                "({x}, {y}) channel {channel}: {actual} vs {expected}"
+            );
         }
     }
 

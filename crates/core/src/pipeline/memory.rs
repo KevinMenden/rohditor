@@ -18,9 +18,8 @@ pub struct MemoryEstimate {
     pub detail_scratch_bytes: usize,
     pub optics_output_bytes: usize,
     pub optics_scratch_bytes: usize,
-    pub resample_intermediate_bytes: usize,
     pub linear_rgb_bytes: usize,
-    /// Cropped, horizontal-pass and resized linear buffers of an export resize.
+    /// Cropped and resized linear buffers of an export resize.
     pub export_resize_bytes: usize,
     pub display_rgb_bytes: usize,
     /// Prepared mask layers, their tone tables and per-thread alpha rows.
@@ -87,7 +86,6 @@ pub(super) fn memory_estimate(
         .ok_or_else(|| dimension_overflow(width, height))?;
     let decoded_raw_bytes = base.decoded_raw_bytes;
     let normalized_mosaic_bytes = base.normalized_mosaic_bytes;
-    let resample_intermediate_bytes = base.resample_intermediate_bytes;
     let linear_rgb_bytes = pixels
         .checked_mul(3)
         .and_then(|elements| elements.checked_mul(size_of::<f32>()))
@@ -129,7 +127,6 @@ pub(super) fn memory_estimate(
         detail_scratch_bytes: base.detail_scratch_bytes,
         optics_output_bytes: base.optics_output_bytes,
         optics_scratch_bytes: base.optics_scratch_bytes,
-        resample_intermediate_bytes,
         linear_rgb_bytes,
         export_resize_bytes,
         display_rgb_bytes,
@@ -224,11 +221,11 @@ pub(super) fn validate_preview_working_set(
     let full_linear_bytes = full_pixels
         .checked_mul(3 * size_of::<f32>())
         .ok_or_else(|| dimension_overflow(full_width, full_height))?;
-    let (target_width, _) = preview_dimensions(full_width, full_height, max_long_edge)?;
-    let intermediate_bytes = target_width
-        .checked_mul(full_height)
+    let (target_width, target_height) = preview_dimensions(full_width, full_height, max_long_edge)?;
+    let reduced_bytes = target_width
+        .checked_mul(target_height)
         .and_then(|pixels| pixels.checked_mul(3 * size_of::<f32>()))
-        .ok_or_else(|| dimension_overflow(target_width, full_height))?;
+        .ok_or_else(|| dimension_overflow(target_width, target_height))?;
     let highlight_scratch_bytes =
         highlight_scratch_bytes(highlight_method, full_width, full_height)?;
     let demosaic_peak = normalized_bytes
@@ -249,15 +246,15 @@ pub(super) fn validate_preview_working_set(
         .checked_add(full_linear_bytes)
         .and_then(|bytes| bytes.checked_add(optics_scratch_bytes))
         .ok_or_else(|| dimension_overflow(full_width, full_height))?;
-    let horizontal_peak = full_linear_bytes
-        .checked_add(intermediate_bytes)
+    let reduction_peak = full_linear_bytes
+        .checked_add(reduced_bytes)
         .ok_or_else(|| dimension_overflow(full_width, full_height))?;
     let conservative_peak = decoded_raw_bytes
         .checked_add(
             demosaic_peak
                 .max(highlight_peak)
                 .max(optics_peak)
-                .max(horizontal_peak),
+                .max(reduction_peak),
         )
         .ok_or_else(|| dimension_overflow(full_width, full_height))?;
     validate_working_set(conservative_peak)
@@ -296,7 +293,7 @@ impl SpatialWork {
             (true, false) => live(&[image, optics_scratch])?,
             (true, true) => live(&[plane, optics_scratch])?,
         };
-        // The passes of a reduction are at most as large as its source.
+        // A reduced image is at most as large as its source.
         let reduction = if reduces { image } else { 0 };
         Ok(Self {
             bytes: optics_bytes.max(defringe_scratch).max(reduction),
@@ -358,23 +355,17 @@ impl DevelopmentBuffers {
         Ok(self.peak()?.max(conservative_optics))
     }
 
-    /// The peak of reducing the linear image to a preview: a horizontal pass
-    /// into `intermediate` bytes while the optics buffers are still alive,
-    /// then a vertical pass into `reduced` bytes.
-    pub(super) fn reduction_peak(
-        &self,
-        intermediate: usize,
-        reduced: usize,
-    ) -> Result<usize, PipelineError> {
-        let horizontal = live(&[
+    /// The peak of reducing the linear image to a preview of `reduced` bytes
+    /// while the optics buffers are still alive. The one source line each
+    /// thread sums into is too small to count.
+    pub(super) fn reduction_peak(&self, reduced: usize) -> Result<usize, PipelineError> {
+        live(&[
             self.decoded_raw,
             self.linear,
             self.optics_output,
             self.optics_scratch,
-            intermediate,
-        ])?;
-        let vertical = live(&[self.decoded_raw, intermediate, reduced])?;
-        Ok(horizontal.max(vertical))
+            reduced,
+        ])
     }
 }
 
@@ -436,7 +427,6 @@ mod tests {
     const RAW: usize = 6_000 * 4_000 * 2;
     const MOSAIC: usize = 6_000 * 4_000 * 4;
     const LINEAR: usize = 6_000 * 4_000 * 12;
-    const INTERMEDIATE: usize = 3_000 * 4_000 * 12;
     const REDUCED: usize = 3_000 * 2_000 * 12;
 
     fn buffers(highlight: usize, optics: (usize, usize), detail: usize) -> DevelopmentBuffers {
@@ -451,15 +441,15 @@ mod tests {
         }
     }
 
-    // The expected numbers are the ones the base and preview preparations
-    // computed before they shared `DevelopmentBuffers`.
+    // The expected `base_peak` and `peak` numbers are the ones the base and
+    // preview preparations computed before they shared `DevelopmentBuffers`.
     #[test]
     fn peaks_of_a_6000_by_4000_frame_with_optics() -> Result<(), PipelineError> {
         let buffers = buffers(0, (LINEAR, 24_000_000), 0);
         assert_eq!(buffers.base_peak()?, 744_000_000);
         assert_eq!(buffers.peak()?, 648_000_000);
-        let reduction = buffers.reduction_peak(INTERMEDIATE, REDUCED)?;
-        assert_eq!(buffers.peak()?.max(reduction), 792_000_000);
+        let reduction = buffers.reduction_peak(REDUCED)?;
+        assert_eq!(buffers.peak()?.max(reduction), 720_000_000);
         Ok(())
     }
 
@@ -469,8 +459,8 @@ mod tests {
         let buffers = buffers(600_000_000, (0, 0), 500_000_000);
         assert_eq!(buffers.base_peak()?, 836_000_000);
         assert_eq!(buffers.peak()?, 836_000_000);
-        let reduction = buffers.reduction_peak(INTERMEDIATE, REDUCED)?;
-        assert_eq!(reduction, 480_000_000);
+        let reduction = buffers.reduction_peak(REDUCED)?;
+        assert_eq!(reduction, 408_000_000);
         Ok(())
     }
 
@@ -516,8 +506,8 @@ mod tests {
 
     #[test]
     fn sharpening_a_resized_export_needs_no_more_than_the_resize() -> Result<(), PipelineError> {
-        // The linear image, its copy, the horizontal pass and the result.
-        let resized = 576_000_000 + 576_000_000 + 288_000_000 + 144_000_000;
+        // The linear image, its copy and the result.
+        let resized = 576_000_000 + 576_000_000 + 144_000_000;
         for sharpening in [false, true] {
             let buffers = output((8_000, 6_000), (4_000, 3_000), sharpening);
             assert_eq!(buffers.peak()?, resized);

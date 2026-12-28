@@ -10,16 +10,13 @@ use rohditor_image::{LinearRgbImage, Orientation, allocate_zeroed_f32};
 use crate::resample::{AreaReductionPlan, resize_area_with_plan_cancellable};
 use crate::{CancellationToken, OutputGeometry, PipelineError};
 
-/// Bytes the resize needs beyond the source image: the cropped copy, the
-/// horizontal-pass buffer, and the resized result. `None` on overflow.
+/// Bytes the resize needs beyond the source image: the cropped copy and the
+/// resized result. `None` on overflow.
 pub(crate) fn resize_bytes(cropped: (usize, usize), target: (usize, usize)) -> Option<usize> {
     let f32_rgb = 3 * size_of::<f32>();
     let cropped_bytes = cropped.0.checked_mul(cropped.1)?.checked_mul(f32_rgb)?;
-    let intermediate = target.0.checked_mul(cropped.1)?.checked_mul(f32_rgb)?;
     let resized = target.0.checked_mul(target.1)?.checked_mul(f32_rgb)?;
-    cropped_bytes
-        .checked_add(intermediate)?
-        .checked_add(resized)
+    cropped_bytes.checked_add(resized)
 }
 
 /// The image an export of size `target` encodes, and the geometry to encode it with.
