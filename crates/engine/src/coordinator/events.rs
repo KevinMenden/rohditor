@@ -263,6 +263,44 @@ pub enum WorkerEvent {
     },
 }
 
+impl WorkerEvent {
+    /// The document the event is about; `None` when it is about the worker itself.
+    pub fn document_id(&self) -> Option<u64> {
+        match self {
+            Self::Progress { document_id, .. }
+            | Self::MetadataReady { document_id, .. }
+            | Self::LensProfilesReady { document_id, .. }
+            | Self::PlaceholderReady { document_id, .. }
+            | Self::RawReady { document_id, .. }
+            | Self::RetouchSourceFound { document_id, .. }
+            | Self::CommandFinished { document_id, .. }
+            | Self::NoiseProfileReady { document_id, .. }
+            | Self::CameraLookReady { document_id, .. }
+            | Self::ExportReady { document_id, .. }
+            | Self::NeuralDemosaicReady { document_id }
+            | Self::Warning { document_id, .. }
+            | Self::PluginFault { document_id, .. }
+            | Self::Failed { document_id, .. } => Some(*document_id),
+            Self::PreviewReady { ticket, .. }
+            | Self::GpuUploadReady { ticket, .. }
+            | Self::GpuSpatialFailed { ticket, .. }
+            | Self::WhiteBalanceSampleReady { ticket, .. }
+            | Self::WhiteBalanceSampleFailed { ticket, .. }
+            | Self::ColorMixerSampled { ticket, .. }
+            | Self::ToneSampled { ticket, .. }
+            | Self::ColorRangeSampleReady { ticket, .. }
+            | Self::ColorRangeSampleFailed { ticket, .. }
+            | Self::MaskOverlayReady { ticket, .. }
+            | Self::MaskOverlayFailed { ticket, .. }
+            | Self::HeadroomOverlayReady { ticket, .. }
+            | Self::HeadroomOverlayFailed { ticket, .. }
+            | Self::MaskProxyReady { ticket, .. }
+            | Self::MaskProxyFailed { ticket, .. } => Some(ticket.document_id),
+            Self::WorkerStopped { .. } => None,
+        }
+    }
+}
+
 /// The events every worker job reports besides its result: progress and failure.
 impl EventSink<WorkerEvent> {
     pub(super) fn progress(

@@ -4,12 +4,8 @@
 //! and hands it the answers of the render worker and of the mask service. The panel shows
 //! [`Session::ai_mask_status`].
 
-use std::sync::Arc;
-
 use gpui::Context;
-use rohditor_core::MaskProxy;
 use rohditor_edit::AiMaskKind;
-use rohditor_engine::document::PreviewTicket;
 use rohditor_engine::open_document::{AiMaskStatus, AiMaskTarget};
 
 use super::Session;
@@ -49,23 +45,6 @@ impl Session {
             document.dismiss_ai_mask_status();
         }
         cx.notify();
-    }
-
-    /// The render worker made the image the model looks at.
-    pub(super) fn ai_mask_proxy_ready(&mut self, ticket: PreviewTicket, proxy: Arc<MaskProxy>) {
-        if let Some(document) = self.document.as_mut()
-            && document.id == ticket.document_id
-        {
-            document.ai_mask_proxy_ready(ticket, proxy, &self.masks);
-        }
-    }
-
-    pub(super) fn ai_mask_proxy_failed(&mut self, ticket: PreviewTicket, message: String) {
-        if let Some(document) = self.document.as_mut()
-            && document.id == ticket.document_id
-        {
-            document.ai_mask_proxy_failed(ticket, message);
-        }
     }
 
     /// Hand what the mask service reported to the document, which ignores what it does not

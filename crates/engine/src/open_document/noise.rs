@@ -137,7 +137,7 @@ impl OpenDocument {
     /// The RAW frame arrived: apply the stored estimate of a new photo, if there is one. Call
     /// it before the first preview is queued, so that preview already has the default noise
     /// reduction.
-    pub fn use_cached_noise_estimate(
+    pub(super) fn use_cached_noise_estimate(
         &mut self,
         coordinator: &RenderCoordinator,
         render_options: RenderOptions,
@@ -184,7 +184,10 @@ impl OpenDocument {
 
     /// Record a finished estimate and apply it as its purpose asks. Returns
     /// whether the recipe changed, so the caller must queue a preview.
-    pub fn noise_profile_ready(&mut self, result: Result<Option<NoiseProfile>, String>) -> bool {
+    pub(super) fn noise_profile_ready(
+        &mut self,
+        result: Result<Option<NoiseProfile>, String>,
+    ) -> bool {
         let NoiseStage::Pending(purpose) = self.noise.stage else {
             return false;
         };

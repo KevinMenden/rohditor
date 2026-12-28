@@ -1,8 +1,7 @@
 //! The Masks tool: what the panel and the pointer on the photo change.
 
 use gpui::Context;
-use rohditor_edit::ColorSample;
-use rohditor_engine::document::{EditSession, PreviewTicket};
+use rohditor_engine::document::EditSession;
 use rohditor_engine::tools::{ColorPick, MaskAction, MaskPointerEvents, MaskToolSession, ToolView};
 
 use super::Session;
@@ -68,24 +67,6 @@ impl Session {
             document.pick_color_range(&self.renderer.coordinator, pick, position, options);
         }
         self.tick(cx);
-    }
-
-    pub(super) fn mask_color_picked(
-        &mut self,
-        ticket: PreviewTicket,
-        pick: ColorPick,
-        sample: Result<ColorSample, String>,
-    ) {
-        let changed = self
-            .document
-            .as_mut()
-            .filter(|document| document.id == ticket.document_id)
-            .is_some_and(|document| {
-                document.color_range_picked(self.tool.masks_mut(), ticket, pick, sample)
-            });
-        if changed {
-            self.queue_preview();
-        }
     }
 
     /// Stop drawing a new shape. Returns whether one was being drawn.
