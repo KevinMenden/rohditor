@@ -13,7 +13,7 @@ use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::settings::{self, AppSettings};
-use rohditor_engine::smart_previews::{RefreshError, SmartPreviews};
+use rohditor_engine::smart_previews::{RefreshError, SmartPreviews, is_rejected, photos_below};
 use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::RawlerDecoder;
 
@@ -22,7 +22,7 @@ use super::plugin::PluginsDirArgs;
 use super::values::CliDemosaic;
 
 /// Write a smart preview (`<name>.rohsmart`) beside every RAW file of a folder that has none, or
-/// whose saved edit changed in a way that needs a new one. Subfolders are left out.
+/// whose saved edit changed in a way that needs a new one. Rejected photos are skipped.
 ///
 /// The LUTs of the photos are copied into the folder too, for the phone app.
 ///
@@ -31,6 +31,10 @@ use super::values::CliDemosaic;
 pub(super) struct SmartPreviewArguments {
     #[arg(value_name = "FOLDER")]
     folder: PathBuf,
+
+    /// Include the photos in all subfolders.
+    #[arg(long)]
+    recursive: bool,
 
     /// Also rewrite the smart previews that are up to date.
     #[arg(long)]
@@ -46,7 +50,14 @@ pub(super) struct SmartPreviewArguments {
 }
 
 pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
-    let files = list_folder(&arguments.folder)?.files;
+    let mut unreadable = 0;
+    let files = if arguments.recursive {
+        let found = photos_below(&arguments.folder, &CancellationToken::new())?;
+        unreadable = found.unreadable_folders;
+        found.photos
+    } else {
+        list_folder(&arguments.folder)?.files
+    };
     if files.is_empty() {
         bail!("no supported RAW files in {}", arguments.folder.display());
     }
@@ -66,26 +77,36 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
         luts: LutLibrary::new(directories.config.as_deref()),
     };
 
-    let (mut written, mut current, mut failed) = (0, 0, 0);
+    let (mut written, mut current, mut rejected, mut failed) = (0, 0, 0, 0);
     let total = files.len();
     for (index, file) in files.iter().enumerate() {
-        let outcome = match refresh(&previews, file, arguments.force) {
-            Ok(true) => {
+        let result = (!is_rejected(file)).then(|| refresh(&previews, file, arguments.force));
+        let outcome = match result {
+            None => {
+                rejected += 1;
+                "skipped, because it is rejected:".to_owned()
+            }
+            Some(Ok(true)) => {
                 written += 1;
                 "wrote the smart preview of".to_owned()
             }
-            Ok(false) => {
+            Some(Ok(false)) => {
                 current += 1;
                 "up to date:".to_owned()
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 failed += 1;
                 format!("FAILED ({error})")
             }
         };
         eprintln!("[{}/{total}] {outcome} {}", index + 1, file.display());
     }
-    eprintln!("Wrote {written}, up to date {current}, failed {failed} of {total} photos.");
+    eprintln!(
+        "Wrote {written}, up to date {current}, rejected {rejected}, failed {failed} of {total} photos."
+    );
+    if unreadable > 0 {
+        bail!("{unreadable} subfolders could not be read");
+    }
     if failed > 0 {
         bail!("{failed} of {total} photos failed");
     }

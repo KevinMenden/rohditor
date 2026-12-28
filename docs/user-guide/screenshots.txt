@@ -232,3 +232,9 @@ install-plugin auto-exposure.zip
 keys secondary-shift-p
 keys p l u g i n
 shot plugin-commands
+
+keys escape
+click button:toggle-files
+keys g
+rightclick folder:Photos
+shot phone

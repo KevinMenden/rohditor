@@ -5,12 +5,12 @@ mod row;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    App, Context, Entity, FocusHandle, IntoElement, MouseButton, Pixels, Point, Render, Role,
-    ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, uniform_list,
+    Action as _, App, Context, Entity, FocusHandle, IntoElement, MouseButton, Pixels, Point,
+    Render, Role, ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
 use rohditor_engine::catalog::folder_tree::{TreeNavigation, TreeRowKind};
 
-use crate::actions::{OpenFolder, RefreshFolders};
+use crate::actions::{OpenFolder, RefreshFolders, WriteSmartPreviewsOf};
 use crate::library::Library;
 use crate::panels::photo_menu::{
     add_to_album, export_selection, merge_photos, paste_settings, path_entries, sync_settings,
@@ -134,6 +134,10 @@ impl FileTreePanel {
         entries.extend(path_entries(path));
         if matches!(kind, TreeRowKind::Folder { .. }) {
             entries.push(MenuEntry::command(RefreshFolders));
+            let write = WriteSmartPreviewsOf(path.to_owned());
+            entries.push(MenuEntry::new("Write Smart Previews", move |window, cx| {
+                window.dispatch_action(write.boxed_clone(), cx);
+            }));
         }
         let roots = self.library.read(cx).tree().roots();
         if let Some(root) = roots.iter().find(|root| *root == path).cloned() {

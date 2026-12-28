@@ -9,7 +9,8 @@ use rohditor_core::unedited_recipe;
 use rohditor_edit::HighlightMethod;
 use rohditor_image::{BayerPattern, MosaicImage};
 use rohditor_reference::dng;
-use rohditor_sidecar::{PhotoId, save_recipe};
+use rohditor_sidecar::marks::PickFlag;
+use rohditor_sidecar::{PhotoId, save_recipe, update_marks};
 use rohditor_smartpreview::{read_smart_preview, smart_preview_path};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -54,7 +55,10 @@ fn only_missing_and_outdated_smart_previews_are_written() -> TestResult {
     let id = PhotoId::original(&photo);
 
     let output = run(folder.path(), "rcd", &[])?;
-    assert_summary(&output, "Wrote 1, up to date 0, failed 0 of 1 photos.");
+    assert_summary(
+        &output,
+        "Wrote 1, up to date 0, rejected 0, failed 0 of 1 photos.",
+    );
     assert!(output.status.success());
     let preview = read_smart_preview(&preview_file(&photo))?;
     assert_eq!(preview.metadata().demosaic, "rcd");
@@ -97,9 +101,38 @@ fn a_damaged_photo_fails_the_run_but_not_the_other_photos() -> TestResult {
 
     let output = run(folder.path(), "rcd", &[])?;
     assert!(!output.status.success());
-    assert_summary(&output, "Wrote 1, up to date 0, failed 1 of 2 photos.");
+    assert_summary(
+        &output,
+        "Wrote 1, up to date 0, rejected 0, failed 1 of 2 photos.",
+    );
     assert!(preview_file(&photo).exists());
     assert!(!preview_file(&damaged).exists());
+    Ok(())
+}
+
+#[test]
+fn subfolders_are_optional_and_rejected_photos_are_skipped() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let day = folder.path().join("day");
+    fs::create_dir(&day)?;
+    let (top, below) = (folder.path().join("a.dng"), day.join("b.dng"));
+    let rejected = day.join("rejected.dng");
+    for photo in [&top, &below, &rejected] {
+        write_photo(photo)?;
+    }
+    update_marks(&PhotoId::original(&rejected), |mut marks| {
+        marks.flag = PickFlag::Rejected;
+        marks
+    })?;
+
+    let output = run(folder.path(), "rcd", &[])?;
+    assert_summary(&output, "Wrote 1, up to date 0, rejected 0, failed 0 of 1");
+    assert!(!preview_file(&below).exists());
+    let output = run(folder.path(), "rcd", &["--recursive"])?;
+    assert_summary(&output, "Wrote 1, up to date 1, rejected 1, failed 0 of 3");
+    assert!(output.status.success());
+    assert!(preview_file(&below).exists());
+    assert!(!preview_file(&rejected).exists());
     Ok(())
 }
 

@@ -31,6 +31,7 @@ mod renderer;
 mod retouch;
 mod saving;
 mod settings;
+mod smart_previews;
 mod snapshots;
 mod tone_target;
 mod tools;
@@ -89,6 +90,7 @@ use saving::Saves;
 pub use saving::{EditChangedOnDisk, SaveFailed};
 use settings::SettingsFile;
 pub use settings::{ModelInstall, StartupChoices, StartupSettings};
+pub use smart_previews::FolderPreviews;
 pub use snapshots::{SnapshotChangeFailed, SnapshotEntry};
 
 use crate::device;
@@ -104,7 +106,8 @@ pub struct SessionWorkers {
     sidecar_watcher: SidecarWatcher,
     smart_previews: SmartPreviewWriter,
     woken: Woken,
-    /// Wakes the session for the batch export and the merge, which have workers of their own.
+    /// Wakes the session for the batch export, the merge and the smart previews of a folder, which
+    /// have workers of their own.
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Runs the segmentation models of the AI masks (subject, sky).
@@ -216,6 +219,7 @@ pub struct Session {
     batch: Option<batch::ActiveBatch>,
     /// The merge that is running.
     merge: Option<merge::ActiveMerge>,
+    folder_previews: Option<smart_previews::ActiveFolder>,
     wake: WakeFn,
     neural: Option<Arc<NeuralDemosaicer>>,
     /// Makes the AI masks of the open document.
@@ -302,6 +306,7 @@ impl Session {
             export_presets,
             batch: None,
             merge: None,
+            folder_previews: None,
             wake: workers.wake,
             neural: workers.neural,
             masks: workers.masks,
@@ -583,12 +588,14 @@ impl Session {
         self.process_mask_events();
         self.process_batch_events(cx);
         self.process_merge_events(cx);
+        self.process_folder_previews();
         self.announce_pick(cx);
         self.grab_sampled_tone(cx);
         self.process_saves(cx);
         self.load_disk_change(cx);
         self.begin_batch(cx);
         self.begin_merge(cx);
+        self.begin_folder_previews();
         let mut delays = Vec::new();
         if let Some(document) = self.document.as_mut() {
             self.tool.sync(document.edits.recipe());

@@ -33,6 +33,7 @@ actions!(
         SearchLibrary,
         RescanIndex,
         RebuildIndex,
+        WriteSmartPreviews,
         CloseFile,
         NextPhoto,
         PreviousPhoto,
@@ -136,6 +137,12 @@ pub struct SetHdrHeadroom(pub u8);
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct ExportPhotos(pub Vec<rohditor_sidecar::PhotoId>);
+
+/// Write the smart previews of this folder and its subfolders. [`WriteSmartPreviews`] does the same
+/// for the folder shown.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = rohditor, no_json)]
+pub struct WriteSmartPreviewsOf(pub std::path::PathBuf);
 
 /// Restore the photo's defaults in one section.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
@@ -283,6 +290,11 @@ pub fn commands() -> Vec<Command> {
             SearchLibrary,
         ),
         command("library: rescan search index", None, RescanIndex),
+        command(
+            "library: write smart previews of the shown folder",
+            None,
+            WriteSmartPreviews,
+        ),
         command("library: rebuild search index", None, RebuildIndex),
         command("file: close", Some("secondary-w"), CloseFile),
         command("file: save edits", Some("secondary-s"), Save),
