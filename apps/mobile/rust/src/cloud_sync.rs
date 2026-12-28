@@ -124,10 +124,10 @@ impl CloudSync {
         let mut state = self.load_state()?;
         let folder = self.photo_folder();
         // The sync knows files by their paths in the folder, with `/` between the names.
-        let name = path
-            .strip_prefix(&folder)
-            .unwrap_or(&path)
-            .to_string_lossy();
+        let name = (path.strip_prefix(&folder).unwrap_or(&path).iter())
+            .map(|part| part.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
         let result = self.sync_folder(&folder).fetch_preview(&mut state, &name);
         state.save(&self.state_file())?;
         #[cfg(target_os = "ios")]
