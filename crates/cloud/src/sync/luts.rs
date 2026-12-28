@@ -3,34 +3,34 @@
 //! They are not part of the cache of smart previews: there are few, they are small, and without its
 //! LUT a photo looks wrong even when its smart preview is here.
 
-use std::fs;
-
 use rohditor_sidecar::write_transactionally;
 
-use super::{LatestChanges, Run, SyncError, remove_file};
+use super::changes::Listed;
+use super::{LatestChanges, Run, SyncError, local, remove_file};
 use crate::file_kind::FileKind;
 use crate::state::KnownLut;
-use crate::storage::{RemoteItem, StorageError};
+use crate::storage::StorageError;
 
 impl Run<'_> {
     /// Note which LUTs are in the cloud, and remove those here that no longer are.
     pub(super) fn apply_lut_changes(&mut self, changes: &LatestChanges) -> Result<(), SyncError> {
-        let lut = |item: &Option<RemoteItem>| {
-            (item.clone()).filter(|item| FileKind::of(&item.name) == Some(FileKind::SharedLut))
+        let lut = |item: &Option<Listed>| {
+            (item.clone()).filter(|item| FileKind::of_path(&item.path) == Some(FileKind::SharedLut))
         };
-        // Deletions first, because a new file may have the name of a deleted one.
+        // Deletions first, because a new file may have the path of a deleted one.
         for (id, _) in changes.iter().filter(|(_, item)| lut(item).is_none()) {
             if let Some(known) = self.state.luts.get(id) {
-                remove_file(&self.path(&known.name))?;
+                remove_file(&self.path(&known.path))?;
                 self.state.luts.remove(id);
             }
         }
         for item in changes.values().filter_map(lut) {
-            // Under another name it is another LUT; the file here goes as an unknown one.
-            let known = (self.state.luts.get(&item.id)).filter(|known| known.name == item.name);
+            // Under another path it is downloaded again; the file here goes as an unknown one.
+            let known = (self.state.luts.get(&item.id)).filter(|known| known.path == item.path);
             let known = KnownLut {
                 downloaded: known.and_then(|known| known.downloaded.clone()),
-                name: item.name,
+                path: item.path,
+                folder: item.folder,
                 version: item.version,
             };
             self.state.luts.insert(item.id, known);
@@ -38,19 +38,12 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Delete the LUTs here that are not in the cloud, which a lost state leaves behind.
+    /// Delete the LUTs here that are not in the cloud, which a lost state or a moved folder leaves
+    /// behind.
     pub(super) fn remove_unknown_luts(&self) -> Result<(), SyncError> {
-        let folder = self.target.folder;
-        let failed = |source| SyncError::Io {
-            path: folder.to_owned(),
-            source,
-        };
-        for entry in fs::read_dir(folder).map_err(failed)? {
-            let entry = entry.map_err(failed)?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if FileKind::of(name) == Some(FileKind::SharedLut)
-                && !self.state.luts.values().any(|known| known.name == name)
+        for (path, entry) in local::files(self.target.folder)? {
+            if FileKind::of_path(&path) == Some(FileKind::SharedLut)
+                && !self.state.luts.values().any(|known| known.path == path)
             {
                 remove_file(&entry.path())?;
             }
@@ -64,9 +57,9 @@ impl Run<'_> {
         let wanted: Vec<_> = (self.state.luts.iter())
             .filter(|(_, known)| {
                 known.downloaded.as_ref() != Some(&known.version)
-                    || !folder.join(&known.name).exists()
+                    || !folder.join(&known.path).exists()
             })
-            .map(|(id, known)| (id.clone(), known.name.clone()))
+            .map(|(id, known)| (id.clone(), known.path.clone()))
             .collect();
         for (id, name) in wanted {
             self.check_cancelled()?;

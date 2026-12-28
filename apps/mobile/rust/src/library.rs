@@ -11,8 +11,9 @@ use std::path::Path;
 
 use rohditor_core::{smart_preview_aspect_ratio, unedited_recipe, upstream_hash};
 use rohditor_edit::EditRecipe;
+use rohditor_sidecar::marks::PickFlag;
 use rohditor_sidecar::{
-    PhotoId, SIDECAR_SUFFIX, list_conflict_copies, load_edit, parse_conflict_copy_name,
+    PhotoId, SIDECAR_SUFFIX, list_conflict_copies, load_edit, load_marks, parse_conflict_copy_name,
     parse_copy_sidecar_name,
 };
 use rohditor_smartpreview::{
@@ -26,10 +27,13 @@ pub(crate) fn photo_id(raw_file: String, copy: Option<u32>) -> PhotoId {
     PhotoId::from_copy(raw_file, copy)
 }
 
-/// Every photo and virtual copy with a smart preview or a sidecar, copies after their photo.
-/// `in_cloud` names smart previews that are only in the cloud.
+/// Every photo and virtual copy of `folder` with a smart preview or a sidecar, copies after their
+/// photo. Those that were rejected on the desktop, which writes no smart previews for them, are left
+/// out, and so are those in its subfolders. `in_cloud` has the paths in `folder` of the smart
+/// previews that are only in the cloud.
 pub(crate) fn list(folder: &Path, in_cloud: &[String]) -> io::Result<Vec<Photo>> {
     let in_cloud: BTreeSet<_> = (in_cloud.iter())
+        .filter(|path| !path.contains('/'))
         .filter_map(|name| raw_name(OsStr::new(name)))
         .collect();
     let mut found: BTreeSet<_> = in_cloud.iter().map(|name| (name.clone(), None)).collect();
@@ -48,8 +52,9 @@ pub(crate) fn list(folder: &Path, in_cloud: &[String]) -> io::Result<Vec<Photo>>
     }
     Ok(found
         .into_iter()
-        .map(|(raw_name, copy)| {
-            let id = PhotoId::from_copy(folder.join(&raw_name), copy);
+        .map(|(raw_name, copy)| (PhotoId::from_copy(folder.join(&raw_name), copy), raw_name))
+        .filter(|(id, _)| !is_rejected(id))
+        .map(|(id, raw_name)| {
             let sidecar = id.sidecar_path();
             let sidecar = sidecar.as_ref().and_then(|path| path.file_name()?.to_str());
             let others = sidecar.and_then(|name| conflict_copies.get(name));
@@ -60,6 +65,11 @@ pub(crate) fn list(folder: &Path, in_cloud: &[String]) -> io::Result<Vec<Photo>>
             photo
         })
         .collect())
+}
+
+/// Whether the photo or virtual copy itself is rejected. Not if its sidecar cannot be read.
+fn is_rejected(id: &PhotoId) -> bool {
+    load_marks(id).is_ok_and(|marks| marks.flag == PickFlag::Rejected)
 }
 
 /// One photo or virtual copy as it is now.
@@ -151,7 +161,8 @@ pub(crate) fn stored_edit(id: &PhotoId, metadata: &SmartPreviewMetadata) -> Stor
 #[cfg(test)]
 mod tests {
     use rohditor_edit::NormalizedCropRect;
-    use rohditor_sidecar::{create_copy, save_recipe, sidecar_path};
+    use rohditor_sidecar::marks::PhotoMarks;
+    use rohditor_sidecar::{create_copy, save_recipe, sidecar_path, update_marks};
 
     use super::*;
     use crate::test_support::{HEIGHT, WIDTH, write_smart_preview, write_unedited_smart_preview};
@@ -187,7 +198,15 @@ mod tests {
             fs::write(folder.path().join(other), "x").expect("write");
         }
 
-        let in_cloud = ["a.ARW.rohsmart", "b.ARW.rohsmart", "z.ARW.rohsmart"];
+        fs::create_dir(folder.path().join("2026")).expect("a subfolder");
+        fs::write(folder.path().join("2026/e.ARW.rohsmart"), "x").expect("write");
+
+        let in_cloud = [
+            "a.ARW.rohsmart",
+            "b.ARW.rohsmart",
+            "z.ARW.rohsmart",
+            "2026/f.ARW.rohsmart",
+        ];
         let photos = list(folder.path(), &in_cloud.map(str::to_owned)).expect("list");
         let seen: Vec<_> = photos
             .iter()
@@ -216,6 +235,36 @@ mod tests {
             SmartPreviewStatus::Missing
         );
         assert!(list(&folder.path().join("absent"), &[]).is_err());
+    }
+
+    #[test]
+    fn rejected_photos_and_copies_are_left_out() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let photo = |name: &str| PhotoId::original(folder.path().join(name));
+        let mark = |id: &PhotoId, flag| {
+            update_marks(id, |marks| PhotoMarks { flag, ..marks }).expect("mark");
+        };
+        // Without a smart preview, as the desktop leaves them.
+        mark(&photo("a.ARW"), PickFlag::Rejected);
+        mark(&photo("b.ARW"), PickFlag::Picked);
+        write_smart_preview(&photo("c.ARW"));
+        mark(&photo("c.ARW"), PickFlag::Rejected);
+        let copy = create_copy(&photo("c.ARW")).expect("copy");
+        mark(&copy, PickFlag::Unflagged);
+        write_smart_preview(&photo("d.ARW"));
+        let rejected_copy = create_copy(&photo("d.ARW")).expect("copy");
+        mark(&rejected_copy, PickFlag::Rejected);
+        fs::write(folder.path().join("e.ARW.rohdit"), "not json").expect("write");
+
+        let names = |in_cloud: &[String]| -> Vec<_> {
+            let photos = list(folder.path(), in_cloud).expect("list");
+            photos.into_iter().map(|photo| photo.name).collect()
+        };
+        let shown = ["b.ARW", "c.ARW, Copy 2", "d.ARW", "e.ARW"];
+        assert_eq!(names(&["a.ARW.rohsmart".to_owned()]), shown);
+        mark(&photo("a.ARW"), PickFlag::Unflagged);
+        // Without a flag it has no sidecar any more, only its smart preview in the cloud.
+        assert_eq!(names(&["a.ARW.rohsmart".to_owned()])[0], "a.ARW");
     }
 
     #[test]

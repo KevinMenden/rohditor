@@ -38,7 +38,7 @@ class Thumbnails {
   /// Another one for each state of [photo] that needs a new thumbnail.
   Object version(Photo photo) => (
     _generation,
-    _changes[_id(photo)],
+    _changes[photoId(photo)],
     // It may be downloaded meanwhile.
     photo.smartPreview,
   );
@@ -46,29 +46,30 @@ class Thumbnails {
   void allChanged() => _generation++;
 
   void changed(Photo photo) =>
-      _changes.update(_id(photo), (count) => count + 1, ifAbsent: () => 1);
+      _changes.update(photoId(photo), (count) => count + 1, ifAbsent: () => 1);
 
   /// The file of the last thumbnail of [photo], perhaps of an older version.
-  String? path(Photo photo) => _cache.path(_id(photo));
+  String? path(Photo photo) => _cache.path(photoId(photo));
 
   /// Ask for the thumbnail of [photo], or return `null` if [path] is current.
   ThumbnailRequest? request(Photo photo) {
     final version = this.version(photo);
-    bool isCurrent() => _cache.isCurrent(_id(photo), version);
+    bool isCurrent() => _cache.isCurrent(photoId(photo), version);
     if (isCurrent()) return null;
     return _queue.add(() async {
       // Another place may have asked for the same one before.
-      if (isCurrent()) return _cache.path(_id(photo))!;
+      if (isCurrent()) return _cache.path(photoId(photo))!;
       final path = await thumbnail(
         rawFile: photo.rawFile,
         copy: photo.copy,
         longEdge: thumbnailLongEdge,
         cacheFolder: _folder,
       );
-      _cache.add(_id(photo), version, path);
+      _cache.add(photoId(photo), version, path);
       return path;
     });
   }
 }
 
-PhotoId _id(Photo photo) => (photo.rawFile, photo.copy);
+/// What tells [photo] from the others, also after it was read again.
+PhotoId photoId(Photo photo) => (photo.rawFile, photo.copy);

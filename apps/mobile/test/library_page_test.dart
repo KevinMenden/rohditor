@@ -1,32 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:rohditor_mobile/cloud/onedrive_account.dart';
-import 'package:rohditor_mobile/cloud/photo_sync.dart';
 import 'package:rohditor_mobile/edit/dial.dart';
 import 'package:rohditor_mobile/library/photo_tile.dart';
-import 'package:rohditor_mobile/main.dart';
 import 'package:rohditor_mobile/src/rust/api.dart';
 import 'package:rohditor_mobile/src/rust/frb_generated.dart';
 import 'package:rohditor_mobile/viewer/viewer_page.dart';
 
 import 'fake_rust.dart';
-
-Photo _photo(
-  String name, {
-  double? aspectRatio,
-  SmartPreviewStatus smartPreview = SmartPreviewStatus.current,
-  int otherVersions = 0,
-}) => Photo(
-  rawFile: '/photos/$name',
-  name: name,
-  aspectRatio: aspectRatio,
-  smartPreview: smartPreview,
-  otherVersions: otherVersions,
-);
+import 'show_app.dart';
 
 void main() {
   final rust = FakeRust();
@@ -69,49 +53,26 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  /// Start the app, with a chosen cloud folder if [synced].
-  Future<void> show(WidgetTester tester, {bool synced = false}) async {
-    FlutterSecureStorage.setMockInitialValues({
-      if (synced) ...{
-        'onedrive_refresh_token': 'refresh',
-        'onedrive_folder': '{"id": "year", "name": "OneDrive/2026"}',
-      },
-    });
-    final account = OneDriveAccount();
-    final sync = PhotoSync(
-      account: account,
-      root: '/cloud',
-      localFolder: '/photos',
-    );
-    addTearDown(sync.dispose);
-    await tester.pumpWidget(
-      PhoneApp(thumbnailFolder: '/thumbs', account: account, sync: sync),
-    );
-    await account.load();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-
   testWidgets('an empty folder says where to copy photos', (tester) async {
-    await show(tester);
+    await showApp(tester);
     expect(find.textContaining('No photos yet'), findsOneWidget);
     expect(find.textContaining('/photos'), findsOneWidget);
   });
 
   testWidgets('a folder that cannot be read says so', (tester) async {
     rust.photos = null;
-    await show(tester);
+    await showApp(tester);
     expect(find.text('Could not read /photos'), findsOneWidget);
   });
 
   testWidgets('photos show the state of their preview', (tester) async {
     rust.photos = [
-      _photo('a.ARW'),
-      _photo('b.ARW', smartPreview: SmartPreviewStatus.outOfDate),
-      _photo('c.ARW', smartPreview: SmartPreviewStatus.missing),
-      _photo('d.ARW', smartPreview: SmartPreviewStatus.unreadable),
+      libraryPhoto('a.ARW'),
+      libraryPhoto('b.ARW', smartPreview: SmartPreviewStatus.outOfDate),
+      libraryPhoto('c.ARW', smartPreview: SmartPreviewStatus.missing),
+      libraryPhoto('d.ARW', smartPreview: SmartPreviewStatus.unreadable),
     ];
-    await show(tester);
+    await showApp(tester);
     expect(find.bySemanticsLabel('a.ARW'), findsOneWidget);
     expect(tile('Out of date'), findsOneWidget);
     expect(tile('No preview'), findsOneWidget);
@@ -127,12 +88,12 @@ void main() {
 
   testWidgets('a photo that cannot be shown says what helps', (tester) async {
     rust.photos = [
-      _photo('a.ARW', smartPreview: SmartPreviewStatus.tooOld),
-      _photo('b.ARW', smartPreview: SmartPreviewStatus.tooNew),
-      _photo('c.ARW', smartPreview: SmartPreviewStatus.unreadable),
-      _photo('d.ARW', smartPreview: SmartPreviewStatus.missing),
+      libraryPhoto('a.ARW', smartPreview: SmartPreviewStatus.tooOld),
+      libraryPhoto('b.ARW', smartPreview: SmartPreviewStatus.tooNew),
+      libraryPhoto('c.ARW', smartPreview: SmartPreviewStatus.unreadable),
+      libraryPhoto('d.ARW', smartPreview: SmartPreviewStatus.missing),
     ];
-    await show(tester);
+    await showApp(tester);
     for (final (badge, text) in [
       ('Preview too old', 'by an older Rohditor. To write it again, open'),
       ('Preview too new', 'Update this app'),
@@ -149,9 +110,9 @@ void main() {
   testWidgets('pulling the library down reads the folder again', (
     tester,
   ) async {
-    rust.photos = [_photo('a.ARW')];
-    await show(tester);
-    rust.photos = [_photo('a.ARW'), _photo('b.ARW')];
+    rust.photos = [libraryPhoto('a.ARW')];
+    await showApp(tester);
+    rust.photos = [libraryPhoto('a.ARW'), libraryPhoto('b.ARW')];
     await tester.fling(
       find.byType(CustomScrollView),
       const Offset(0, 300),
@@ -172,9 +133,9 @@ void main() {
   ) async {
     rust.photos = [
       for (var i = 0; i < 1000; i++)
-        _photo('$i.ARW', aspectRatio: i.isEven ? 1.5 : 2 / 3),
+        libraryPhoto('$i.ARW', aspectRatio: i.isEven ? 1.5 : 2 / 3),
     ];
-    await show(tester);
+    await showApp(tester);
     expect(tester.takeException(), isNull);
     expect(find.byType(PhotoTile).evaluate().length, lessThan(60));
     final sizes = [
@@ -204,10 +165,10 @@ void main() {
 
   testWidgets('only a photo with a smart preview opens', (tester) async {
     rust.photos = [
-      _photo('a.ARW'),
-      _photo('b.ARW', smartPreview: SmartPreviewStatus.missing),
+      libraryPhoto('a.ARW'),
+      libraryPhoto('b.ARW', smartPreview: SmartPreviewStatus.missing),
     ];
-    await show(tester);
+    await showApp(tester);
     await tester.tap(tile('No preview'));
     await tester.pumpAndSettle();
     expect(find.byType(ViewerPage), findsNothing);
@@ -221,8 +182,8 @@ void main() {
   });
 
   testWidgets('a slow read does not undo a later one', (tester) async {
-    rust.photos = [_photo('a.ARW')];
-    await show(tester);
+    rust.photos = [libraryPhoto('a.ARW')];
+    await showApp(tester);
     final slow = Completer<void>();
     rust.photosHold = slow.future;
     final refresh = tester.widget<RefreshIndicator>(
@@ -230,7 +191,7 @@ void main() {
     );
     final first = refresh.onRefresh();
     rust.photosHold = null;
-    rust.photos = [_photo('a.ARW'), _photo('b.ARW')];
+    rust.photos = [libraryPhoto('a.ARW'), libraryPhoto('b.ARW')];
     await refresh.onRefresh();
     slow.complete();
     await first;
@@ -241,8 +202,8 @@ void main() {
   testWidgets(
     'a change that is not saved is reported after the viewer closed',
     (tester) async {
-      rust.photos = [_photo('a.ARW')];
-      await show(tester);
+      rust.photos = [libraryPhoto('a.ARW')];
+      await showApp(tester);
       await tester.tap(find.byType(Image));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -263,8 +224,8 @@ void main() {
   testWidgets('a photo changed in the viewer is read again, the others stay', (
     tester,
   ) async {
-    rust.photos = [_photo('a.ARW'), _photo('b.ARW')];
-    await show(tester);
+    rust.photos = [libraryPhoto('a.ARW'), libraryPhoto('b.ARW')];
+    await showApp(tester);
     await tester.tap(find.byType(Image).first);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -281,17 +242,19 @@ void main() {
   ) async {
     final done = Completer<SyncOutcome>();
     rust.onSync = (_) => done.future;
-    await show(tester, synced: true);
+    await showApp(tester, synced: true);
     expect(rust.syncs.single.settings.cloudFolder, 'year');
     expect(find.text('Getting your photos…'), findsOneWidget);
     expect(find.textContaining('Syncing…'), findsOneWidget);
 
     // The library fills while the sync still runs.
-    rust.photos = [_photo('a.ARW', smartPreview: SmartPreviewStatus.missing)];
+    rust.photos = [
+      libraryPhoto('a.ARW', smartPreview: SmartPreviewStatus.missing),
+    ];
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(tile('No preview'), findsOneWidget);
-    rust.photos = [_photo('a.ARW')];
+    rust.photos = [libraryPhoto('a.ARW')];
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
     expect(rust.thumbnails, ['/photos/a.ARW']);
@@ -305,12 +268,12 @@ void main() {
 
   testWidgets('a slow read is not overtaken while a sync runs', (tester) async {
     rust
-      ..photos = [_photo('a.ARW')]
+      ..photos = [libraryPhoto('a.ARW')]
       ..onSync = ((_) => Completer<SyncOutcome>().future);
-    await show(tester, synced: true);
+    await showApp(tester, synced: true);
     final hold = Completer<void>();
     rust.photosHold = hold.future;
-    rust.photos = [_photo('a.ARW'), _photo('b.ARW')];
+    rust.photos = [libraryPhoto('a.ARW'), libraryPhoto('b.ARW')];
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(seconds: 3));
     hold.complete();
@@ -323,15 +286,15 @@ void main() {
     tester,
   ) async {
     rust.photos = [
-      _photo('a.ARW', otherVersions: 1),
-      _photo('b.ARW', smartPreview: SmartPreviewStatus.outOfDate),
-      _photo(
+      libraryPhoto('a.ARW', otherVersions: 1),
+      libraryPhoto('b.ARW', smartPreview: SmartPreviewStatus.outOfDate),
+      libraryPhoto(
         'c.ARW',
         smartPreview: SmartPreviewStatus.outOfDate,
         otherVersions: 1,
       ),
     ];
-    await show(tester);
+    await showApp(tester);
     expect(tile('2 versions'), findsNWidgets(2));
     expect(tile('Out of date'), findsOneWidget);
   });
@@ -340,16 +303,18 @@ void main() {
     tester,
   ) async {
     rust
-      ..photos = [_photo('a.ARW', smartPreview: SmartPreviewStatus.inCloud)]
-      ..photoNow = _photo('a.ARW')
+      ..photos = [
+        libraryPhoto('a.ARW', smartPreview: SmartPreviewStatus.inCloud),
+      ]
+      ..photoNow = libraryPhoto('a.ARW')
       ..syncStatus = const SyncStatus(
         pending: [],
         previewsInCloud: ['a.ARW.rohsmart'],
       );
-    await show(tester, synced: true);
+    await showApp(tester, synced: true);
     await tester.pumpAndSettle();
     expect(rust.listedInCloud, ['a.ARW.rohsmart']);
-    rust.photos = [_photo('a.ARW')];
+    rust.photos = [libraryPhoto('a.ARW')];
     await tester.tap(tile('In OneDrive'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -363,7 +328,7 @@ void main() {
   testWidgets('an empty library says how the first sync ended', (tester) async {
     final done = Completer<SyncOutcome>();
     rust.onSync = (_) => done.future;
-    await show(tester, synced: true);
+    await showApp(tester, synced: true);
     expect(find.text('Getting your photos…'), findsOneWidget);
     done.complete(syncOutcome(end: SyncEnd.failed, error: 'No connection'));
     await tester.pumpAndSettle();
@@ -373,9 +338,9 @@ void main() {
   testWidgets('a photo that a sync removed leaves the library', (tester) async {
     final done = Completer<SyncOutcome>();
     rust
-      ..photos = [_photo('a.ARW')]
+      ..photos = [libraryPhoto('a.ARW')]
       ..onSync = (_) => done.future;
-    await show(tester, synced: true);
+    await showApp(tester, synced: true);
     expect(find.byType(Image), findsOneWidget);
     rust.photos = [];
     done.complete(syncOutcome());
@@ -386,8 +351,8 @@ void main() {
   testWidgets('a sync follows a change in the viewer and a return to the app', (
     tester,
   ) async {
-    rust.photos = [_photo('a.ARW')];
-    await show(tester, synced: true);
+    rust.photos = [libraryPhoto('a.ARW')];
+    await showApp(tester, synced: true);
     await tester.pumpAndSettle();
     expect(rust.syncs, hasLength(1));
     await tester.tap(find.byType(Image));

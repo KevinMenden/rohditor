@@ -3,6 +3,7 @@
 mod folders;
 mod live;
 mod mock_server;
+mod subfolders;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -50,6 +51,7 @@ fn file(id: &str, name: &str, e_tag: &str, parent: &str) -> Value {
 fn item(id_: &str, name: &str, e_tag: &str) -> RemoteItem {
     RemoteItem {
         id: id(id_),
+        parent: None,
         name: name.to_owned(),
         version: version(e_tag),
         size: 3,
@@ -57,7 +59,7 @@ fn item(id_: &str, name: &str, e_tag: &str) -> RemoteItem {
 }
 
 #[test]
-fn changes_follow_the_pages_and_keep_only_files_of_the_folder() {
+fn changes_follow_the_pages_and_name_the_folders_of_files() {
     let server = MockServer::start(vec![
         Answer::json(
             200,
@@ -88,9 +90,12 @@ fn changes_follow_the_pages_and_keep_only_files_of_the_folder() {
     assert_eq!(
         list.changes,
         [
-            Change::Present(item("F!7", "a.ARW.rohdit", "v1")),
-            // In a subfolder, where it may have been moved to.
-            Change::Deleted(id("F!8")),
+            Change::File(item("F!7", "a.ARW.rohdit", "v1")),
+            // In a subfolder, which the sync knows or asks about.
+            Change::File(RemoteItem {
+                parent: Some(id("F!2")),
+                ..item("F!8", "b.ARW.rohdit", "v1")
+            }),
             Change::Deleted(id("F!9")),
         ]
     );

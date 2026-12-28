@@ -88,6 +88,7 @@ void main() {
           sync: sync,
           thumbnails: Thumbnails('/thumbs'),
           onChanged: (_) => changes++,
+          tileOf: (_) => null,
         ),
       ),
     );
@@ -209,9 +210,7 @@ void main() {
 
       await tapShare(tester);
       expect(photo.sharedExposures, [1]);
-      expect(shared, [
-        ['/cache/shared/a.jpg'],
-      ]);
+      expect(shared.single, [matches(RegExp(r'^/cache/shared/\d+/a\.jpg$'))]);
       expect(canShare(tester), isFalse);
 
       // Closed without choosing an app.

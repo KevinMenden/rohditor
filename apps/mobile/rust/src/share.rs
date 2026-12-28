@@ -1,4 +1,4 @@
-//! The JPEG of the open photo that is handed to other apps.
+//! The JPEGs of photos that are handed to other apps.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,23 +21,35 @@ pub(crate) enum ShareError {
     Io(#[from] io::Error),
 }
 
-/// Write `photo` with its current edit, as large as it gets, into `folder` and return the file.
+/// Write `photo` with its current edit, as large as it gets, to a new file in `folder` and return it.
 pub(crate) fn write(photo: &OpenPhoto, folder: &Path) -> Result<PathBuf, ShareError> {
-    let path = folder.join(file_name(photo.id())?);
+    let path = free_path(folder, &file_stem(photo.id())?);
     let (width, height) = photo.dimensions();
     let image = photo.render_rgb(width.max(height))?;
     write_transactionally(&path, &jpeg::encode(&image, JPEG_QUALITY)?)?;
     Ok(path)
 }
 
-/// The name that the receiver sees, like that of a desktop export.
-fn file_name(id: &PhotoId) -> Result<String, PhotoError> {
+/// The name that the receiver sees without its extension, like that of a desktop export.
+fn file_stem(id: &PhotoId) -> Result<String, PhotoError> {
     let stem = id.path().file_stem().ok_or(PhotoError::NoFileName)?;
     let stem = stem.to_string_lossy();
     Ok(match id.copy() {
-        Some(copy) => format!("{stem}-copy-{copy}.jpg"),
-        None => format!("{stem}.jpg"),
+        Some(copy) => format!("{stem}-copy-{copy}"),
+        None => stem.into_owned(),
     })
+}
+
+/// A JPEG in `folder` that does not exist yet, numbered if the name is taken: `a.ARW` and `a.DNG` can
+/// be shared together.
+fn free_path(folder: &Path, stem: &str) -> PathBuf {
+    let mut path = folder.join(format!("{stem}.jpg"));
+    let mut number = 2;
+    while path.exists() {
+        path = folder.join(format!("{stem}-{number}.jpg"));
+        number += 1;
+    }
+    path
 }
 
 #[cfg(test)]
@@ -76,13 +88,30 @@ mod tests {
 
         let before = mean(&path);
         photo.drag(Adjustment::Exposure, 1.0);
-        assert_eq!(write(&photo, &shared).expect("share again"), path);
-        assert!(mean(&path) > before + 5.0);
+        let again = write(&photo, &shared).expect("share again");
+        assert!(mean(&again) > before + 5.0);
+    }
+
+    #[test]
+    fn photos_that_are_shared_together_get_different_file_names() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let shared = folder.path().join("shared");
+        let names = ["a.ARW", "a.DNG", "a-2.ARW"].map(|name| {
+            let id = PhotoId::original(folder.path().join(name));
+            write_smart_preview(&id);
+            let photo = OpenPhoto::load(&id).expect("open");
+            let path = write(&photo, &shared).expect("share");
+            path.strip_prefix(&shared)
+                .expect("in the folder")
+                .to_owned()
+        });
+        assert_eq!(names, ["a.jpg", "a-2.jpg", "a-2-2.jpg"].map(PathBuf::from));
+        assert_eq!(std::fs::read_dir(&shared).expect("list").count(), 3);
     }
 
     #[test]
     fn a_virtual_copy_has_a_file_name_of_its_own() {
         let id = PhotoId::from_copy("/photos/a.b.ARW", Some(2));
-        assert_eq!(file_name(&id).expect("name"), "a.b-copy-2.jpg");
+        assert_eq!(file_stem(&id).expect("name"), "a.b-copy-2");
     }
 }

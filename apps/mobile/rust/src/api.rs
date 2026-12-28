@@ -146,8 +146,8 @@ pub struct CloudSyncSettings {
     pub preview_cache_megabytes: u32,
 }
 
-/// What a sync did, by file name. It may have done something also when it was cancelled or failed;
-/// the next sync does the rest.
+/// What a sync did, by the paths of the files in the synced folder. It may have done something also
+/// when it was cancelled or failed; the next sync does the rest.
 pub struct SyncOutcome {
     /// Sidecars that were changed on the phone.
     pub pulled: Vec<String>,
@@ -178,6 +178,7 @@ pub enum SyncEnd {
 
 /// A sidecar that a sync left as it was on both sides.
 pub struct SkippedSidecar {
+    /// Its path in the synced folder.
     pub name: String,
     pub reason: SyncSkipReason,
 }
@@ -194,15 +195,16 @@ pub enum SyncSkipReason {
 
 /// What is left to sync.
 pub struct SyncStatus {
-    /// The names of the sidecars that were changed on the phone since they were last synced.
+    /// The paths of the sidecars that were changed on the phone since they were last synced.
     pub pending: Vec<String>,
     /// When a sync last came to its end, in seconds since 1970 (UTC).
     pub last_success: Option<i64>,
-    /// The names of the smart previews that are only in the cloud, for lack of space here.
+    /// The paths of the smart previews that are only in the cloud, for lack of space here.
     pub previews_in_cloud: Vec<String>,
 }
 
 /// The photos and virtual copies of `folder` that have a smart preview or a sidecar, by name.
+/// Rejected ones are left out, and those in its subfolders.
 /// `previews_in_cloud` is that of the [`SyncStatus`].
 pub fn list_photos(folder: String, previews_in_cloud: Vec<String>) -> Result<Vec<Photo>, String> {
     library::list(Path::new(&folder), &previews_in_cloud)
@@ -329,8 +331,8 @@ impl OpenPhoto {
             .map_err(|error| error.to_string())
     }
 
-    /// Write the photo with its edits, as large as it gets, to a JPEG file in `folder` and return its
-    /// path. It is named after the photo and replaces the one written before.
+    /// Write the photo with its edits, as large as it gets, to a new JPEG file in `folder` and return
+    /// its path. It is named after the photo, with a number if there is such a file already.
     pub fn write_jpeg(&self, folder: String) -> Result<String, String> {
         share::write(self, Path::new(&folder))
             .map(|path| path.to_string_lossy().into_owned())

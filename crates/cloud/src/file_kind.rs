@@ -4,7 +4,7 @@ use rohditor_sidecar::{SIDECAR_SUFFIX, parse_conflict_copy_name, temporary_file_
 
 /// The suffix of a smart preview, as in `rohditor-smartpreview`, which this crate does without
 /// because it never looks into one.
-const SMART_PREVIEW_SUFFIX: &str = ".rohsmart";
+pub(crate) const SMART_PREVIEW_SUFFIX: &str = ".rohsmart";
 
 /// The suffix of a **Shared LUT**, as in `rohditor-lut`.
 const SHARED_LUT_SUFFIX: &str = ".rohlut";
@@ -21,7 +21,7 @@ impl FileKind {
     /// `None` for files that are not synced: other formats, hidden files (which an interrupted
     /// write leaves behind), and names that would lead out of the folder.
     pub(crate) fn of(name: &str) -> Option<Self> {
-        if name.starts_with('.') || name.contains(['/', '\\']) {
+        if !is_safe_name(name) {
             return None;
         }
         if name.ends_with(SMART_PREVIEW_SUFFIX) {
@@ -37,10 +37,21 @@ impl FileKind {
         }
     }
 
+    /// The kind of the file at `path`, whose folders were checked before.
+    pub(crate) fn of_path(path: &str) -> Option<Self> {
+        Self::of(path.rsplit_once('/').map_or(path, |(_, name)| name))
+    }
+
     /// Whether the file is synced both ways: a sidecar or a conflict copy of one.
     pub(crate) fn is_two_way(self) -> bool {
         matches!(self, Self::Sidecar | Self::ConflictCopy)
     }
+}
+
+/// Whether a file or folder of this name is synced: it is not hidden, and cannot lead out of the
+/// folder it is in.
+pub(crate) fn is_safe_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\'])
 }
 
 /// Whether this is what a download of a smart preview or LUT leaves behind when the app is stopped in
@@ -56,7 +67,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_our_files_directly_in_the_folder_are_synced() {
+    fn only_our_files_are_synced() {
         for (name, kind) in [
             ("a.ARW.rohdit", Some(FileKind::Sidecar)),
             ("a.ARW.copy-2.rohdit", Some(FileKind::Sidecar)),

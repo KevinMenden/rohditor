@@ -116,7 +116,11 @@ impl CloudSync {
         };
         let mut state = self.load_state()?;
         let folder = self.photo_folder();
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // The sync knows files by their paths in the folder, with `/` between the names.
+        let name = path
+            .strip_prefix(&folder)
+            .unwrap_or(&path)
+            .to_string_lossy();
         let result = self.sync_folder(&folder).fetch_preview(&mut state, &name);
         state.save(&self.state_file())?;
         #[cfg(target_os = "ios")]
@@ -346,6 +350,26 @@ mod tests {
         // It made room, and a sync does not undo that.
         phone.sync();
         assert_eq!(phone.status().previews_in_cloud, ["a.ARW.rohsmart"]);
+    }
+
+    #[test]
+    fn the_smart_preview_of_a_photo_in_a_subfolder_comes_when_it_is_opened() {
+        let phone = Phone::new();
+        phone.cloud.put("a.ARW.rohsmart", &[1; 600_000]);
+        phone.cloud.put("2026/a.ARW.rohsmart", &[2; 600_000]);
+        phone.sync();
+        // In the order of their paths, the one in the subfolder came first.
+        assert_eq!(phone.status().previews_in_cloud, ["a.ARW.rohsmart"]);
+        phone
+            .session()
+            .fetch(&phone.folder().join("a.ARW"))
+            .expect("fetch");
+        assert_eq!(phone.status().previews_in_cloud, ["2026/a.ARW.rohsmart"]);
+
+        let raw = phone.folder().join("2026").join("a.ARW");
+        phone.session().fetch(&raw).expect("fetch");
+        let preview = fs::read(phone.folder().join("2026/a.ARW.rohsmart"));
+        assert_eq!(preview.expect("here"), [2; 600_000]);
     }
 
     #[test]
