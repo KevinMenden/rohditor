@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rohditor_core::{
     BatchPlanner, CollisionPolicy, CpuPipeline, ExportDestination, ExportFolder, ExportNaming,
-    FileNameTemplate, NamingError, PhotoNameInfo, PlannedExport, PluginSet, RenderOptions,
+    FileNameTemplate, NamingError, PhotoNameInfo, PlannedExport, RenderOptions,
 };
 use rohditor_gpu::ExportBackend;
 use rohditor_neural::Upscaler;
@@ -94,14 +94,15 @@ pub struct Publisher {
     options: ExportOptions,
     credits: ExportCredits,
     luts: LutStore,
-    plugins: PluginSet,
+    pipeline: CpuPipeline,
     /// Where the records of all targets are.
     records: PathBuf,
     fingerprints: Arc<Fingerprinter>,
 }
 
 impl Publisher {
-    /// `records` is the directory of the publish records.
+    /// `records` is the directory of the publish records. `pipeline` renders the photos, with the
+    /// plugins and the neural model that are installed.
     ///
     /// # Errors
     ///
@@ -112,7 +113,7 @@ impl Publisher {
         records: &Path,
         credits: ExportCredits,
         luts: LutStore,
-        plugins: PluginSet,
+        pipeline: CpuPipeline,
     ) -> Result<Self, PublishError> {
         let target = (album.publish_target())
             .ok_or_else(|| PublishError::NotLinked(album.name().to_owned()))?;
@@ -123,14 +124,14 @@ impl Publisher {
             .options
             .clone();
         let fingerprints =
-            Fingerprinter::new(&options, credits.clone(), luts.clone(), plugins.clone())?;
+            Fingerprinter::new(&options, credits.clone(), luts.clone(), pipeline.clone())?;
         Ok(Self {
             photos: album.photos().to_vec(),
             target: target.clone(),
             options,
             credits,
             luts,
-            plugins,
+            pipeline,
             records: records.to_path_buf(),
             fingerprints: Arc::new(fingerprints),
         })
@@ -160,7 +161,7 @@ impl Publisher {
     }
 
     /// Export the new and changed photos of `plan`, which [`Self::plan`] just made. The events
-    /// count only these photos. The plugins are those of this publisher, not of `pipeline`.
+    /// count only these photos.
     ///
     /// # Errors
     ///
@@ -170,7 +171,6 @@ impl Publisher {
         &self,
         plan: PublishPlan,
         rendering: PublishRendering,
-        pipeline: CpuPipeline,
         decoder: Arc<dyn RawDecoder>,
         wake: WakeFn,
     ) -> Result<BatchExport, PublishError> {
@@ -220,7 +220,7 @@ impl Publisher {
             request,
             destinations,
             Box::new(move |index, file| recorder.written(index, file)),
-            pipeline.with_plugins(self.plugins.clone()),
+            self.pipeline.clone(),
             decoder,
             wake,
         )?)

@@ -5,8 +5,8 @@ use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use rohditor_core::TiffCompression;
-use rohditor_edit::EditRecipe;
+use rohditor_core::{PluginSet, TiffCompression};
+use rohditor_edit::{DemosaicMethod, EditRecipe};
 use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, PluginHost};
 use rohditor_sidecar::marks::MarksChange;
 use rohditor_sidecar::photo_metadata::PhotoMetadata;
@@ -17,7 +17,7 @@ use super::*;
 use crate::albums::AlbumStore;
 use crate::batch_export::tests::{FakeDecoder, TestDirectory};
 use crate::batch_export::{BatchEvent, BatchSummary, FileOutcome};
-use crate::coordinator::test_support::{fixture_plugin_recipe, fixture_plugin_set};
+use crate::coordinator::test_support::{fixture_plugin_recipe, fixture_plugin_set, flat_neural};
 use crate::export_choices::ExportChoices;
 use crate::export_options::ExportKind;
 use crate::export_presets::ExportPreset;
@@ -32,7 +32,7 @@ struct Fixture {
     presets: ExportPresetStore,
     credits: ExportCredits,
     luts: LutStore,
-    plugins: PluginSet,
+    pipeline: CpuPipeline,
     photos: Vec<PhotoId>,
 }
 
@@ -59,7 +59,7 @@ impl Fixture {
             presets,
             credits: ExportCredits::default(),
             luts: LutStore::default(),
-            plugins: PluginSet::default(),
+            pipeline: CpuPipeline::default(),
             photos,
         }
     }
@@ -79,7 +79,7 @@ impl Fixture {
             &self.directory.output("records"),
             self.credits.clone(),
             self.luts.clone(),
-            self.plugins.clone(),
+            self.pipeline.clone(),
         )
     }
 
@@ -106,13 +106,7 @@ impl Fixture {
             camera_look_cache: None,
             upscaler: None,
         };
-        publisher.start(
-            publisher.plan()?,
-            rendering,
-            CpuPipeline::default(),
-            Arc::new(decoder),
-            wake,
-        )
+        publisher.start(publisher.plan()?, rendering, Arc::new(decoder), wake)
     }
 
     /// Publish, and return the names of the files that were written.
@@ -282,7 +276,7 @@ fn a_photo_published_without_its_plugin_is_changed_once_the_plugin_runs() {
     fixture.publish();
     assert_eq!(fixture.states(), [UpToDate; 3]);
     let without = fs::read(fixture.published("a.png")).unwrap();
-    fixture.plugins = fixture_plugin_set();
+    fixture.pipeline = CpuPipeline::default().with_plugins(fixture_plugin_set());
     assert_eq!(fixture.states(), [Changed, UpToDate, UpToDate]);
     assert_eq!(fixture.publish(), ["a.png"]);
     assert_ne!(fs::read(fixture.published("a.png")).unwrap(), without);
@@ -293,7 +287,7 @@ fn a_photo_published_without_its_plugin_is_changed_once_the_plugin_runs() {
 fn another_version_of_its_plugin_makes_a_photo_changed() {
     let mut fixture = Fixture::new("{name}");
     save_recipe(&fixture.photos[0], &fixture_plugin_recipe()).unwrap();
-    fixture.plugins = fixture_plugin_set();
+    fixture.pipeline = CpuPipeline::default().with_plugins(fixture_plugin_set());
     fixture.publish();
 
     let installed =
@@ -309,8 +303,26 @@ fn another_version_of_its_plugin_makes_a_photo_changed() {
     assert_ne!(newer, manifest);
     fs::write(updated.path().join(MANIFEST_FILE), newer).unwrap();
     let plugin = PluginHost::new(None).unwrap().load(updated.path()).unwrap();
-    fixture.plugins = PluginSet::default().with_plugin(Arc::new(plugin));
+    let plugins = PluginSet::default().with_plugin(Arc::new(plugin));
+    fixture.pipeline = CpuPipeline::default().with_plugins(plugins);
     assert_eq!(fixture.states(), [Changed, UpToDate, UpToDate]);
+}
+
+#[test]
+fn a_photo_published_without_the_neural_model_it_asks_for_is_changed_once_there_is_one() {
+    let mut fixture = Fixture::new("{name}");
+    let recipe = EditRecipe {
+        demosaic: Some(DemosaicMethod::Neural),
+        ..EditRecipe::default()
+    };
+    save_recipe(&fixture.photos[0], &recipe).unwrap();
+    save_recipe(&fixture.photos[1], &EditRecipe::default()).unwrap();
+    fixture.publish();
+    assert_eq!(fixture.states(), [UpToDate; 3]);
+    fixture.pipeline = CpuPipeline::default().with_neural(flat_neural());
+    assert_eq!(fixture.states(), [Changed, UpToDate, UpToDate]);
+    assert_eq!(fixture.publish(), ["a.png"]);
+    assert_eq!(fixture.states(), [UpToDate; 3]);
 }
 
 #[test]

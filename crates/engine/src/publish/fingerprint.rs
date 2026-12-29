@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
-use rohditor_core::{DescriptiveMetadata, ExportSettings, PluginSet};
-use rohditor_edit::EditRecipe;
+use rohditor_core::{CpuPipeline, DescriptiveMetadata, ExportSettings};
+use rohditor_edit::{DemosaicMethod, EditRecipe};
 use rohditor_sidecar::PhotoId;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -24,7 +24,8 @@ pub(super) struct Fingerprinter {
     settings: ExportSettings,
     credits: ExportCredits,
     luts: LutStore,
-    plugins: PluginSet,
+    /// What the photos are rendered with: its plugins and neural model.
+    pipeline: CpuPipeline,
     /// Whether the LUT with this content hash can be used, which takes reading its file.
     usable_luts: Mutex<HashMap<String, bool>>,
 }
@@ -34,14 +35,14 @@ impl Fingerprinter {
         options: &ExportOptions,
         credits: ExportCredits,
         luts: LutStore,
-        plugins: PluginSet,
+        pipeline: CpuPipeline,
     ) -> serde_json::Result<Self> {
         Ok(Self {
             options: chosen(options, &ExportOptions::default())?,
             settings: options.core(),
             credits,
             luts,
-            plugins,
+            pipeline,
             usable_luts: Mutex::default(),
         })
     }
@@ -68,6 +69,7 @@ impl Fingerprinter {
             // The recipe names the content of its LUT; without the LUT it gives another picture.
             "lut": recipe.as_ref().is_some_and(|recipe| self.has_lut(recipe)),
             "plugins": recipe.as_ref().map(|recipe| self.plugin_versions(recipe)),
+            "neural": recipe.as_ref().and_then(|recipe| self.neural_model(recipe)),
             "metadata": metadata,
             "options": self.options,
         });
@@ -85,13 +87,21 @@ impl Fingerprinter {
             .or_insert_with(|| self.luts.load_for(recipe).0.active(recipe).is_some())
     }
 
+    /// The model that develops an edit which names the neural demosaic, or `None` if another
+    /// method takes its place.
+    fn neural_model(&self, recipe: &EditRecipe) -> Option<Value> {
+        (recipe.demosaic == Some(DemosaicMethod::Neural))
+            .then(|| self.pipeline.neural_model_id())?
+            .map(|id| json!([id.contract_version, id.sha256]))
+    }
+
     /// The plugin version that each switched-on plugin edit is rendered with, or `None` if it is
     /// skipped. Another version may give another picture, or not take the edit. Not kept, because
     /// a plugin can fault while the photos are exported.
     fn plugin_versions(&self, recipe: &EditRecipe) -> Vec<Option<&str>> {
         (recipe.plugins.iter())
             .filter(|edit| edit.enabled)
-            .map(|edit| self.plugins.running_version(edit))
+            .map(|edit| self.pipeline.plugins().running_version(edit))
             .collect()
     }
 }
