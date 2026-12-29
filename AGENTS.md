@@ -99,9 +99,8 @@ work queue; there is no separate tracking issue.
   agents, pick these issues, even when they are `ready`. Scheduled runs and other agents never pick
   them, and they do not count toward the ready minimum of the triage run.
 
-The current focus is the [Launch milestone](https://github.com/KevinMenden/rohditor/milestone/1):
-the first public release. Its issues get `p1`; work outside it is at most `p2`. Agent support (epic
-#466) is `p2`; the plugin system (epic #364) is `p3`.
+`p1` is work Kevin asked to have done first, and the issue says so. Other work is `p2`, or `p3`
+if it can wait. Triage never lowers a `p1` that Kevin asked for.
 
 Find the next issue with `label:ready -label:in-progress -label:postponed -label:goldkuh` (for example
 `gh api -X GET repos/kevinmenden/rohditor/issues -f labels=ready -f state=open -f sort=created -f direction=asc`,
