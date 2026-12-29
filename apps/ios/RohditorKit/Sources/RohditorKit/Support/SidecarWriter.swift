@@ -11,6 +11,8 @@ public final class SidecarWriter {
   @ObservationIgnored private var last: Task<Void, Never>?
   @ObservationIgnored private var hasNews = false
 
+  public init() {}
+
   /// Write after the writes before. `work` blocks.
   func write(_ work: @escaping @Sendable () throws -> Void) {
     hasNews = true
