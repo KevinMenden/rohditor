@@ -133,7 +133,13 @@ public final class PhotoSync {
   public func fetchPreview(of photo: Photo) async throws {
     guard let folder = account.folder else { return }
     guard photo.smartPreview == .inCloud else {
-      return try await fetch(photo, with: makeSync(folder))
+      // It is here already. Not being able to note that it is used is no reason not to show it.
+      do {
+        try await fetch(photo, with: makeSync(folder))
+      } catch {
+        Log.failure("noting the use of a photo", error)
+      }
+      return
     }
     let (id, before) = ((download?.id ?? 0) + 1, download?.task)
     let task = Task {

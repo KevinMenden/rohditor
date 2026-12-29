@@ -64,6 +64,14 @@ struct PhotoSyncTests {
     )
   }
 
+  @Test func aPhotoThatIsHereOpensEvenIfItsUseCannotBeNoted() async {
+    let sync = sync { [synced] _, _ in
+      FakeCloud(photos: synced, onFetch: { throw CloudError.Failed(message: "disk full") })
+    }
+    account.load()
+    await #expect(throws: Never.self) { try await sync.fetchPreview(of: .test()) }
+  }
+
   @Test func withoutAFolderItShowsTheLocalOneAndDoesNotSync() async {
     let sync = sync { [synced] _, _ in FakeCloud(photos: synced) }
     account.load()

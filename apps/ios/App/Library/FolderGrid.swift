@@ -56,6 +56,8 @@ private struct FolderTile: View {
   @ViewBuilder private var cover: some View {
     if let photo = folder.cover {
       PhotoThumbnail(photo: photo) { symbol }
+        // Another cover starts without the picture of the one before.
+        .id(photo.id)
     } else {
       symbol
     }
