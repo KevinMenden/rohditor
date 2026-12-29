@@ -163,6 +163,39 @@ struct PhotoSyncTests {
     #expect(sync.photosVersion == 1 || sync.photosVersion == 2)
   }
 
+  @Test func aSyncThatWaitedForADownloadLeavesTheOldFolderAlone() async throws {
+    let isDownloading = Mutex(false)
+    let mayEnd = Mutex(false)
+    let synced = Mutex<[String]>([])
+    let sync = sync { [scratch] settings, _ in
+      FakeCloud(
+        photos: scratch.path + "/" + settings.cloudFolder,
+        onRun: { _ in
+          synced.withLock { $0.append(settings.cloudFolder) }
+          return .finished
+        },
+        onFetch: {
+          isDownloading.withLock { $0 = true }
+          while !mayEnd.withLock({ $0 }) { usleep(1000) }
+        }
+      )
+    }
+    account.load()
+    await sync.sync()
+    synced.withLock { $0 = [] }
+
+    let download = Task { try await sync.fetchPreview(of: .test("/photos/b.ARW", .inCloud)) }
+    #expect(await eventually { isDownloading.withLock { $0 } })
+    sync.start()
+    // Until the sync waits.
+    for _ in 0..<10 { await Task.yield() }
+    try account.choose(ChosenCloudFolder(id: "7", name: "Other"))
+    mayEnd.withLock { $0 = true }
+    try await download.value
+    await sync.sync()
+    #expect(synced.withLock { $0.allSatisfy { $0 == "7" } && !$0.isEmpty })
+  }
+
   @Test func aDownloadGoesBeforeTheRunningSync() async throws {
     var clouds: [FakeCloud] = []
     let sync = sync { [synced] _, _ in

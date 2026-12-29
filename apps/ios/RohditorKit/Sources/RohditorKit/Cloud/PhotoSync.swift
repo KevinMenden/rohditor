@@ -225,6 +225,8 @@ public final class PhotoSync {
   private func syncOnce(with folder: ChosenCloudFolder) async -> Bool {
     // Also for those that begin meanwhile. From then on they cancel the current sync.
     while let download { _ = await download.task.result }
+    // The user may have chosen another folder meanwhile, when there was no sync to cancel.
+    guard folder == account.folder else { return false }
     let cloud = makeSync(folder)
     current = cloud
     defer { current = nil }
