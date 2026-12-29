@@ -10,7 +10,7 @@ import RohditorPhone
 @Observable
 public final class PhotoRenderer {
   public struct Picture: Sendable {
-    /// Each picture has another one.
+    /// No two pictures have the same, whatever photo they are of.
     public let id: Int
     public let pixels: RenderedPhoto
 
@@ -25,7 +25,7 @@ public final class PhotoRenderer {
   public private(set) var picture: Picture?
 
   /// The photo without its edits, while the user holds it.
-  public private(set) var original: Picture?
+  public private(set) var before: Picture?
 
   /// Why the photo cannot be rendered, as text to show.
   private(set) var error: String?
@@ -56,7 +56,9 @@ public final class PhotoRenderer {
   @ObservationIgnored private var isDragging = false
   @ObservationIgnored private var isRendering = false
   @ObservationIgnored private var isHeld = false
-  @ObservationIgnored private var lastID = 0
+
+  /// Shared by all renderers: a view can go on with another one, and compares only the ids.
+  private static var lastID = 0
 
   init(screen: PixelSize) {
     self.screen = screen
@@ -65,7 +67,7 @@ public final class PhotoRenderer {
   /// Render `source` from now on. What is shown stays until that is done.
   func show(_ source: any OpenPhotoProtocol) {
     self.source = source
-    original = nil
+    before = nil
     error = nil
     editChanged(isDragging: false)
   }
@@ -78,8 +80,8 @@ public final class PhotoRenderer {
     renderIfNeeded()
   }
 
-  /// Show the photo without its edits until ``hideOriginal()``.
-  public func showOriginal() {
+  /// Show the photo without its edits until ``hideBefore()``.
+  public func showBefore() {
     guard let source, picture != nil else { return }
     isHeld = true
     let edge = PixelSize(of: source).longEdge(fittedTo: screen)
@@ -87,16 +89,16 @@ public final class PhotoRenderer {
       do {
         let pixels = try await RustQueue.run { try source.renderBefore(longEdge: UInt32(edge)) }
         guard isHeld, source === self.source else { return }
-        original = makePicture(pixels, changedAt: .now)
+        before = makePicture(pixels, changedAt: .now)
       } catch {
-        Log.failure("rendering the original", error)
+        Log.failure("rendering the photo without its edits", error)
       }
     }
   }
 
-  public func hideOriginal() {
+  public func hideBefore() {
     isHeld = false
-    original = nil
+    before = nil
   }
 
   private func renderIfNeeded() {
@@ -134,7 +136,7 @@ public final class PhotoRenderer {
     _ pixels: RenderedPhoto,
     changedAt: ContinuousClock.Instant
   ) -> Picture {
-    lastID += 1
-    return Picture(id: lastID, pixels: pixels, changedAt: changedAt)
+    Self.lastID += 1
+    return Picture(id: Self.lastID, pixels: pixels, changedAt: changedAt)
   }
 }
