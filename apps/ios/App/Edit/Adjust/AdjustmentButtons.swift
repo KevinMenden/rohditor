@@ -56,9 +56,10 @@ private struct AdjustmentButton: View {
           .font(.caption.weight(.medium))
           .monospacedDigit()
           .foregroundStyle(isChosen ? Look.text : Look.secondaryText)
-          .lineLimit(1)
-          .minimumScaleFactor(0.5)
-          .frame(maxWidth: Self.size)
+          .fixedSize()
+          // Beyond that it would run into the next one. The value is below in full size, too.
+          .dynamicTypeSize(...DynamicTypeSize.xLarge)
+          .frame(width: Self.size)
       }
       .contentShape(.rect)
     }
