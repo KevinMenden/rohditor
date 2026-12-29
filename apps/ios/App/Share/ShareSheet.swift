@@ -91,7 +91,10 @@ private struct ActivityView: UIViewControllerRepresentable {
 
   func makeUIViewController(context: Context) -> UIActivityViewController {
     let controller = UIActivityViewController(activityItems: files, applicationActivities: nil)
-    controller.completionWithItemsHandler = { _, isCompleted, _, _ in onEnd(isCompleted) }
+    controller.completionWithItemsHandler = { app, isCompleted, _, _ in
+      // Who backs out of an app can still choose another one. Without an app, the sheet was closed.
+      if isCompleted || app == nil { onEnd(isCompleted) }
+    }
     return controller
   }
 
