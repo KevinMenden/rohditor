@@ -20,7 +20,7 @@ pub struct SmartPreviewMetadata {
     pub source_height: usize,
     /// Identifies the camera profile the photo was developed with. Opaque to this crate.
     pub camera_profile_key: String,
-    /// Names the demosaic the photo was developed with. The recipe does not hold it, so a reader
+    /// Names the demosaic the photo was developed with. The recipe need not name it, so a reader
     /// needs it to compute the hash to compare with `upstream_hash`. Opaque to this crate.
     pub demosaic: String,
     /// Hash of the demosaic and the recipe sections that ran before this stage. When the photo's

@@ -812,7 +812,7 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
     .await;
     assert_ne!(tinted.is_error, Some(true), "{tinted:?}");
 
-    // Without the neural model loaded, the same neural render options fail cleanly.
+    // Without the neural model loaded, the photo is developed with the fallback.
     let without_neural = LiveHost::new(
         app as Arc<dyn LiveApp>,
         Arc::new(FixtureDecoder),
@@ -822,18 +822,14 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
         demosaic: DemosaicAlgorithm::Neural,
         ..RenderOptions::default()
     });
-    let failing = connect(Arc::new(without_neural)).await;
-    let failed = call(
-        &failing,
+    let fallback = connect(Arc::new(without_neural)).await;
+    let shown = call(
+        &fallback,
         "render_preview",
         json!({"path": active_path.display().to_string()}),
     )
     .await;
-    assert_eq!(failed.is_error, Some(true));
-    assert!(
-        error_text(failed).contains("neural demosaic"),
-        "expected neural unavailable error"
-    );
+    assert_ne!(shown.is_error, Some(true), "{shown:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

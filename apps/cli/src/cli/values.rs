@@ -116,18 +116,6 @@ impl From<CliHighlightMethod> for HighlightMethod {
     }
 }
 
-impl CliDemosaic {
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::Bilinear => "bilinear",
-            Self::MalvarHeCutler => "mhc",
-            Self::Rcd => "rcd",
-            Self::Amaze => "amaze",
-            Self::Neural => "neural",
-        }
-    }
-}
-
 impl From<CliDemosaic> for DemosaicAlgorithm {
     fn from(value: CliDemosaic) -> Self {
         match value {

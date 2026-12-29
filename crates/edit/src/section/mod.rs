@@ -53,6 +53,8 @@ pub enum RecipeSection {
     /// from the photo's embedded JPEG, so it is only meaningful for that photo.
     CameraLook,
     HighlightReconstruction,
+    /// The demosaic method.
+    Demosaic,
     NoiseReduction,
     CaptureSharpening,
     FalseColor,
@@ -73,7 +75,7 @@ pub enum RecipeSection {
 
 impl RecipeSection {
     /// Every section, in the order the Edit panel lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Tone,
         Self::ToneCurve,
         Self::Presence,
@@ -86,6 +88,7 @@ impl RecipeSection {
         Self::ColorProfile,
         Self::CameraLook,
         Self::HighlightReconstruction,
+        Self::Demosaic,
         Self::NoiseReduction,
         Self::CaptureSharpening,
         Self::FalseColor,
@@ -115,6 +118,7 @@ impl RecipeSection {
             Self::ColorProfile => "Color profile",
             Self::CameraLook => "Camera look",
             Self::HighlightReconstruction => "Highlight reconstruction",
+            Self::Demosaic => "Demosaic",
             Self::NoiseReduction => "Noise reduction",
             Self::CaptureSharpening => "Capture sharpening",
             Self::FalseColor => "Moiré & false color",

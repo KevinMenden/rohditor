@@ -18,7 +18,8 @@ use tracing::{info, warn};
 
 use super::gpu::{GpuDocumentPreview, GpuDocumentSource, GpuRuntime, WgpuContext};
 use super::routing::{
-    GpuRefusal, gpu_base_algorithm_matches, gpu_supports_recipe, preview_intent_matches_resolution,
+    BaseDemosaic, GpuRefusal, gpu_base_algorithm_matches, gpu_supports_recipe,
+    preview_intent_matches_resolution,
 };
 use super::{DocumentPreview, DocumentPreviewDiagnostics};
 use crate::coordinator::{
@@ -328,12 +329,12 @@ impl PreviewRuntime {
             };
         }
         if use_gpu && gpu_supports_recipe(&recipe) {
+            let requested = coordinator
+                .resolve_demosaic(&recipe, options.render)
+                .algorithm;
             let gpu_base_is_current = preview.gpu.as_ref().is_some_and(|resident| {
-                gpu_base_algorithm_matches(
-                    resident.algorithm,
-                    options.render.demosaic,
-                    preview.neural_ready,
-                ) && resident.source.matches_recipe(&recipe)
+                gpu_base_algorithm_matches(resident.demosaic, requested, preview.neural_ready)
+                    && resident.source.matches_recipe(&recipe)
                     && resident.source.optics_matches_recipe(&recipe.optics)
             });
             if gpu_base_is_current {
@@ -473,7 +474,7 @@ impl PreviewRuntime {
         ));
 
         let GpuDocumentPreview {
-            algorithm,
+            demosaic,
             resolution,
             source,
             frame,
@@ -497,11 +498,11 @@ impl PreviewRuntime {
             white_balance_draft = render == ResidentRender::WhiteBalanceDraft,
             "GPU preview adjustment complete"
         );
-        let worker = resident_worker_diagnostics(previous_worker, algorithm, submission);
+        let worker = resident_worker_diagnostics(previous_worker, demosaic.algorithm, submission);
         let diagnostics = DocumentPreviewDiagnostics::gpu(worker, None, &source, &frame);
         let resident = GpuDocumentPreview {
             ticket: preview.ticket(request.revision),
-            algorithm,
+            demosaic,
             resolution,
             source,
             frame,
@@ -651,7 +652,12 @@ impl PreviewRuntime {
                 preview.install_gpu(
                     GpuDocumentPreview {
                         ticket,
-                        algorithm: diagnostics.algorithm,
+                        demosaic: BaseDemosaic {
+                            algorithm: diagnostics.algorithm,
+                            requested: coordinator
+                                .resolve_demosaic(&request.recipe, request.options.render)
+                                .algorithm,
+                        },
                         resolution: diagnostics.resolution,
                         source,
                         frame,

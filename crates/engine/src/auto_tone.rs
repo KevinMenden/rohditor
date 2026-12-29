@@ -73,6 +73,7 @@ impl MeasuredTone {
 pub struct ToneMeter {
     pub decoder: Arc<dyn RawDecoder>,
     pub pipeline: CpuPipeline,
+    /// With the app's default demosaic; an edit that names a method is measured with its own.
     pub render_options: RenderOptions,
     /// Where fitted camera looks are kept; `None` fits the look for every measurement.
     pub camera_look_cache: Option<CameraLookCache>,
@@ -107,7 +108,7 @@ impl ToneMeter {
         );
         cancel.checkpoint()?;
         let options = PreviewOptions {
-            render: self.render_options,
+            render: self.pipeline.options_for(&shown, self.render_options),
             max_long_edge: MEASURED_LONG_EDGE,
         };
         let pipeline = self.pipeline.clone().with_luts(luts.clone());

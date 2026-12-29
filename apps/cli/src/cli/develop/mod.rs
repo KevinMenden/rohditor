@@ -18,7 +18,8 @@ use rohditor_core::{
     RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
 };
 use rohditor_edit::{
-    EditRecipe, LensProfileSelection, LutLook, RenderingProfileSelection, WhiteBalance,
+    DemosaicMethod, EditRecipe, LensProfileSelection, LutLook, RenderingProfileSelection,
+    WhiteBalance,
 };
 use rohditor_engine::pipeline::session_plugin_set;
 use rohditor_engine::plugins::PluginRegistry;
@@ -46,6 +47,10 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
         Some(path) => load_recipe_file(path).context("could not load --recipe")?,
         None => recipe_from_arguments(arguments)?,
     };
+    if arguments.demosaic.is_some() {
+        // `--demosaic` wins over the edit.
+        recipe.demosaic = None;
+    }
     let plugins = arguments.plugins.discover()?;
     plugin_edits::append(&mut recipe, &arguments.plugin_edits, &plugins)?;
     for warning in plugins.check_recipe(&recipe) {
@@ -73,16 +78,21 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
         }
     }
 
+    let options = RenderOptions {
+        raw_crop_policy: arguments.crop.into(),
+        demosaic: arguments.demosaic.unwrap_or(CliDemosaic::Amaze).into(),
+        output_policy: arguments.output_gamut.into(),
+    };
+    if let Some(warning) = pipeline.demosaic_warning(&frame, &recipe, options) {
+        eprintln!("warning: {warning}");
+    }
+    let options = pipeline.options_for(&recipe, options);
     let request = ExportRequest {
         backend: arguments.processor.into(),
         pipeline: &pipeline,
         frame: &frame,
         recipe: &recipe,
-        options: RenderOptions {
-            raw_crop_policy: arguments.crop.into(),
-            demosaic: arguments.demosaic.into(),
-            output_policy: arguments.output_gamut.into(),
-        },
+        options,
         settings: &settings,
     };
     if let ExportFormat::GainMapJpeg { headroom_stops, .. } = settings.format {
@@ -123,7 +133,7 @@ pub(super) fn develop(arguments: &DevelopArguments) -> Result<()> {
         decode_time,
         encode_time: encode_started.elapsed(),
     };
-    write_stdout(&cpu_report(&written, arguments, &recipe, &result))
+    write_stdout(&cpu_report(&written, options, &recipe, &result))
 }
 
 /// The export settings of `arguments`, once the highlight options are valid and the output
@@ -158,7 +168,7 @@ fn checked_export_settings(arguments: &DevelopArguments) -> Result<ExportSetting
 }
 
 /// The pipeline `recipe` needs: with the bundled Lensfun database when it asks for a Lensfun
-/// profile, and with the neural demosaic model when the arguments select it.
+/// profile, and with the neural demosaic model when the arguments or the recipe ask for it.
 fn pipeline_for(
     recipe: &EditRecipe,
     arguments: &DevelopArguments,
@@ -173,9 +183,16 @@ fn pipeline_for(
             CpuPipeline::new(Arc::new(service))
         }
     };
-    Ok(match arguments.demosaic {
-        CliDemosaic::Neural => pipeline.with_neural(arguments.neural.load(plugins)?),
-        _ => pipeline,
+    let neural = if matches!(arguments.demosaic, Some(CliDemosaic::Neural)) {
+        Some(arguments.neural.load(plugins)?)
+    } else if recipe.demosaic == Some(DemosaicMethod::Neural) {
+        arguments.neural.load_for_edits(plugins)?
+    } else {
+        None
+    };
+    Ok(match neural {
+        Some(neural) => pipeline.with_neural(neural),
+        None => pipeline,
     })
 }
 

@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use rohditor_core::{CpuPipeline, RenderOptions};
-use rohditor_edit::RecipeSection;
+use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::{DemosaicMethod, RecipeSection};
 use rohditor_raw::{RawDecoder, RawError, RawSession};
 use rohditor_sidecar::load_recipe;
 use tempfile::TempDir;
@@ -119,6 +120,26 @@ fn outcomes(events: &[PresetEvent]) -> Vec<PresetOutcome> {
 
 fn saved(folder: &TempDir, name: &str) -> Option<EditRecipe> {
     load_recipe(&PhotoId::original(folder.path().join(name))).unwrap()
+}
+
+/// The app's setting asks for a model that is not loaded, so using it as it is would fail.
+#[test]
+fn the_tone_is_measured_with_the_demosaic_of_the_edit() {
+    let recipe = EditRecipe {
+        demosaic: Some(DemosaicMethod::Rcd),
+        ..EditRecipe::default()
+    };
+    let sections = [RecipeSection::Tone, RecipeSection::Demosaic];
+    let preset = Preset::new("RCD", &recipe, &sections).unwrap();
+    let shoot = Shoot::new().with_photo("dark.arw", 0.05);
+    let (folder, mut request) = shoot.request(&preset.with_auto_tone(true), &["dark.arw"]);
+    request.meter.render_options.demosaic = DemosaicAlgorithm::Neural;
+
+    run_all(&request);
+
+    let saved = saved(&folder, "dark.arw").unwrap();
+    assert_eq!(saved.demosaic, Some(DemosaicMethod::Rcd));
+    assert!(saved.light.exposure_ev > 0.0);
 }
 
 #[test]

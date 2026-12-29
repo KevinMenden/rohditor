@@ -142,6 +142,11 @@ impl DiskStore {
         *lock(&self.render_options)
     }
 
+    /// The render options that develop `recipe`: with its own demosaic, if it names one.
+    fn options_for(&self, recipe: &EditRecipe) -> RenderOptions {
+        self.pipeline.options_for(recipe, self.render_options())
+    }
+
     pub(crate) fn decoder(&self) -> &Arc<dyn RawDecoder> {
         &self.decoder
     }
@@ -299,7 +304,7 @@ impl DiskStore {
         checkpoint(cancel)?;
         let recipe = &recipe;
         let options = PreviewOptions {
-            render: self.render_options(),
+            render: self.options_for(recipe),
             max_long_edge,
         };
         let develop_failed = pipeline_error("could not develop", path);
@@ -362,10 +367,15 @@ impl DiskStore {
         kind: AiMaskKind,
         cancel: &CancellationToken,
     ) -> Result<RasterMask, HostError> {
-        let render_options = self.render_options();
         let proxy = self.with_frame(id, frame, recipe_override, cancel, |frame, recipe| {
-            mask_proxy(&self.pipeline, frame, recipe, render_options, cancel)
-                .map_err(pipeline_error("could not render the proxy of", id.path()))
+            mask_proxy(
+                &self.pipeline,
+                frame,
+                recipe,
+                self.options_for(recipe),
+                cancel,
+            )
+            .map_err(pipeline_error("could not render the proxy of", id.path()))
         })?;
         // The model runs outside the develop lock: previews need not wait for it.
         checkpoint(cancel)?;
@@ -382,11 +392,11 @@ impl DiskStore {
         recipe_override: Option<EditRecipe>,
         cancel: &CancellationToken,
     ) -> Result<Option<WhiteBalance>, HostError> {
-        let options = PreviewOptions {
-            render: self.render_options(),
-            ..PreviewOptions::default()
-        };
         let estimate = |frame: &RawFrame, recipe: &EditRecipe| {
+            let options = PreviewOptions {
+                render: self.options_for(recipe),
+                ..PreviewOptions::default()
+            };
             let reconstructed = (self.pipeline)
                 .prepare_preview_reconstruction(frame, recipe, options, cancel)
                 .map_err(pipeline_error("could not develop", id.path()))?;

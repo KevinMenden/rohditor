@@ -3,8 +3,8 @@
 use gpui::Context;
 use rohditor_core::auto_tone;
 use rohditor_edit::{
-    CurveChannel, EditRecipe, GradingTint, GradingTones, HighlightMethod, Parameter, RecipeSection,
-    RenderingProfileSelection, ToneCurve, WhiteBalancePreset,
+    CurveChannel, DemosaicMethod, EditRecipe, GradingTint, GradingTones, HighlightMethod,
+    Parameter, RecipeSection, RenderingProfileSelection, ToneCurve, WhiteBalancePreset,
 };
 use rohditor_engine::document::EditSession;
 use rohditor_engine::open_document::OpenDocument;
@@ -148,6 +148,18 @@ impl Session {
             |recipe, _| {
                 let mut next = recipe.clone();
                 next.raw.highlights.method = method;
+                next
+            },
+            cx,
+        );
+    }
+
+    /// Develop the photo with `method`, or with the app's default for `None`.
+    pub fn set_photo_demosaic(&mut self, method: Option<DemosaicMethod>, cx: &mut Context<Self>) {
+        self.change_recipe(
+            |recipe, _| {
+                let mut next = recipe.clone();
+                next.demosaic = method;
                 next
             },
             cx,

@@ -25,6 +25,12 @@ mod cpu_only;
 mod demosaic;
 #[cfg(feature = "raw")]
 pub use demosaic::NEURAL_FALLBACK_DEMOSAIC;
+#[cfg(feature = "raw")]
+mod demosaic_choice;
+#[cfg(feature = "raw")]
+pub use demosaic_choice::{
+    DemosaicWarning, ResolvedDemosaic, demosaic_algorithm, demosaic_method, resolve_demosaic,
+};
 mod editing;
 mod error;
 #[cfg(feature = "raw")]

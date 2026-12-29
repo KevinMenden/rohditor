@@ -127,6 +127,9 @@ impl PreviewCacheKeys {
             defringe: _,
             schema_version: _,
             retouch: _,
+            // `options` holds what develops this recipe (`CpuPipeline::options_for`), which also
+            // depends on the app's setting and the loaded model.
+            demosaic: _,
             // `plugin_input_key`
             rendering,
             light,

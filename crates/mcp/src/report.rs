@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use rohditor_core::demosaic_algorithm;
 use rohditor_edit::{
     CameraProfileSelection, CurveChannel, EditRecipe, HighlightMethod, LensCorrection,
     LensProfileSelection, LocalParameter, MaskLayer, Parameter, RecipeSection, ToneCurve,
@@ -73,6 +74,10 @@ pub struct OtherEdits {
     pub lut: Option<LutSummary>,
     /// The highlight reconstruction method: `clip`, `off` or `opposed`.
     pub highlight_method: &'static str,
+    /// The demosaic the edit names: `mhc`, `rcd`, `amaze` or `neural` (without a loaded neural
+    /// model, AMaZE is used instead); absent when it follows the app's setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub demosaic: Option<&'static str>,
     /// The points of the luminance tone curve, as `[input, output]` from 0 to 1; absent when
     /// it is a straight line.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,6 +213,7 @@ impl OtherEdits {
                 HighlightMethod::Off => "off",
                 HighlightMethod::Opposed => "opposed",
             },
+            demosaic: (recipe.demosaic).map(|method| demosaic_algorithm(method).stable_name()),
             tone_curve: curve_points(&light.tone_curve),
             channel_curves: CurveChannel::ALL
                 .into_iter()

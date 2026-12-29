@@ -223,6 +223,7 @@ impl Session {
                 settings: options.core(),
                 naming,
                 render_options: self.renderer.settings.render_options(),
+                ignore_recipe_demosaic: false,
                 backend: if self.renderer.gpu_allowed() {
                     ExportBackend::PreferGpu
                 } else {

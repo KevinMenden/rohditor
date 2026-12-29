@@ -131,8 +131,8 @@ impl NeuralStage {
         *options = self.route(document_id, frame, recipe, *options, cache, schedule);
     }
 
-    /// The options an interactive job runs with now. Neural requests use it
-    /// only when its source is cached; otherwise they get the stand-in and,
+    /// The options an interactive job runs with now, with the demosaic that its recipe or else
+    /// the app's default asks for. Neural requests use it only when its source is cached; otherwise they get the stand-in and,
     /// with `schedule`, the neural pass is started in the background.
     fn route(
         &mut self,
@@ -143,6 +143,10 @@ impl NeuralStage {
         cache: &PreviewCache,
         schedule: bool,
     ) -> PreviewOptions {
+        let options = PreviewOptions {
+            render: self.pipeline.options_for(recipe, options.render),
+            ..options
+        };
         if options.render.demosaic != DemosaicAlgorithm::Neural {
             return options;
         }
@@ -311,24 +315,12 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use rohditor_edit::HighlightMethod;
-    use rohditor_neural::{ModelId, NeuralDemosaicer, NeuralError, TileRunner, TileTensor};
+    use rohditor_edit::{DemosaicMethod, HighlightMethod};
 
-    /// A "network" with a flat output, so no ONNX Runtime is needed.
-    struct Flat;
-    impl TileRunner for Flat {
-        fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
-            let (h, w) = (2 * input.height(), 2 * input.width());
-            TileTensor::new(3, h, w, vec![0.25; 3 * h * w])
-        }
-    }
+    use crate::coordinator::test_support::flat_neural;
 
     fn neural_pipeline() -> CpuPipeline {
-        let id = ModelId {
-            contract_version: 1,
-            sha256: [3; 32],
-        };
-        CpuPipeline::default().with_neural(Arc::new(NeuralDemosaicer::new(Box::new(Flat), id)))
+        CpuPipeline::default().with_neural(flat_neural())
     }
 
     fn neural_options() -> PreviewOptions {
@@ -486,6 +478,34 @@ mod tests {
             );
         }
         assert!(finished.try_recv().is_err(), "no second neural pass");
+    }
+
+    #[test]
+    fn the_method_of_the_edit_decides_whether_a_neural_pass_runs() {
+        let pipeline = neural_pipeline();
+        let (requests, finished) = mpsc::channel();
+        let mut stage = NeuralStage::start(&pipeline, requests);
+        let frame = Arc::new(crate::coordinator::fake_frame());
+        let mut route = |demosaic, options| {
+            let recipe = EditRecipe {
+                demosaic: Some(demosaic),
+                ..EditRecipe::default()
+            };
+            stage
+                .route(1, &frame, &recipe, options, &PreviewCache::default(), true)
+                .render
+                .demosaic
+        };
+        assert_eq!(
+            route(DemosaicMethod::Rcd, neural_options()),
+            DemosaicAlgorithm::Rcd
+        );
+        assert!(finished.recv_timeout(Duration::from_millis(50)).is_err());
+        assert_eq!(
+            route(DemosaicMethod::Neural, PreviewOptions::default()),
+            NEURAL_FALLBACK_DEMOSAIC
+        );
+        assert!(next_result(&finished).result.is_ok());
     }
 
     #[test]

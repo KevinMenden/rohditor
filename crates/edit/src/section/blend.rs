@@ -387,6 +387,7 @@ fn blend_section(
                 },
             };
         }
+        RecipeSection::Demosaic => blended.demosaic = mix.pick(&base.demosaic, &preset.demosaic),
         RecipeSection::NoiseReduction => {
             let (b, p) = (base.noise_reduction, preset.noise_reduction);
             blended.noise_reduction = NoiseReduction {

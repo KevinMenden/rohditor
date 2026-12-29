@@ -7,13 +7,13 @@
 //! doesn't draw on that device, read back into plain pixels (`copy.rs`).
 
 use rohditor_core::LutSet;
-use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, OpticsAdjustments};
 use rohditor_gpu::{GpuCapabilities, GpuPreviewFrame, GpuPreviewProcessor, GpuPreviewSource};
 use tracing::info;
 
 use crate::coordinator::PreviewResolution;
 use crate::document::PreviewTicket;
+use crate::preview::routing::BaseDemosaic;
 
 /// The wgpu objects a frontend shares with the engine. All four come from one
 /// device: the one the frontend displays with, or a device the frontend
@@ -134,7 +134,7 @@ impl GpuDocumentSource {
 /// A resident source plus the frame last rendered from it.
 pub struct GpuDocumentPreview {
     pub ticket: PreviewTicket,
-    pub algorithm: DemosaicAlgorithm,
+    pub demosaic: BaseDemosaic,
     pub resolution: PreviewResolution,
     pub source: GpuDocumentSource,
     pub frame: GpuPreviewFrame,

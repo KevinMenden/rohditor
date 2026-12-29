@@ -9,7 +9,7 @@ use rohditor_core::{
     unedited_recipe, upstream_hash,
 };
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{DemosaicMethod, EditRecipe};
 use rohditor_lut::shared_lut_path;
 use rohditor_raw::{RawDecoder, RawError, RawFrame, RawSession, SourceIdentity};
 use rohditor_sidecar::marks::PickFlag;
@@ -19,7 +19,7 @@ use rohditor_smartpreview::{FORMAT_VERSION, read_smart_preview_metadata, smart_p
 use super::{
     FolderEvent, FolderRun, FolderSummary, SmartPreviewWriter, SmartPreviews, outdated_in,
 };
-use crate::coordinator::test_support::{PathDecoder, sized_frame};
+use crate::coordinator::test_support::{PathDecoder, flat_neural, sized_frame};
 use crate::coordinator::{RenderCoordinator, WorkerEvent};
 use crate::document::PreviewTicket;
 use crate::luts::LutLibrary;
@@ -126,6 +126,43 @@ fn an_edit_that_changes_the_pixels_before_the_smart_preview_rewrites_it() {
     wait_until_current(&raw_file);
     let second = read_smart_preview_metadata(&file).expect("metadata");
     assert_ne!(first.upstream_hash, second.upstream_hash);
+}
+
+#[test]
+fn a_smart_preview_follows_the_method_of_the_edit() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let raw_file = folder.path().join("a.ARW");
+    let file = smart_preview_path(&raw_file).expect("path");
+    let mut previews = previews();
+    let write = |previews: &SmartPreviews| {
+        let frame = Some(Arc::new(frame()));
+        previews
+            .write(&raw_file, frame, &CancellationToken::new())
+            .expect("write");
+        assert!(previews.is_current(&raw_file).expect("readable edit"));
+        read_smart_preview_metadata(&file)
+            .expect("metadata")
+            .demosaic
+    };
+    let save = |method| {
+        let recipe = EditRecipe {
+            demosaic: Some(method),
+            ..EditRecipe::default()
+        };
+        save_recipe(&PhotoId::original(&raw_file), &recipe).expect("save");
+    };
+    assert_eq!(write(&previews), "rcd");
+    save(DemosaicMethod::MalvarHeCutler);
+    assert!(!previews.is_current(&raw_file).expect("readable edit"));
+    assert_eq!(write(&previews), "mhc");
+
+    // Without a model the file names what really ran, and is not written again until there is one.
+    save(DemosaicMethod::Neural);
+    assert!(!previews.is_current(&raw_file).expect("readable edit"));
+    assert_eq!(write(&previews), "amaze");
+    previews.pipeline = CpuPipeline::default().with_neural(flat_neural());
+    assert!(!previews.is_current(&raw_file).expect("readable edit"));
+    assert!(write(&previews).starts_with("neural"));
 }
 
 #[test]

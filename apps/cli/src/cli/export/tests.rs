@@ -26,6 +26,7 @@ use rohditor_engine::export_presets::{ExportPreset, ExportPresetStore};
 
 use super::{ExportArguments, run, session_plugin_set};
 use crate::cli::args::{Cli, Command};
+use crate::cli::inputs::resolve_inputs;
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
@@ -192,14 +193,18 @@ fn export_with_plugins(
     arguments: &[&str],
 ) -> (anyhow::Result<()>, String) {
     let mut log = Vec::new();
-    let result = run(
-        &parse(arguments),
-        CpuPipeline::default().with_plugins(session_plugin_set(plugins)),
-        plugins,
-        Arc::new(FakeDecoder),
-        config,
-        &mut log,
-    );
+    let arguments = parse(arguments);
+    let result = resolve_inputs(&arguments.inputs, arguments.recursive).and_then(|files| {
+        run(
+            &arguments,
+            &files,
+            CpuPipeline::default().with_plugins(session_plugin_set(plugins)),
+            plugins,
+            Arc::new(FakeDecoder),
+            config,
+            &mut log,
+        )
+    });
     (result, String::from_utf8(log).unwrap())
 }
 

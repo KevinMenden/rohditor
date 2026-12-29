@@ -7,6 +7,7 @@ use std::sync::Arc;
 use rohditor_core::{PluginFormat, PluginSet};
 use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
 use rohditor_image::{CameraColorMatrix, Orientation};
+use rohditor_neural::{ModelId, NeuralDemosaicer, NeuralError, TileRunner, TileTensor};
 use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, PluginHost};
 use rohditor_raw::{
     CaptureMetadata, CfaPattern, EncodedPreview, LevelPattern, PhotometricInterpretation,
@@ -123,6 +124,15 @@ pub(crate) fn fake_frame() -> RawFrame {
     sized_frame(4, 4)
 }
 
+/// A frame whose fine detail every demosaic reconstructs differently.
+pub(crate) fn detailed_frame() -> RawFrame {
+    let mut frame = sized_frame(48, 32);
+    frame.mosaic = (0..48 * 32)
+        .map(|index| 6_000 + ((index * index / 7 + index * 13) % 97 * 400) as u16)
+        .collect();
+    frame
+}
+
 /// [`fake_frame`] with another size.
 pub(crate) fn sized_frame(width: usize, height: usize) -> RawFrame {
     let mosaic = (0..width * height)
@@ -179,4 +189,23 @@ pub(crate) fn sized_frame(width: usize, height: usize) -> RawFrame {
         row_stride: width,
         mosaic: Arc::from(mosaic),
     }
+}
+
+/// A "network" with a flat output, so no ONNX Runtime is needed.
+struct Flat;
+
+impl TileRunner for Flat {
+    fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
+        let (h, w) = (2 * input.height(), 2 * input.width());
+        TileTensor::new(3, h, w, vec![0.25; 3 * h * w])
+    }
+}
+
+/// A neural demosaic model that turns every photo into one color.
+pub(crate) fn flat_neural() -> Arc<NeuralDemosaicer> {
+    let id = ModelId {
+        contract_version: 1,
+        sha256: [3; 32],
+    };
+    Arc::new(NeuralDemosaicer::new(Box::new(Flat), id))
 }

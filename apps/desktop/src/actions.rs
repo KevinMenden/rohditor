@@ -235,7 +235,7 @@ pub struct FlagPhotos(pub PickFlag);
 #[action(namespace = rohditor, no_json)]
 pub struct FilterByFlag(pub Option<PickFlag>);
 
-/// Choose the demosaic algorithm, an app setting used for every photo.
+/// Choose the demosaic algorithm, an app setting: the default for photos whose edit names none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct SetDemosaic(pub DemosaicAlgorithm);

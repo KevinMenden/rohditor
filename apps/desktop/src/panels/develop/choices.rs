@@ -20,6 +20,7 @@ use crate::ui::menu::MenuEntry;
 pub enum Choice {
     WhiteBalance,
     HighlightMethod,
+    Demosaic,
     Rendering,
     CameraProfile,
     LensProfile,
@@ -27,9 +28,10 @@ pub enum Choice {
 }
 
 impl Choice {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::WhiteBalance,
         Self::HighlightMethod,
+        Self::Demosaic,
         Self::Rendering,
         Self::CameraProfile,
         Self::LensProfile,
@@ -40,6 +42,7 @@ impl Choice {
         match self {
             Self::WhiteBalance => RecipeSection::WhiteBalance,
             Self::HighlightMethod => RecipeSection::HighlightReconstruction,
+            Self::Demosaic => RecipeSection::Demosaic,
             Self::Rendering | Self::CameraProfile => RecipeSection::ColorProfile,
             Self::LensProfile => RecipeSection::Optics,
             Self::Lut => RecipeSection::Lut,
@@ -49,7 +52,7 @@ impl Choice {
     pub const fn label(self) -> &'static str {
         match self {
             Self::WhiteBalance => "Preset",
-            Self::HighlightMethod => "Method",
+            Self::HighlightMethod | Self::Demosaic => "Method",
             Self::Rendering => "Rendering",
             Self::CameraProfile => "Camera profile",
             Self::LensProfile => "Profile",
@@ -61,6 +64,7 @@ impl Choice {
         match self {
             Self::WhiteBalance => "white-balance",
             Self::HighlightMethod => "highlight-method",
+            Self::Demosaic => "photo-demosaic",
             Self::Rendering => "rendering",
             Self::CameraProfile => "camera-profile",
             Self::LensProfile => "lens-profile",
@@ -70,7 +74,9 @@ impl Choice {
 
     pub fn is_changed(self, recipe: &EditRecipe, defaults: &EditRecipe) -> bool {
         match self {
-            Self::WhiteBalance | Self::Lut => self.section().is_changed(recipe, defaults),
+            Self::WhiteBalance | Self::Demosaic | Self::Lut => {
+                self.section().is_changed(recipe, defaults)
+            }
             Self::HighlightMethod => recipe.raw.highlights.method != defaults.raw.highlights.method,
             Self::Rendering => recipe.rendering.profile != defaults.rendering.profile,
             Self::CameraProfile => recipe.color.camera_profile != defaults.color.camera_profile,
@@ -117,6 +123,10 @@ impl DevelopPanel {
                 .map_or("Custom", WhiteBalancePreset::label)
                 .into(),
             Choice::HighlightMethod => method_label(recipe.raw.highlights.method).into(),
+            Choice::Demosaic => (recipe.demosaic).map_or_else(
+                || self.default_demosaic_label(),
+                |method| method.label().into(),
+            ),
             Choice::Rendering => rendering_label(recipe.rendering.profile).into(),
             Choice::LensProfile => self.lens_profile_label(recipe),
             Choice::Lut => self.lut_label(recipe),
@@ -212,6 +222,7 @@ impl DevelopPanel {
                 });
                 methods.collect()
             }
+            Choice::Demosaic => self.demosaic_entries(&recipe, cx),
             Choice::Rendering => {
                 let renderings = RENDERINGS.into_iter().map(|rendering| {
                     let current = recipe.rendering.profile == rendering;

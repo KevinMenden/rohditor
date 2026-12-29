@@ -149,6 +149,7 @@ impl EditRecipe {
         Self {
             schema_version: self.schema_version,
             raw: self.raw,
+            demosaic: self.demosaic,
             optics: self.optics.clone(),
             rendering: self.rendering.clone(),
             false_color: settings.false_color,

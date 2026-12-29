@@ -13,10 +13,12 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand};
 use rohditor_app_dirs::AppDirs;
+use rohditor_edit::DemosaicMethod;
 use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_neural::{Backend, NeuralDemosaicer, UpscaleFactor, Upscaler};
+use rohditor_sidecar::{PhotoId, load_recipe};
 
 use super::output::write_stdout;
 use super::plugin::PluginsDirArgs;
@@ -175,6 +177,32 @@ impl NeuralArgs {
         ModelRegistry::load_demosaicer(&model, backend)
             .with_context(|| format!("could not load the neural model {}", model.path.display()))
     }
+
+    /// The model for photos whose edit asks for the neural demosaic. Without a usable one they
+    /// are developed with another demosaic, so that only a warning says so, unless
+    /// `--neural-model` names it.
+    pub(super) fn load_for_edits(
+        &self,
+        plugins: &PluginRegistry,
+    ) -> Result<Option<Arc<NeuralDemosaicer>>> {
+        match self.load(plugins) {
+            Ok(model) => Ok(Some(model)),
+            Err(error) if self.model.is_none() => {
+                eprintln!("warning: {error:#}");
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Whether the saved edit of the photo `file` asks for the neural demosaic. A sidecar that cannot
+/// be read is reported when the photo is developed.
+pub(super) fn edit_asks_for_neural(file: &Path) -> bool {
+    load_recipe(&PhotoId::original(file))
+        .ok()
+        .flatten()
+        .is_some_and(|recipe| recipe.demosaic == Some(DemosaicMethod::Neural))
 }
 
 /// Load the upscale `.dtmodel` directory for `factor` from `--upscale-model`,

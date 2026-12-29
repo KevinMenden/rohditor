@@ -63,6 +63,8 @@ pub(super) struct BatchRunner {
     settings: ExportSettings,
     recipe: RecipeSource,
     render_options: RenderOptions,
+    /// See [`super::BatchRequest::ignore_recipe_demosaic`].
+    ignore_recipe_demosaic: bool,
     backend: ExportBackend,
     noise_cache: Option<NoiseCache>,
     camera_look_cache: Option<CameraLookCache>,
@@ -79,6 +81,7 @@ impl BatchRunner {
         settings: ExportSettings,
         recipe: RecipeSource,
         render_options: RenderOptions,
+        ignore_recipe_demosaic: bool,
         backend: ExportBackend,
         noise_cache: Option<NoiseCache>,
         camera_look_cache: Option<CameraLookCache>,
@@ -93,6 +96,7 @@ impl BatchRunner {
             settings,
             recipe,
             render_options,
+            ignore_recipe_demosaic,
             backend,
             noise_cache,
             camera_look_cache,
@@ -249,6 +253,9 @@ impl BatchRunner {
                 }
             },
         };
+        if self.ignore_recipe_demosaic {
+            recipe.demosaic = None;
+        }
         // Read before the slow part, so a sidecar that cannot be used fails at once.
         let descriptive = self.descriptive_metadata(source)?;
         running()?;
@@ -265,6 +272,7 @@ impl BatchRunner {
         drop(session);
         let (luts, lut_warning) = self.luts.load_for(&recipe);
         let pipeline = self.pipeline.clone().with_luts(luts);
+        let demosaic_warning = pipeline.demosaic_warning(&frame, &recipe, self.render_options);
         let request = ExportRequest {
             backend: self.backend,
             pipeline: &pipeline,
@@ -307,6 +315,7 @@ impl BatchRunner {
             edit_recipe: recipe,
             processor,
             lut_warning,
+            demosaic_warning,
             started,
         })
     }
@@ -324,8 +333,9 @@ impl BatchRunner {
             return usize::MAX;
         }
         // The render itself reports a photo that is not valid or never fits.
+        let options = self.pipeline.options_for(recipe, self.render_options);
         self.pipeline
-            .export_working_set_bytes(frame, recipe, self.render_options, &self.settings)
+            .export_working_set_bytes(frame, recipe, options, &self.settings)
             .unwrap_or(usize::MAX)
     }
 

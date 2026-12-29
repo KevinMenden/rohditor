@@ -21,9 +21,11 @@ pub const SMART_PREVIEW_PIPELINE_VERSION: u32 = 3;
 /// that run before area reduction, the demosaic and [`SMART_PREVIEW_PIPELINE_VERSION`]. When it
 /// differs from the one in the file, the smart preview is out of date.
 ///
-/// The demosaic is not part of a recipe, so it is passed in: the desktop passes its current one
-/// (`CpuPipeline::demosaic_key`), and the phone, which cannot know that, the one named in the
-/// smart preview.
+/// `demosaic` names the one that ran, which a recipe alone does not tell: the desktop passes the
+/// one it would run now (`CpuPipeline::demosaic_key`), and the phone, which cannot know that, the
+/// one named in the smart preview. So that the phone also notices when an edit asks for another
+/// method, the recipe's own method counts too. A recipe without one hashes as it did before recipes
+/// had it, which keeps the smart previews of those photos.
 ///
 /// White balance is deliberately left out, although [`HighlightMethod::Clip`] clips to levels
 /// that depend on it: otherwise every white balance edit would need a new smart preview.
@@ -33,7 +35,7 @@ pub const SMART_PREVIEW_PIPELINE_VERSION: u32 = 3;
 pub fn upstream_hash(recipe: &EditRecipe, demosaic: &str) -> [u8; 32] {
     // JSON, because the recipe is stored that way: its numbers and field names have one stable
     // spelling on every platform, unlike `std::hash`.
-    let settings = serde_json::to_vec(&(
+    let settings = (
         SMART_PREVIEW_PIPELINE_VERSION,
         demosaic,
         &recipe.raw,
@@ -42,9 +44,13 @@ pub fn upstream_hash(recipe: &EditRecipe, demosaic: &str) -> [u8; 32] {
         &recipe.noise_reduction,
         &recipe.capture_sharpening,
         &recipe.defringe,
-    ))
+    );
+    let json = match recipe.demosaic {
+        None => serde_json::to_vec(&settings),
+        Some(method) => serde_json::to_vec(&(settings, method)),
+    }
     .expect("recipe sections always serialize");
-    Sha256::digest(settings).into()
+    Sha256::digest(json).into()
 }
 
 /// The edit that a photo without a saved one is developed with for its smart preview, and that the
@@ -63,7 +69,8 @@ pub fn unedited_recipe(starting_chroma: Option<f32>) -> EditRecipe {
 #[cfg(test)]
 mod tests {
     use rohditor_edit::{
-        EditRecipe, HighlightMethod, LensProfileSelection, NormalizedCropRect, WhiteBalance,
+        DemosaicMethod, EditRecipe, HighlightMethod, LensProfileSelection, NormalizedCropRect,
+        WhiteBalance,
     };
 
     use super::upstream_hash;
@@ -80,6 +87,8 @@ mod tests {
             hash_after(|_| {}),
             upstream_hash(&EditRecipe::default(), "rcd"),
             hash_after(|recipe| recipe.raw.highlights.method = HighlightMethod::Clip),
+            hash_after(|recipe| recipe.demosaic = Some(DemosaicMethod::Amaze)),
+            hash_after(|recipe| recipe.demosaic = Some(DemosaicMethod::Rcd)),
             hash_after(|recipe| recipe.optics.profile = LensProfileSelection::Automatic),
             hash_after(|recipe| recipe.false_color.steps = 2),
             hash_after(|recipe| recipe.noise_reduction.luminance = 0.25),

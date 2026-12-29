@@ -5,12 +5,10 @@ use std::time::Duration;
 
 use rohditor_core::{
     ExportFormat, ExportRenderResult, ExportReport, ExportSettings, HighlightDiagnostics,
-    OutputPolicy, StageTimings,
+    RenderOptions, StageTimings,
 };
 use rohditor_edit::{EditRecipe, LensProfileSelection, OpticsAdjustments};
 use rohditor_gpu::{GpuCapabilities, GpuExportResult};
-
-use super::DevelopArguments;
 
 /// The written file every summary starts from, and how long decoding and encoding took.
 pub(super) struct Written<'a> {
@@ -71,7 +69,7 @@ pub(super) fn gpu_report(
 /// highlight and optics diagnostics, and the buffer peak.
 pub(super) fn cpu_report(
     written: &Written<'_>,
-    arguments: &DevelopArguments,
+    options: RenderOptions,
     recipe: &EditRecipe,
     result: &ExportRenderResult,
 ) -> String {
@@ -82,7 +80,7 @@ pub(super) fn cpu_report(
         decode_time,
         encode_time,
     } = written;
-    let output_policy = OutputPolicy::from(arguments.output_gamut);
+    let output_policy = options.output_policy;
     format!(
         "Developed {}x{} {}-bit {} {}{} with {} demosaic to {} ({} bytes, {})\nRendering profile: {}{}\nOutput gamut policy: {}{}\nOutput gamut pixels: {} in gamut, {} compressed, {} limited, {} clipped fallback, {} invalid\n{}\n{}\n{}\nEstimated CPU buffer peak: {} MiB",
         report.width,
@@ -91,7 +89,7 @@ pub(super) fn cpu_report(
         settings.color_space.description(),
         settings.format.description(),
         format_quality(&settings.format),
-        arguments.demosaic.label(),
+        options.demosaic.stable_name(),
         output.display(),
         report.bytes_written,
         if report.metadata_embedded {

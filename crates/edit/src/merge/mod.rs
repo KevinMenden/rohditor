@@ -74,6 +74,7 @@ pub fn merge_recipes(
     let mut recipe = EditRecipe {
         schema_version: base.schema_version,
         raw: merge_field!(raw),
+        demosaic: merge_field!(demosaic),
         optics: merge_field!(optics),
         rendering: merge_field!(rendering),
         false_color: merge_field!(false_color),

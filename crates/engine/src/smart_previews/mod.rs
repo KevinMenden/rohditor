@@ -60,7 +60,8 @@ pub enum RefreshError {
 pub struct SmartPreviews {
     pub pipeline: CpuPipeline,
     pub decoder: Arc<dyn RawDecoder>,
-    /// The editor's options. Only the demosaic changes the file; the rest finds the photo's estimate
+    /// The editor's options. Only the demosaic changes the file, for a photo whose edit names no
+    /// method; the rest finds the photo's estimate
     /// in the noise cache.
     pub render_options: RenderOptions,
     /// Whether a photo without a saved edit starts with automatic noise reduction, as in the editor.
@@ -117,10 +118,10 @@ impl SmartPreviews {
             }
             None => unedited_recipe(metadata.starting_chroma),
         };
-        let expected = upstream_hash(
-            &recipe,
-            &self.pipeline.demosaic_key(self.render_options.demosaic),
-        );
+        // Without a model this is the method that takes the place of the neural one, so the file is
+        // not written again on every open, only once there is a model.
+        let options = self.pipeline.options_for(&recipe, self.render_options);
+        let expected = upstream_hash(&recipe, &self.pipeline.demosaic_key(options.demosaic));
         Ok(metadata.upstream_hash == expected)
     }
 

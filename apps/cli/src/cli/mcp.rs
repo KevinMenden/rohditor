@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use rohditor_app_dirs::AppDirs;
 use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::mask_inference::installed_mask_models_with_plugins;
+use rohditor_engine::models::load_installed_with_plugins;
 use rohditor_engine::pipeline::{session_pipeline, session_plugin_set};
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings;
@@ -42,11 +43,17 @@ pub(super) fn mcp(roots: Vec<PathBuf>, allow_export: bool) -> Result<()> {
         directories.plugin_cache().as_deref(),
         &settings,
     );
+    // For the photos whose edit asks for it; without a model they use another demosaic.
+    let neural =
+        load_installed_with_plugins(directories.data.as_deref(), &settings, plugins.models())
+            // Standard output carries the protocol.
+            .inspect_err(|error| eprintln!("neural demosaic unavailable: {error}"))
+            .ok();
     let camera_looks = directories.camera_look_cache().map(CameraLookCache::new);
     let host = HeadlessHost::new(
         roots,
         Arc::new(RawlerDecoder::default()),
-        session_pipeline(None).with_plugins(session_plugin_set(&plugins)),
+        session_pipeline(neural).with_plugins(session_plugin_set(&plugins)),
     )
     .with_presets(directories.config, plugins.preset_packs())
     .with_camera_look_cache(camera_looks)

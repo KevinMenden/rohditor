@@ -7,6 +7,7 @@
 mod black_and_white;
 mod choices;
 mod control;
+mod demosaic;
 mod filter;
 mod group;
 mod info;
@@ -29,7 +30,7 @@ use gpui::{
     App, Context, Div, Entity, FocusHandle, IntoElement, Render, RenderImage, SharedString, Window,
     div, prelude::*,
 };
-use rohditor_core::Histogram;
+use rohditor_core::{DemosaicWarning, Histogram, resolve_demosaic};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
 use rohditor_engine::luts::{LutStore, LutWarning};
@@ -88,6 +89,10 @@ struct Model {
     plugin_adjustments: Vec<PluginAdjustment>,
     /// A change to them is being written.
     changing_snapshots: bool,
+    /// The app's demosaic, which develops the photo unless its edit names a method.
+    default_demosaic: DemosaicAlgorithm,
+    /// Why the photo is not developed with the demosaic it asks for.
+    demosaic_warning: Option<DemosaicWarning>,
     /// The neural demosaic develops this photo, so its denoise strength does something.
     neural: bool,
     /// The photo is linear (already demosaiced) data, so highlight
@@ -109,6 +114,12 @@ impl Model {
         let linear = document.info.as_ref().is_some_and(|info| {
             info.photometric_interpretation == PhotometricInterpretation::LinearRaw
         });
+        let default_demosaic = session.settings().demosaic();
+        let demosaic = resolve_demosaic(
+            document.edits.recipe(),
+            default_demosaic,
+            session.neural_unavailable().is_none(),
+        );
         Self {
             photo_open: true,
             recipes: Some((document.edits.recipe().clone(), document.default_recipe())),
@@ -138,7 +149,9 @@ impl Model {
             plugins: session.used_plugins(),
             plugin_adjustments: session.plugins().adjustments(),
             changing_snapshots: session.changing_snapshots(),
-            neural: session.settings().demosaic() == DemosaicAlgorithm::Neural && !linear,
+            default_demosaic,
+            demosaic_warning: demosaic.warning.filter(|_| !linear),
+            neural: demosaic.algorithm == DemosaicAlgorithm::Neural && !linear,
             linear,
         }
     }
