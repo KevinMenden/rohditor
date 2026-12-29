@@ -56,6 +56,7 @@ flate2 = "1.1"
 glob = "0.3"
 half = "=2.7.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 lensfun = "=0.7.0"
 # ONNX Runtime for the neural demosaic. `download-binaries` fetches a prebuilt
 # runtime at build time and `copy-dylibs` places it next to the binaries.

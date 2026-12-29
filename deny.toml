@@ -39,6 +39,7 @@ allow = [
     "CC0-1.0",
     "CDLA-Permissive-2.0",
     "GPL-3.0-or-later",
+    "IJG",
     "ISC",
     # rawler declares the deprecated identifier "LGPL-2.1".
     "LGPL-2.1",

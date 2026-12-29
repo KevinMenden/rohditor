@@ -15,6 +15,7 @@ raw = [
     "dep:crc32fast",
     "dep:half",
     "dep:image",
+    "dep:jpeg-encoder",
     "dep:tiff",
     "dep:rohditor-gainmap",
     "dep:rohditor-look",
@@ -29,6 +30,7 @@ bytemuck = { workspace = true, optional = true }
 crc32fast = { workspace = true, optional = true }
 half = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
+jpeg-encoder = { workspace = true, optional = true }
 rayon.workspace = true
 rohditor-camera-profile = { path = "../camera-profile" }
 rohditor-color = { path = "../color" }
