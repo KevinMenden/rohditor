@@ -9,15 +9,10 @@ import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `from`
 
-/// The Rohditor version the Rust library was built from.
 String version() => RustLib.instance.api.crateApiVersion();
 
-/// The folder at `path` in `main_folder`, which itself has an empty path. A photo has a smart preview or
-/// a sidecar. Rejected ones are left out everywhere.
-/// `previews_in_cloud` is that of the [`SyncStatus`] or the [`CloudSync`], and `thumbnail_folder` the
-/// cache folder of [`thumbnail`].
 Future<FolderContents> listFolder({
   required String mainFolder,
   required String path,
@@ -30,12 +25,9 @@ Future<FolderContents> listFolder({
   thumbnailFolder: thumbnailFolder,
 );
 
-/// A photo of [`list_folder`] as it is now.
 Future<Photo> readPhoto({required String rawFile, int? copy}) =>
     RustLib.instance.api.crateApiReadPhoto(rawFile: rawFile, copy: copy);
 
-/// Let the photo and its other version trade places, so that doing it again leads back. With
-/// several others they take turns. `device` is that of the [`CloudSyncSettings`].
 Future<void> useOtherVersion({
   required String rawFile,
   int? copy,
@@ -46,8 +38,6 @@ Future<void> useOtherVersion({
   device: device,
 );
 
-/// The path of a JPEG of the edited photo, rendered into `cache_folder` unless it is there from
-/// before. Its long edge is about `long_edge` pixels.
 Future<String> thumbnail({
   required String rawFile,
   int? copy,
@@ -60,10 +50,6 @@ Future<String> thumbnail({
   cacheFolder: cacheFolder,
 );
 
-/// List a folder of the user's OneDrive, or the top folder without an id.
-///
-/// `access_token` is asked before every request. It returns null when the user has to sign in, and
-/// throws when it cannot get a token for now.
 Future<CloudFolderContents> listCloudFolder({
   String? id,
   required FutureOr<String?> Function() accessToken,
@@ -72,9 +58,6 @@ Future<CloudFolderContents> listCloudFolder({
   accessToken: accessToken,
 );
 
-/// Prepare one sync with a folder of the user's OneDrive. Nothing happens until [`CloudSync::run`].
-///
-/// `access_token` is asked as in [`list_cloud_folder`].
 Future<CloudSync> prepareCloudSync({
   required CloudSyncSettings settings,
   required FutureOr<String?> Function() accessToken,
@@ -83,12 +66,9 @@ Future<CloudSync> prepareCloudSync({
   accessToken: accessToken,
 );
 
-/// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart
-/// disposes it, so open one at a time.
 Future<OpenPhoto> openPhoto({required String rawFile, int? copy}) =>
     RustLib.instance.api.crateApiOpenPhoto(rawFile: rawFile, copy: copy);
 
-/// What the phone app can change. All are settings that apply after the smart preview.
 enum Adjustment {
   exposure,
   contrast,
@@ -99,20 +79,13 @@ enum Adjustment {
   saturation,
 }
 
-/// The value of an adjustment, and the values it can have.
 class AdjustmentState {
   final Adjustment adjustment;
   final double value;
   final double minimum;
   final double maximum;
-
-  /// The value without an effect, from which the shown percentages count.
   final double neutral;
-
-  /// The value that a reset gives, such as the camera's temperature.
   final double initial;
-
-  /// Whether the value is another one than a reset gives.
   final bool changed;
 
   const AdjustmentState({
@@ -149,12 +122,9 @@ class AdjustmentState {
           changed == other.changed;
 }
 
-/// Why the cloud did not answer.
+/// The cloud did not answer. Dart gets it as an exception with these fields.
 class CloudError implements FrbException {
-  /// The cloud does not accept the sign-in. Otherwise trying again may help.
   final bool signInRequired;
-
-  /// Text to show.
   final String message;
 
   const CloudError({required this.signInRequired, required this.message});
@@ -171,7 +141,6 @@ class CloudError implements FrbException {
           message == other.message;
 }
 
-/// A folder in the cloud.
 class CloudFolder {
   final String id;
   final String name;
@@ -190,12 +159,8 @@ class CloudFolder {
           name == other.name;
 }
 
-/// What the folder picker shows of a folder.
 class CloudFolderContents {
-  /// The folder's own id, which the top folder is only known by after it was listed.
   final String id;
-
-  /// By name.
   final List<CloudFolder> subfolders;
 
   const CloudFolderContents({required this.id, required this.subfolders});
@@ -212,19 +177,10 @@ class CloudFolderContents {
           subfolders == other.subfolders;
 }
 
-/// What to sync with what.
 class CloudSyncSettings {
-  /// The id of the folder in the cloud.
   final String cloudFolder;
-
-  /// Where the app keeps what it syncs. Each cloud folder gets a folder of its own in it
-  /// ([`CloudSync::folder`]), so that photos with the same name never mix. It need not exist yet.
   final String root;
-
-  /// The phone's name, for the names of conflict copies.
   final String device;
-
-  /// How much space downloaded smart previews may take.
   final int previewCacheMegabytes;
 
   const CloudSyncSettings({
@@ -252,18 +208,9 @@ class CloudSyncSettings {
           previewCacheMegabytes == other.previewCacheMegabytes;
 }
 
-/// Why a photo can be shown but not edited.
-enum EditLock {
-  /// A newer version wrote its sidecar, which this one would damage.
-  newerVersion,
+enum EditLock { newerVersion, unreadable }
 
-  /// Its sidecar cannot be read.
-  unreadable,
-}
-
-/// What the edit controls of an open photo show.
 class EditState {
-  /// In the order to show them.
   final List<AdjustmentState> adjustments;
   final bool canUndo;
   final bool canRedo;
@@ -288,12 +235,8 @@ class EditState {
           canRedo == other.canRedo;
 }
 
-/// What the library shows of a folder.
 class FolderContents {
-  /// Those with photos, by name.
   final List<Subfolder> subfolders;
-
-  /// The photos and virtual copies directly in the folder, by name.
   final List<Photo> photos;
 
   const FolderContents({required this.subfolders, required this.photos});
@@ -310,28 +253,13 @@ class FolderContents {
           photos == other.photos;
 }
 
-/// A photo or virtual copy of a folder.
 class Photo {
-  /// Where the RAW file is on the desktop's side: beside the smart preview and the sidecar.
-  /// The phone does not have the file itself.
   final String rawFile;
-
-  /// The number of a virtual copy, `None` for the photo itself.
   final int? copy;
-
-  /// The file name to show, with the copy number.
   final String name;
-
-  /// Width by height as the edit crops and turns it. `None` without a usable smart preview here.
-  /// That of [`Self::kept_thumbnail`] if there is one.
   final double? aspectRatio;
   final SmartPreviewStatus smartPreview;
-
-  /// The path of the last thumbnail of a photo whose smart preview is only in the cloud, if it was
-  /// here before.
   final String? keptThumbnail;
-
-  /// How many other versions there are, from edits on two devices that could not be merged.
   final int otherVersions;
 
   const Photo({
@@ -368,15 +296,10 @@ class Photo {
           otherVersions == other.otherVersions;
 }
 
-/// A rendered photo, ready to draw.
 class RenderedPhoto {
   final int width;
   final int height;
-
-  /// Tightly packed RGBA8 sRGB rows.
   final Uint8List rgba;
-
-  /// Render time in microseconds.
   final int renderMicros;
 
   const RenderedPhoto({
@@ -401,9 +324,7 @@ class RenderedPhoto {
           renderMicros == other.renderMicros;
 }
 
-/// A sidecar that a sync left as it was on both sides.
 class SkippedSidecar {
-  /// Its path in the synced folder.
   final String name;
   final SyncSkipReason reason;
 
@@ -421,40 +342,20 @@ class SkippedSidecar {
           reason == other.reason;
 }
 
-/// Whether a photo can be shown.
 enum SmartPreviewStatus {
-  /// Developed with the settings of the photo's recipe.
   current,
-
-  /// Usable, but the recipe's settings from before the smart preview changed since.
   outOfDate,
-
-  /// Only in the cloud, for lack of space here. [`CloudSync::fetch_smart_preview`] gets it.
   inCloud,
-
-  /// The desktop has written none yet.
   missing,
-
-  /// In the format of an older version. The desktop has to write it again.
   tooOld,
-
-  /// In the format of a newer version, which this app cannot read.
   tooNew,
-
-  /// Damaged.
   unreadable,
 }
 
-/// A folder in another one.
 class Subfolder {
-  /// Its path in the main folder, with `/` between the names.
   final String path;
   final String name;
-
-  /// How many photos and virtual copies are in it and in all folders below it.
   final int photos;
-
-  /// The first of them that there is a picture of.
   final Photo? cover;
 
   const Subfolder({
@@ -479,39 +380,16 @@ class Subfolder {
           cover == other.cover;
 }
 
-/// How a sync ended.
-enum SyncEnd {
-  finished,
-  cancelled,
+enum SyncEnd { finished, cancelled, signInRequired, failed }
 
-  /// The cloud does not accept the sign-in.
-  signInRequired,
-
-  /// Trying again may help, for example when the phone was offline.
-  failed,
-}
-
-/// What a sync did, by the paths of the files in the synced folder. It may have done something also
-/// when it was cancelled or failed; the next sync does the rest.
 class SyncOutcome {
-  /// Sidecars that were changed on the phone.
   final List<String> pulled;
-
-  /// Sidecars that were changed in the cloud.
   final List<String> pushed;
-
-  /// New files with the losing version of an edit that two devices changed.
   final List<String> conflictCopies;
-
-  /// Smart previews that were downloaded.
   final List<String> smartPreviews;
-
-  /// LUTs that were downloaded.
   final List<String> luts;
   final List<SkippedSidecar> skipped;
   final SyncEnd end;
-
-  /// Text to show if the sync failed or the user has to sign in.
   final String? error;
 
   const SyncOutcome({
@@ -551,26 +429,11 @@ class SyncOutcome {
           error == other.error;
 }
 
-enum SyncSkipReason {
-  /// The file in the cloud cannot be read, perhaps because it is still being uploaded.
-  damagedInCloud,
+enum SyncSkipReason { damagedInCloud, damagedHere, tooManyChanges }
 
-  /// The file on the phone cannot be read.
-  damagedHere,
-
-  /// Other devices kept changing it. The next sync tries again.
-  tooManyChanges,
-}
-
-/// What is left to sync.
 class SyncStatus {
-  /// The paths of the sidecars that were changed on the phone since they were last synced.
   final List<String> pending;
-
-  /// When a sync last came to its end, in seconds since 1970 (UTC).
   final PlatformInt64? lastSuccess;
-
-  /// The paths of the smart previews in the cloud, also of those that are here.
   final List<String> previewsInCloud;
 
   const SyncStatus({

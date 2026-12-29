@@ -10,30 +10,17 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueNom<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CloudSync>>
 abstract class CloudSync implements RustOpaqueInterface {
-  /// Stop before the next file, also if [`Self::run`] has not started yet. It cannot be started
-  /// again: prepare a new one.
   void cancel();
 
-  /// Get the smart preview of a photo from the cloud if it is not here, in place of those that
-  /// were not used for longest. Call it whenever a photo is opened. It waits for a running sync,
-  /// unless the smart preview is here.
   Future<void> fetchSmartPreview({required String rawFile});
 
-  /// The folder on the phone with the synced photos, which the first sync creates.
   String get folder;
 
-  /// The paths of all smart previews in the cloud, once a sync has found new ones. The
-  /// [`SyncStatus`] has them too, but only changes at the end of a sync.
   List<String>? get previewsInCloud;
 
-  /// Sync the sidecars, then the LUTs and the smart previews. If another sync is running, this one waits for
-  /// it first.
   Future<SyncOutcome> run();
 
-  /// The folder that the user looks at, by its path in [`Self::folder`], or none. Its smart previews are
-  /// downloaded before the others and in place of those of other folders. It can change during a sync.
   set openFolder(String? path);
 
-  /// What is left to sync. It needs no connection and no sign-in.
   Future<SyncStatus> status();
 }

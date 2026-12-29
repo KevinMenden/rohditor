@@ -2956,39 +2956,26 @@ class CloudSyncImpl extends RustOpaque implements CloudSync {
         RustLib.instance.api.rust_arc_decrement_strong_count_CloudSyncPtr,
   );
 
-  /// Stop before the next file, also if [`Self::run`] has not started yet. It cannot be started
-  /// again: prepare a new one.
   void cancel() =>
       RustLib.instance.api.crateCloudSyncCloudSyncCancel(that: this);
 
-  /// Get the smart preview of a photo from the cloud if it is not here, in place of those that
-  /// were not used for longest. Call it whenever a photo is opened. It waits for a running sync,
-  /// unless the smart preview is here.
   Future<void> fetchSmartPreview({required String rawFile}) => RustLib
       .instance
       .api
       .crateCloudSyncCloudSyncFetchSmartPreview(that: this, rawFile: rawFile);
 
-  /// The folder on the phone with the synced photos, which the first sync creates.
   String get folder =>
       RustLib.instance.api.crateCloudSyncCloudSyncFolder(that: this);
 
-  /// The paths of all smart previews in the cloud, once a sync has found new ones. The
-  /// [`SyncStatus`] has them too, but only changes at the end of a sync.
   List<String>? get previewsInCloud =>
       RustLib.instance.api.crateCloudSyncCloudSyncPreviewsInCloud(that: this);
 
-  /// Sync the sidecars, then the LUTs and the smart previews. If another sync is running, this one waits for
-  /// it first.
   Future<SyncOutcome> run() =>
       RustLib.instance.api.crateCloudSyncCloudSyncRun(that: this);
 
-  /// The folder that the user looks at, by its path in [`Self::folder`], or none. Its smart previews are
-  /// downloaded before the others and in place of those of other folders. It can change during a sync.
   set openFolder(String? path) => RustLib.instance.api
       .crateCloudSyncCloudSyncSetOpenFolder(that: this, path: path);
 
-  /// What is left to sync. It needs no connection and no sign-in.
   Future<SyncStatus> status() =>
       RustLib.instance.api.crateCloudSyncCloudSyncStatus(that: this);
 }
@@ -3012,8 +2999,6 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
         RustLib.instance.api.rust_arc_decrement_strong_count_OpenPhotoPtr,
   );
 
-  /// Set an adjustment to `value` while the dial is dragged. [`Self::finish_drag`] ends the drag, which
-  /// is one undo step.
   void dragAdjustment({
     required Adjustment adjustment,
     required double value,
@@ -3023,75 +3008,57 @@ class OpenPhotoImpl extends RustOpaque implements OpenPhoto {
     value: value,
   );
 
-  /// Why the photo cannot be edited, if it cannot. All changes below then do nothing.
   EditLock? get editLock =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoEditLock(that: this);
 
-  /// What the edit controls show. Ask again after every change.
   EditState get editState =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoEditState(that: this);
 
   void finishDrag() =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoFinishDrag(that: this);
 
-  /// Height of the upright, cropped photo at the largest size it can be rendered in.
   int get height =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoHeight(that: this);
 
-  /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk
-  /// or brought the missing LUT, so that the photo should be opened again.
   Future<bool> isOutdated() =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoIsOutdated(that: this);
 
-  /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
-  /// deleted if this version is no longer the one on disk or there are more: open the photo again
-  /// to show what there is.
   Future<void> keepThisVersion({required int otherVersions}) =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoKeepThisVersion(
         that: this,
         otherVersions: otherVersions,
       );
 
-  /// The name of the LUT of the edit if it is not on the phone. The photo is then shown without it.
   String? get missingLut =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoMissingLut(that: this);
 
   void redo() => RustLib.instance.api.crateOpenPhotoOpenPhotoRedo(that: this);
 
-  /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.
   Future<RenderedPhoto> render({required int longEdge}) => RustLib.instance.api
       .crateOpenPhotoOpenPhotoRender(that: this, longEdge: longEdge);
 
-  /// Render the photo without its edits, but cropped and turned like [`Self::render`], in the same
-  /// size. No change that can be made here alters it.
   Future<RenderedPhoto> renderBefore({required int longEdge}) => RustLib
       .instance
       .api
       .crateOpenPhotoOpenPhotoRenderBefore(that: this, longEdge: longEdge);
 
-  /// Put one adjustment back to what it is on an unedited photo.
   void resetAdjustment({required Adjustment adjustment}) =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoResetAdjustment(
         that: this,
         adjustment: adjustment,
       );
 
-  /// Put all adjustments back. Edits that the phone has no controls for stay.
   void resetAdjustments() =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoResetAdjustments(that: this);
 
-  /// Write the edit to the photo's sidecar if it changed since it was last written.
   Future<void> save() =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoSave(that: this);
 
   void undo() => RustLib.instance.api.crateOpenPhotoOpenPhotoUndo(that: this);
 
-  /// Width of the upright, cropped photo at the largest size it can be rendered in.
   int get width =>
       RustLib.instance.api.crateOpenPhotoOpenPhotoWidth(that: this);
 
-  /// Write the photo with its edits, as large as it gets, to a new JPEG file in `folder` and return
-  /// its path. It is named after the photo, with a number if there is such a file already.
   Future<String> writeJpeg({required String folder}) => RustLib.instance.api
       .crateOpenPhotoOpenPhotoWriteJpeg(that: this, folder: folder);
 }

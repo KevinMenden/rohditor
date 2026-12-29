@@ -1156,6 +1156,96 @@ fn wire__crate__api__version_impl() -> flutter_rust_bridge::for_generated::WireS
     )
 }
 
+// Section: static_checks
+
+#[allow(clippy::unnecessary_literal_unwrap)]
+const _: fn() = || {
+    {
+        let AdjustmentState = None::<crate::api::AdjustmentState>.unwrap();
+        let _: crate::api::Adjustment = AdjustmentState.adjustment;
+        let _: f64 = AdjustmentState.value;
+        let _: f64 = AdjustmentState.minimum;
+        let _: f64 = AdjustmentState.maximum;
+        let _: f64 = AdjustmentState.neutral;
+        let _: f64 = AdjustmentState.initial;
+        let _: bool = AdjustmentState.changed;
+    }
+    {
+        let CloudFolder = None::<crate::api::CloudFolder>.unwrap();
+        let _: String = CloudFolder.id;
+        let _: String = CloudFolder.name;
+    }
+    {
+        let CloudFolderContents = None::<crate::api::CloudFolderContents>.unwrap();
+        let _: String = CloudFolderContents.id;
+        let _: Vec<crate::api::CloudFolder> = CloudFolderContents.subfolders;
+    }
+    {
+        let CloudSyncSettings = None::<crate::api::CloudSyncSettings>.unwrap();
+        let _: String = CloudSyncSettings.cloud_folder;
+        let _: String = CloudSyncSettings.root;
+        let _: String = CloudSyncSettings.device;
+        let _: u32 = CloudSyncSettings.preview_cache_megabytes;
+    }
+    {
+        let EditState = None::<crate::api::EditState>.unwrap();
+        let _: Vec<crate::api::AdjustmentState> = EditState.adjustments;
+        let _: bool = EditState.can_undo;
+        let _: bool = EditState.can_redo;
+    }
+    {
+        let FolderContents = None::<crate::api::FolderContents>.unwrap();
+        let _: Vec<crate::api::Subfolder> = FolderContents.subfolders;
+        let _: Vec<crate::api::Photo> = FolderContents.photos;
+    }
+    {
+        let Photo = None::<crate::api::Photo>.unwrap();
+        let _: String = Photo.raw_file;
+        let _: Option<u32> = Photo.copy;
+        let _: String = Photo.name;
+        let _: Option<f64> = Photo.aspect_ratio;
+        let _: crate::api::SmartPreviewStatus = Photo.smart_preview;
+        let _: Option<String> = Photo.kept_thumbnail;
+        let _: u32 = Photo.other_versions;
+    }
+    {
+        let RenderedPhoto = None::<crate::api::RenderedPhoto>.unwrap();
+        let _: u32 = RenderedPhoto.width;
+        let _: u32 = RenderedPhoto.height;
+        let _: Vec<u8> = RenderedPhoto.rgba;
+        let _: u32 = RenderedPhoto.render_micros;
+    }
+    {
+        let SkippedSidecar = None::<crate::api::SkippedSidecar>.unwrap();
+        let _: String = SkippedSidecar.name;
+        let _: crate::api::SyncSkipReason = SkippedSidecar.reason;
+    }
+    {
+        let Subfolder = None::<crate::api::Subfolder>.unwrap();
+        let _: String = Subfolder.path;
+        let _: String = Subfolder.name;
+        let _: u32 = Subfolder.photos;
+        let _: Option<crate::api::Photo> = Subfolder.cover;
+    }
+    {
+        let SyncOutcome = None::<crate::api::SyncOutcome>.unwrap();
+        let _: Vec<String> = SyncOutcome.pulled;
+        let _: Vec<String> = SyncOutcome.pushed;
+        let _: Vec<String> = SyncOutcome.conflict_copies;
+        let _: Vec<String> = SyncOutcome.smart_previews;
+        let _: Vec<String> = SyncOutcome.luts;
+        let _: Vec<crate::api::SkippedSidecar> = SyncOutcome.skipped;
+        let _: crate::api::SyncEnd = SyncOutcome.end;
+        let _: Option<String> = SyncOutcome.error;
+    }
+    {
+        let SyncStatus = None::<crate::api::SyncStatus>.unwrap();
+        let _: Vec<String> = SyncStatus.pending;
+        let _: Option<i64> = SyncStatus.last_success;
+        let _: Vec<String> = SyncStatus.previews_in_cloud;
+    }
+};
+
 // Section: related_funcs
 
 fn decode_DartFn_Inputs__Output_opt_String_AnyhowException(
@@ -1926,47 +2016,55 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<OpenPhoto>> for OpenPhoto {
 }
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::Adjustment {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::Adjustment> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Exposure => 0.into_dart(),
-            Self::Contrast => 1.into_dart(),
-            Self::Highlights => 2.into_dart(),
-            Self::Shadows => 3.into_dart(),
-            Self::Temperature => 4.into_dart(),
-            Self::Tint => 5.into_dart(),
-            Self::Saturation => 6.into_dart(),
+        match self.0 {
+            crate::api::Adjustment::Exposure => 0.into_dart(),
+            crate::api::Adjustment::Contrast => 1.into_dart(),
+            crate::api::Adjustment::Highlights => 2.into_dart(),
+            crate::api::Adjustment::Shadows => 3.into_dart(),
+            crate::api::Adjustment::Temperature => 4.into_dart(),
+            crate::api::Adjustment::Tint => 5.into_dart(),
+            crate::api::Adjustment::Saturation => 6.into_dart(),
             _ => unreachable!(),
         }
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::Adjustment {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::Adjustment> for crate::api::Adjustment {
-    fn into_into_dart(self) -> crate::api::Adjustment {
-        self
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::Adjustment>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::Adjustment>>
+    for crate::api::Adjustment
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::Adjustment> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::AdjustmentState {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::AdjustmentState> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.adjustment.into_into_dart().into_dart(),
-            self.value.into_into_dart().into_dart(),
-            self.minimum.into_into_dart().into_dart(),
-            self.maximum.into_into_dart().into_dart(),
-            self.neutral.into_into_dart().into_dart(),
-            self.initial.into_into_dart().into_dart(),
-            self.changed.into_into_dart().into_dart(),
+            self.0.adjustment.into_into_dart().into_dart(),
+            self.0.value.into_into_dart().into_dart(),
+            self.0.minimum.into_into_dart().into_dart(),
+            self.0.maximum.into_into_dart().into_dart(),
+            self.0.neutral.into_into_dart().into_dart(),
+            self.0.initial.into_into_dart().into_dart(),
+            self.0.changed.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::AdjustmentState {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::AdjustmentState>
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::AdjustmentState>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::AdjustmentState>>
     for crate::api::AdjustmentState
 {
-    fn into_into_dart(self) -> crate::api::AdjustmentState {
-        self
+    fn into_into_dart(self) -> FrbWrapper<crate::api::AdjustmentState> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -1986,282 +2084,336 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::CloudError> for crate::api::C
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::CloudFolder {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::CloudFolder> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.id.into_into_dart().into_dart(),
-            self.name.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::CloudFolder {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::CloudFolder> for crate::api::CloudFolder {
-    fn into_into_dart(self) -> crate::api::CloudFolder {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::CloudFolderContents {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.id.into_into_dart().into_dart(),
-            self.subfolders.into_into_dart().into_dart(),
+            self.0.id.into_into_dart().into_dart(),
+            self.0.name.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::CloudFolderContents
+    for FrbWrapper<crate::api::CloudFolder>
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::CloudFolderContents>
-    for crate::api::CloudFolderContents
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::CloudFolder>>
+    for crate::api::CloudFolder
 {
-    fn into_into_dart(self) -> crate::api::CloudFolderContents {
-        self
+    fn into_into_dart(self) -> FrbWrapper<crate::api::CloudFolder> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::CloudSyncSettings {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::CloudFolderContents> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.cloud_folder.into_into_dart().into_dart(),
-            self.root.into_into_dart().into_dart(),
-            self.device.into_into_dart().into_dart(),
-            self.preview_cache_megabytes.into_into_dart().into_dart(),
+            self.0.id.into_into_dart().into_dart(),
+            self.0.subfolders.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::CloudSyncSettings {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::CloudSyncSettings>
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::CloudFolderContents>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::CloudFolderContents>>
+    for crate::api::CloudFolderContents
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::CloudFolderContents> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::CloudSyncSettings> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.cloud_folder.into_into_dart().into_dart(),
+            self.0.root.into_into_dart().into_dart(),
+            self.0.device.into_into_dart().into_dart(),
+            self.0.preview_cache_megabytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::CloudSyncSettings>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::CloudSyncSettings>>
     for crate::api::CloudSyncSettings
 {
-    fn into_into_dart(self) -> crate::api::CloudSyncSettings {
-        self
+    fn into_into_dart(self) -> FrbWrapper<crate::api::CloudSyncSettings> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::EditLock {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::EditLock> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::NewerVersion => 0.into_dart(),
-            Self::Unreadable => 1.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::EditLock {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::EditLock> for crate::api::EditLock {
-    fn into_into_dart(self) -> crate::api::EditLock {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::EditState {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.adjustments.into_into_dart().into_dart(),
-            self.can_undo.into_into_dart().into_dart(),
-            self.can_redo.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::EditState {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::EditState> for crate::api::EditState {
-    fn into_into_dart(self) -> crate::api::EditState {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FolderContents {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.subfolders.into_into_dart().into_dart(),
-            self.photos.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FolderContents {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FolderContents> for crate::api::FolderContents {
-    fn into_into_dart(self) -> crate::api::FolderContents {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::Photo {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.raw_file.into_into_dart().into_dart(),
-            self.copy.into_into_dart().into_dart(),
-            self.name.into_into_dart().into_dart(),
-            self.aspect_ratio.into_into_dart().into_dart(),
-            self.smart_preview.into_into_dart().into_dart(),
-            self.kept_thumbnail.into_into_dart().into_dart(),
-            self.other_versions.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::Photo {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::Photo> for crate::api::Photo {
-    fn into_into_dart(self) -> crate::api::Photo {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::RenderedPhoto {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.width.into_into_dart().into_dart(),
-            self.height.into_into_dart().into_dart(),
-            self.rgba.into_into_dart().into_dart(),
-            self.render_micros.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::RenderedPhoto {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::RenderedPhoto> for crate::api::RenderedPhoto {
-    fn into_into_dart(self) -> crate::api::RenderedPhoto {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::SkippedSidecar {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.name.into_into_dart().into_dart(),
-            self.reason.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SkippedSidecar {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::SkippedSidecar> for crate::api::SkippedSidecar {
-    fn into_into_dart(self) -> crate::api::SkippedSidecar {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::SmartPreviewStatus {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Current => 0.into_dart(),
-            Self::OutOfDate => 1.into_dart(),
-            Self::InCloud => 2.into_dart(),
-            Self::Missing => 3.into_dart(),
-            Self::TooOld => 4.into_dart(),
-            Self::TooNew => 5.into_dart(),
-            Self::Unreadable => 6.into_dart(),
+        match self.0 {
+            crate::api::EditLock::NewerVersion => 0.into_dart(),
+            crate::api::EditLock::Unreadable => 1.into_dart(),
             _ => unreachable!(),
         }
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::SmartPreviewStatus
+    for FrbWrapper<crate::api::EditLock>
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::SmartPreviewStatus>
-    for crate::api::SmartPreviewStatus
-{
-    fn into_into_dart(self) -> crate::api::SmartPreviewStatus {
-        self
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::EditLock>> for crate::api::EditLock {
+    fn into_into_dart(self) -> FrbWrapper<crate::api::EditLock> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::Subfolder {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::EditState> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.path.into_into_dart().into_dart(),
-            self.name.into_into_dart().into_dart(),
-            self.photos.into_into_dart().into_dart(),
-            self.cover.into_into_dart().into_dart(),
+            self.0.adjustments.into_into_dart().into_dart(),
+            self.0.can_undo.into_into_dart().into_dart(),
+            self.0.can_redo.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::Subfolder {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::Subfolder> for crate::api::Subfolder {
-    fn into_into_dart(self) -> crate::api::Subfolder {
-        self
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::EditState>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::EditState>>
+    for crate::api::EditState
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::EditState> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::SyncEnd {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::FolderContents> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Finished => 0.into_dart(),
-            Self::Cancelled => 1.into_dart(),
-            Self::SignInRequired => 2.into_dart(),
-            Self::Failed => 3.into_dart(),
+        [
+            self.0.subfolders.into_into_dart().into_dart(),
+            self.0.photos.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::FolderContents>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::FolderContents>>
+    for crate::api::FolderContents
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::FolderContents> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::Photo> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.raw_file.into_into_dart().into_dart(),
+            self.0.copy.into_into_dart().into_dart(),
+            self.0.name.into_into_dart().into_dart(),
+            self.0.aspect_ratio.into_into_dart().into_dart(),
+            self.0.smart_preview.into_into_dart().into_dart(),
+            self.0.kept_thumbnail.into_into_dart().into_dart(),
+            self.0.other_versions.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<crate::api::Photo> {}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::Photo>> for crate::api::Photo {
+    fn into_into_dart(self) -> FrbWrapper<crate::api::Photo> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::RenderedPhoto> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.width.into_into_dart().into_dart(),
+            self.0.height.into_into_dart().into_dart(),
+            self.0.rgba.into_into_dart().into_dart(),
+            self.0.render_micros.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::RenderedPhoto>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::RenderedPhoto>>
+    for crate::api::RenderedPhoto
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::RenderedPhoto> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::SkippedSidecar> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.name.into_into_dart().into_dart(),
+            self.0.reason.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::SkippedSidecar>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::SkippedSidecar>>
+    for crate::api::SkippedSidecar
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::SkippedSidecar> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::SmartPreviewStatus> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::SmartPreviewStatus::Current => 0.into_dart(),
+            crate::api::SmartPreviewStatus::OutOfDate => 1.into_dart(),
+            crate::api::SmartPreviewStatus::InCloud => 2.into_dart(),
+            crate::api::SmartPreviewStatus::Missing => 3.into_dart(),
+            crate::api::SmartPreviewStatus::TooOld => 4.into_dart(),
+            crate::api::SmartPreviewStatus::TooNew => 5.into_dart(),
+            crate::api::SmartPreviewStatus::Unreadable => 6.into_dart(),
             _ => unreachable!(),
         }
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncEnd {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncEnd> for crate::api::SyncEnd {
-    fn into_into_dart(self) -> crate::api::SyncEnd {
-        self
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::SmartPreviewStatus>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::SmartPreviewStatus>>
+    for crate::api::SmartPreviewStatus
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::SmartPreviewStatus> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::SyncOutcome {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::Subfolder> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.pulled.into_into_dart().into_dart(),
-            self.pushed.into_into_dart().into_dart(),
-            self.conflict_copies.into_into_dart().into_dart(),
-            self.smart_previews.into_into_dart().into_dart(),
-            self.luts.into_into_dart().into_dart(),
-            self.skipped.into_into_dart().into_dart(),
-            self.end.into_into_dart().into_dart(),
-            self.error.into_into_dart().into_dart(),
+            self.0.path.into_into_dart().into_dart(),
+            self.0.name.into_into_dart().into_dart(),
+            self.0.photos.into_into_dart().into_dart(),
+            self.0.cover.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncOutcome {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncOutcome> for crate::api::SyncOutcome {
-    fn into_into_dart(self) -> crate::api::SyncOutcome {
-        self
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::Subfolder>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::Subfolder>>
+    for crate::api::Subfolder
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::Subfolder> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::SyncSkipReason {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::SyncEnd> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::DamagedInCloud => 0.into_dart(),
-            Self::DamagedHere => 1.into_dart(),
-            Self::TooManyChanges => 2.into_dart(),
+        match self.0 {
+            crate::api::SyncEnd::Finished => 0.into_dart(),
+            crate::api::SyncEnd::Cancelled => 1.into_dart(),
+            crate::api::SyncEnd::SignInRequired => 2.into_dart(),
+            crate::api::SyncEnd::Failed => 3.into_dart(),
             _ => unreachable!(),
         }
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncSkipReason {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncSkipReason> for crate::api::SyncSkipReason {
-    fn into_into_dart(self) -> crate::api::SyncSkipReason {
-        self
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::SyncEnd>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::SyncEnd>> for crate::api::SyncEnd {
+    fn into_into_dart(self) -> FrbWrapper<crate::api::SyncEnd> {
+        self.into()
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::SyncStatus {
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::SyncOutcome> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.pending.into_into_dart().into_dart(),
-            self.last_success.into_into_dart().into_dart(),
-            self.previews_in_cloud.into_into_dart().into_dart(),
+            self.0.pulled.into_into_dart().into_dart(),
+            self.0.pushed.into_into_dart().into_dart(),
+            self.0.conflict_copies.into_into_dart().into_dart(),
+            self.0.smart_previews.into_into_dart().into_dart(),
+            self.0.luts.into_into_dart().into_dart(),
+            self.0.skipped.into_into_dart().into_dart(),
+            self.0.end.into_into_dart().into_dart(),
+            self.0.error.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::SyncStatus {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::SyncStatus> for crate::api::SyncStatus {
-    fn into_into_dart(self) -> crate::api::SyncStatus {
-        self
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::SyncOutcome>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::SyncOutcome>>
+    for crate::api::SyncOutcome
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::SyncOutcome> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::SyncSkipReason> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::SyncSkipReason::DamagedInCloud => 0.into_dart(),
+            crate::api::SyncSkipReason::DamagedHere => 1.into_dart(),
+            crate::api::SyncSkipReason::TooManyChanges => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::SyncSkipReason>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::SyncSkipReason>>
+    for crate::api::SyncSkipReason
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::SyncSkipReason> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::SyncStatus> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.pending.into_into_dart().into_dart(),
+            self.0.last_success.into_into_dart().into_dart(),
+            self.0.previews_in_cloud.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::SyncStatus>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::SyncStatus>>
+    for crate::api::SyncStatus
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::SyncStatus> {
+        self.into()
     }
 }
 

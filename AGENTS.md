@@ -41,16 +41,19 @@ A frontend can enter the stack at any level; each level only depends on the ones
    `crates/agent` (`rohditor-agent`) sits there too: the ACP client that starts the user's agent
    and holds its threads, woken through a callback like the engine. The ACP SDK stays inside it,
    and it depends on no other Rohditor crate.
+   `crates/phone` (`rohditor-phone`) is what the phone app needs on top of 1 and 2: folders,
+   thumbnails, the open photo with undo, sharing and cloud sync. It knows no
+   UI and no app. Its feature `uniffi` exports it to Swift.
 4. **Apps** (`apps/cli`, `apps/desktop`, `apps/mobile`): rendering, widgets, and toolkit glue only. The desktop
    app is built on GPUI from crates.io, pinned exactly (`=0.3.0`); its wgpu renderer
    (`gpui_renderer_wgpu`, same version) is vendored in `apps/desktop/vendor` with local changes
    marked `ROHDITOR`, and it must not hold GPUI's wgpu instance or device strongly past GPUI's
    shutdown. A GPUI bump re-vendors the renderer and reads GPUI's `RELEASE_NOTES.md`.
    `apps/mobile` is the **Phone app**: Flutter (Dart) for the UI, and the Rust crate
-   `rohditor-mobile` in `apps/mobile/rust`, which Dart calls through `flutter_rust_bridge`. It
-   uses only crates without RawTherapee or darktable derived code, so never `raw`, `demosaic`,
-   `highlight`, `optics`, `gpu` or `engine`. It uses `rohditor-core` without its
-   default `raw` feature, which leaves those crates out.
+   `rohditor-mobile` in `apps/mobile/rust`, a thin bridge from `rohditor-phone` to Dart through
+   `flutter_rust_bridge`. Both use only crates without RawTherapee or darktable derived code, so never
+   `raw`, `demosaic`, `highlight`, `optics`, `gpu` or `engine`. `rohditor-phone` uses `rohditor-core`
+   without its default `raw` feature, which leaves those crates out.
 
 Placement rules:
 - Algorithms and editing math go in the lower crates, expressed as pure functions over
@@ -73,8 +76,8 @@ Placement rules:
 re-exports; `rohditor-mcp` depends on no app and no crate below the apps depends on it;
 `rohditor-agent` depends on no other workspace crate; no crate
 under `crates/` depends on `gpui` or another UI toolkit; `rohditor-cli` never depends on
-`rohditor-desktop`; `rohditor-mobile` depends on no other app and none of the crates it must leave
-out).
+`rohditor-desktop`; `rohditor-phone` and `rohditor-mobile` depend on no other app and none of the
+crates they must leave out).
 
 ## Picking up work (issue labels)
 

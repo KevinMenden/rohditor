@@ -12,33 +12,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 anyhow.workspace = true
+async-trait = "0.1"
 # Pinned exactly: the Dart package and the code generator must have the same version.
 flutter_rust_bridge = "=2.13.0"
-image.workspace = true
-rohditor-cloud = { path = "../../../crates/cloud" }
-# Without `raw`, core has none of the RAW-side code the phone app must not contain.
-rohditor-core = { path = "../../../crates/core", default-features = false }
-rohditor-edit = { path = "../../../crates/edit" }
-rohditor-image = { path = "../../../crates/image" }
-rohditor-lut = { path = "../../../crates/lut" }
-rohditor-sidecar = { path = "../../../crates/sidecar" }
-rohditor-smartpreview = { path = "../../../crates/smartpreview" }
-serde_json.workspace = true
-sha2.workspace = true
-thiserror.workspace = true
-
-# To leave files out of the iPhone's backup.
-[target.'cfg(target_os = "ios")'.dependencies]
-objc2-core-foundation = { version = "0.3", default-features = false, features = [
-    "std",
-    "CFError",
-    "CFNumber",
-    "CFURL",
-] }
-
-[dev-dependencies]
-rohditor-smartpreview = { path = "../../../crates/smartpreview", features = ["encode"] }
-tempfile = "3"
+rohditor-phone = { path = "../../../crates/phone" }
 
 # The workspace lints, except that unsafe code is denied instead of forbidden, because the
 # generated bridge (`frb_generated.rs`) needs it. `frb_expand` is a cfg of the bridge's macros.

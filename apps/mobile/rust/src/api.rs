@@ -1,87 +1,71 @@
-//! Functions exposed to Dart.
+//! Functions exposed to Dart. What they do is in `rohditor-phone`; this only translates.
 //!
 //! Those that are not `sync` run on a bridge worker thread, so Dart awaits them without blocking
 //! the UI. Errors reach Dart as text to show.
+//!
+//! Everything is documented under the same name in [`rohditor_phone::api`]. The types with
+//! `#[frb(mirror(...))]` repeat the ones there for the code generator, and the compiler reports it if
+//! they differ.
 
-use std::path::Path;
 use std::sync::Arc;
 
-use flutter_rust_bridge::DartFnFuture;
-use rohditor_cloud::{ItemId, OneDrive};
-use rohditor_sidecar::use_conflict_copy;
+use flutter_rust_bridge::{DartFnFuture, frb};
+use rohditor_phone::api as phone;
+pub use rohditor_phone::api::{
+    Adjustment, AdjustmentState, CloudFolder, CloudFolderContents, CloudSyncSettings, EditLock,
+    EditState, FolderContents, Photo, RenderedPhoto, SkippedSidecar, SmartPreviewStatus, Subfolder,
+    SyncEnd, SyncOutcome, SyncSkipReason, SyncStatus,
+};
 
 pub use crate::cloud_sync::CloudSync;
+use crate::dart_tokens::DartTokens;
 pub use crate::open_photo::OpenPhoto;
-use crate::thumbnail::KeptThumbnails;
-use crate::{cloud_folders, dart_call, folder, library, share, thumbnail};
 
-/// The Rohditor version the Rust library was built from.
-#[flutter_rust_bridge::frb(sync)]
+#[frb(sync)]
 pub fn version() -> String {
-    env!("CARGO_PKG_VERSION").to_owned()
+    phone::version()
 }
 
-/// A photo or virtual copy of a folder.
-pub struct Photo {
-    /// Where the RAW file is on the desktop's side: beside the smart preview and the sidecar.
-    /// The phone does not have the file itself.
+// What the generator reads of the types.
+
+#[frb(mirror(Photo))]
+pub struct _Photo {
     pub raw_file: String,
-    /// The number of a virtual copy, `None` for the photo itself.
     pub copy: Option<u32>,
-    /// The file name to show, with the copy number.
     pub name: String,
-    /// Width by height as the edit crops and turns it. `None` without a usable smart preview here.
-    /// That of [`Self::kept_thumbnail`] if there is one.
     pub aspect_ratio: Option<f64>,
     pub smart_preview: SmartPreviewStatus,
-    /// The path of the last thumbnail of a photo whose smart preview is only in the cloud, if it was
-    /// here before.
     pub kept_thumbnail: Option<String>,
-    /// How many other versions there are, from edits on two devices that could not be merged.
     pub other_versions: u32,
 }
 
-/// What the library shows of a folder.
-pub struct FolderContents {
-    /// Those with photos, by name.
+#[frb(mirror(FolderContents))]
+pub struct _FolderContents {
     pub subfolders: Vec<Subfolder>,
-    /// The photos and virtual copies directly in the folder, by name.
     pub photos: Vec<Photo>,
 }
 
-/// A folder in another one.
-pub struct Subfolder {
-    /// Its path in the main folder, with `/` between the names.
+#[frb(mirror(Subfolder))]
+pub struct _Subfolder {
     pub path: String,
     pub name: String,
-    /// How many photos and virtual copies are in it and in all folders below it.
     pub photos: u32,
-    /// The first of them that there is a picture of.
     pub cover: Option<Photo>,
 }
 
-/// Whether a photo can be shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SmartPreviewStatus {
-    /// Developed with the settings of the photo's recipe.
+#[frb(mirror(SmartPreviewStatus))]
+pub enum _SmartPreviewStatus {
     Current,
-    /// Usable, but the recipe's settings from before the smart preview changed since.
     OutOfDate,
-    /// Only in the cloud, for lack of space here. [`CloudSync::fetch_smart_preview`] gets it.
     InCloud,
-    /// The desktop has written none yet.
     Missing,
-    /// In the format of an older version. The desktop has to write it again.
     TooOld,
-    /// In the format of a newer version, which this app cannot read.
     TooNew,
-    /// Damaged.
     Unreadable,
 }
 
-/// What the phone app can change. All are settings that apply after the smart preview.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Adjustment {
+#[frb(mirror(Adjustment))]
+pub enum _Adjustment {
     Exposure,
     Contrast,
     Highlights,
@@ -91,369 +75,286 @@ pub enum Adjustment {
     Saturation,
 }
 
-/// The value of an adjustment, and the values it can have.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AdjustmentState {
+#[frb(mirror(AdjustmentState))]
+pub struct _AdjustmentState {
     pub adjustment: Adjustment,
     pub value: f64,
     pub minimum: f64,
     pub maximum: f64,
-    /// The value without an effect, from which the shown percentages count.
     pub neutral: f64,
-    /// The value that a reset gives, such as the camera's temperature.
     pub initial: f64,
-    /// Whether the value is another one than a reset gives.
     pub changed: bool,
 }
 
-/// What the edit controls of an open photo show.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EditState {
-    /// In the order to show them.
+#[frb(mirror(EditState))]
+pub struct _EditState {
     pub adjustments: Vec<AdjustmentState>,
     pub can_undo: bool,
     pub can_redo: bool,
 }
 
-/// Why a photo can be shown but not edited.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EditLock {
-    /// A newer version wrote its sidecar, which this one would damage.
+#[frb(mirror(EditLock))]
+pub enum _EditLock {
     NewerVersion,
-    /// Its sidecar cannot be read.
     Unreadable,
 }
 
-/// A rendered photo, ready to draw.
-pub struct RenderedPhoto {
+#[frb(mirror(RenderedPhoto))]
+pub struct _RenderedPhoto {
     pub width: u32,
     pub height: u32,
-    /// Tightly packed RGBA8 sRGB rows.
     pub rgba: Vec<u8>,
-    /// Render time in microseconds.
     pub render_micros: u32,
 }
 
-/// A folder in the cloud.
-pub struct CloudFolder {
+#[frb(mirror(CloudFolder))]
+pub struct _CloudFolder {
     pub id: String,
     pub name: String,
 }
 
-/// What the folder picker shows of a folder.
-pub struct CloudFolderContents {
-    /// The folder's own id, which the top folder is only known by after it was listed.
+#[frb(mirror(CloudFolderContents))]
+pub struct _CloudFolderContents {
     pub id: String,
-    /// By name.
     pub subfolders: Vec<CloudFolder>,
 }
 
-/// Why the cloud did not answer.
-#[derive(Debug)]
-pub struct CloudError {
-    /// The cloud does not accept the sign-in. Otherwise trying again may help.
-    pub sign_in_required: bool,
-    /// Text to show.
-    pub message: String,
-}
-
-/// What to sync with what.
-pub struct CloudSyncSettings {
-    /// The id of the folder in the cloud.
+#[frb(mirror(CloudSyncSettings))]
+pub struct _CloudSyncSettings {
     pub cloud_folder: String,
-    /// Where the app keeps what it syncs. Each cloud folder gets a folder of its own in it
-    /// ([`CloudSync::folder`]), so that photos with the same name never mix. It need not exist yet.
     pub root: String,
-    /// The phone's name, for the names of conflict copies.
     pub device: String,
-    /// How much space downloaded smart previews may take.
     pub preview_cache_megabytes: u32,
 }
 
-/// What a sync did, by the paths of the files in the synced folder. It may have done something also
-/// when it was cancelled or failed; the next sync does the rest.
-pub struct SyncOutcome {
-    /// Sidecars that were changed on the phone.
+#[frb(mirror(SyncOutcome))]
+pub struct _SyncOutcome {
     pub pulled: Vec<String>,
-    /// Sidecars that were changed in the cloud.
     pub pushed: Vec<String>,
-    /// New files with the losing version of an edit that two devices changed.
     pub conflict_copies: Vec<String>,
-    /// Smart previews that were downloaded.
     pub smart_previews: Vec<String>,
-    /// LUTs that were downloaded.
     pub luts: Vec<String>,
     pub skipped: Vec<SkippedSidecar>,
     pub end: SyncEnd,
-    /// Text to show if the sync failed or the user has to sign in.
     pub error: Option<String>,
 }
 
-/// How a sync ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncEnd {
+#[frb(mirror(SyncEnd))]
+pub enum _SyncEnd {
     Finished,
     Cancelled,
-    /// The cloud does not accept the sign-in.
     SignInRequired,
-    /// Trying again may help, for example when the phone was offline.
     Failed,
 }
 
-/// A sidecar that a sync left as it was on both sides.
-pub struct SkippedSidecar {
-    /// Its path in the synced folder.
+#[frb(mirror(SkippedSidecar))]
+pub struct _SkippedSidecar {
     pub name: String,
     pub reason: SyncSkipReason,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncSkipReason {
-    /// The file in the cloud cannot be read, perhaps because it is still being uploaded.
+#[frb(mirror(SyncSkipReason))]
+pub enum _SyncSkipReason {
     DamagedInCloud,
-    /// The file on the phone cannot be read.
     DamagedHere,
-    /// Other devices kept changing it. The next sync tries again.
     TooManyChanges,
 }
 
-/// What is left to sync.
-pub struct SyncStatus {
-    /// The paths of the sidecars that were changed on the phone since they were last synced.
+#[frb(mirror(SyncStatus))]
+pub struct _SyncStatus {
     pub pending: Vec<String>,
-    /// When a sync last came to its end, in seconds since 1970 (UTC).
     pub last_success: Option<i64>,
-    /// The paths of the smart previews in the cloud, also of those that are here.
     pub previews_in_cloud: Vec<String>,
 }
 
-/// The folder at `path` in `main_folder`, which itself has an empty path. A photo has a smart preview or
-/// a sidecar. Rejected ones are left out everywhere.
-/// `previews_in_cloud` is that of the [`SyncStatus`] or the [`CloudSync`], and `thumbnail_folder` the
-/// cache folder of [`thumbnail`].
+/// The cloud did not answer. Dart gets it as an exception with these fields.
+#[derive(Debug)]
+pub struct CloudError {
+    pub sign_in_required: bool,
+    pub message: String,
+}
+
+impl From<phone::CloudError> for CloudError {
+    fn from(error: phone::CloudError) -> Self {
+        Self {
+            sign_in_required: matches!(error, phone::CloudError::SignInRequired { .. }),
+            message: error.to_string(),
+        }
+    }
+}
+
 pub fn list_folder(
     main_folder: String,
     path: String,
     previews_in_cloud: Vec<String>,
     thumbnail_folder: String,
 ) -> Result<FolderContents, String> {
-    let main = Path::new(&main_folder);
-    let thumbnails = KeptThumbnails::read(Path::new(&thumbnail_folder));
-    folder::list(main, &path, &previews_in_cloud, &thumbnails)
-        .map_err(|error| format!("Could not read {}: {error}", main.join(&path).display()))
+    phone::list_folder(main_folder, path, previews_in_cloud, thumbnail_folder)
+        .map_err(|error| error.to_string())
 }
 
-/// A photo of [`list_folder`] as it is now.
 pub fn read_photo(raw_file: String, copy: Option<u32>) -> Photo {
-    library::read(&library::photo_id(raw_file, copy))
+    phone::read_photo(raw_file, copy)
 }
 
-/// Let the photo and its other version trade places, so that doing it again leads back. With
-/// several others they take turns. `device` is that of the [`CloudSyncSettings`].
 pub fn use_other_version(
     raw_file: String,
     copy: Option<u32>,
     device: String,
 ) -> Result<(), String> {
-    use_conflict_copy(&library::photo_id(raw_file, copy), &device)
-        .map(drop)
-        .map_err(|error| error.to_string())
+    phone::use_other_version(raw_file, copy, device).map_err(|error| error.to_string())
 }
 
-/// The path of a JPEG of the edited photo, rendered into `cache_folder` unless it is there from
-/// before. Its long edge is about `long_edge` pixels.
 pub fn thumbnail(
     raw_file: String,
     copy: Option<u32>,
     long_edge: u32,
     cache_folder: String,
 ) -> Result<String, String> {
-    let id = library::photo_id(raw_file, copy);
-    thumbnail::cached(&id, long_edge, Path::new(&cache_folder))
-        .map(|path| path.to_string_lossy().into_owned())
-        .map_err(|error| error.to_string())
+    phone::thumbnail(raw_file, copy, long_edge, cache_folder).map_err(|error| error.to_string())
 }
 
-/// List a folder of the user's OneDrive, or the top folder without an id.
-///
-/// `access_token` is asked before every request. It returns null when the user has to sign in, and
-/// throws when it cannot get a token for now.
 pub fn list_cloud_folder(
     id: Option<String>,
     access_token: impl Fn() -> DartFnFuture<anyhow::Result<Option<String>>> + Send + Sync + 'static,
 ) -> Result<CloudFolderContents, CloudError> {
-    let token = cloud_folders::token_provider(move || dart_call::wait(access_token()));
-    cloud_folders::list(id, token)
+    Ok(phone::list_cloud_folder(
+        id,
+        Arc::new(DartTokens::new(access_token)),
+    )?)
 }
 
-/// Prepare one sync with a folder of the user's OneDrive. Nothing happens until [`CloudSync::run`].
-///
-/// `access_token` is asked as in [`list_cloud_folder`].
 pub fn prepare_cloud_sync(
     settings: CloudSyncSettings,
     access_token: impl Fn() -> DartFnFuture<anyhow::Result<Option<String>>> + Send + Sync + 'static,
 ) -> CloudSync {
-    let token = cloud_folders::token_provider(move || dart_call::wait(access_token()));
-    let storage = OneDrive::new(ItemId(settings.cloud_folder.clone()), token);
-    CloudSync::new(Arc::new(storage), settings)
+    CloudSync(phone::CloudSync::new(
+        settings,
+        Arc::new(DartTokens::new(access_token)),
+    ))
 }
 
 impl CloudSync {
-    /// The folder on the phone with the synced photos, which the first sync creates.
-    #[flutter_rust_bridge::frb(sync, getter)]
+    #[frb(sync, getter)]
     pub fn folder(&self) -> String {
-        self.photo_folder().to_string_lossy().into_owned()
+        self.0.folder()
     }
 
-    /// Sync the sidecars, then the LUTs and the smart previews. If another sync is running, this one waits for
-    /// it first.
     pub fn run(&self) -> SyncOutcome {
-        self.sync()
+        self.0.run()
     }
 
-    /// Get the smart preview of a photo from the cloud if it is not here, in place of those that
-    /// were not used for longest. Call it whenever a photo is opened. It waits for a running sync,
-    /// unless the smart preview is here.
     pub fn fetch_smart_preview(&self, raw_file: String) -> Result<(), CloudError> {
-        Ok(self.fetch(Path::new(&raw_file))?)
+        Ok(self.0.fetch_smart_preview(raw_file)?)
     }
 
-    /// Stop before the next file, also if [`Self::run`] has not started yet. It cannot be started
-    /// again: prepare a new one.
-    #[flutter_rust_bridge::frb(sync)]
+    #[frb(sync)]
     pub fn cancel(&self) {
-        self.request_cancel();
+        self.0.cancel();
     }
 
-    /// The folder that the user looks at, by its path in [`Self::folder`], or none. Its smart previews are
-    /// downloaded before the others and in place of those of other folders. It can change during a sync.
-    #[flutter_rust_bridge::frb(sync, setter)]
+    #[frb(sync, setter)]
     pub fn set_open_folder(&self, path: Option<String>) {
-        self.open(path);
+        self.0.set_open_folder(path);
     }
 
-    /// The paths of all smart previews in the cloud, once a sync has found new ones. The
-    /// [`SyncStatus`] has them too, but only changes at the end of a sync.
-    #[flutter_rust_bridge::frb(sync, getter)]
+    #[frb(sync, getter)]
     pub fn previews_in_cloud(&self) -> Option<Vec<String>> {
-        self.known_previews()
+        self.0.previews_in_cloud()
     }
 
-    /// What is left to sync. It needs no connection and no sign-in.
     pub fn status(&self) -> Result<SyncStatus, String> {
-        self.read_status().map_err(|error| error.to_string())
+        self.0.status().map_err(|error| error.to_string())
     }
 }
 
-/// Load a photo or virtual copy into memory to render it. It holds up to 53 MB until Dart
-/// disposes it, so open one at a time.
 pub fn open_photo(raw_file: String, copy: Option<u32>) -> Result<OpenPhoto, String> {
-    OpenPhoto::load(&library::photo_id(raw_file, copy)).map_err(|error| error.to_string())
+    phone::open_photo(raw_file, copy)
+        .map(OpenPhoto)
+        .map_err(|error| error.to_string())
 }
 
 impl OpenPhoto {
-    /// Width of the upright, cropped photo at the largest size it can be rendered in.
-    #[flutter_rust_bridge::frb(sync, getter)]
+    #[frb(sync, getter)]
     pub fn width(&self) -> u32 {
-        self.dimensions().0
+        self.0.width()
     }
 
-    /// Height of the upright, cropped photo at the largest size it can be rendered in.
-    #[flutter_rust_bridge::frb(sync, getter)]
+    #[frb(sync, getter)]
     pub fn height(&self) -> u32 {
-        self.dimensions().1
+        self.0.height()
     }
 
-    /// Render the photo with its edits, about `long_edge` pixels long or as large as it gets.
     pub fn render(&self, long_edge: u32) -> Result<RenderedPhoto, String> {
-        self.render_rgba(long_edge)
-            .map_err(|error| error.to_string())
+        self.0.render(long_edge).map_err(|error| error.to_string())
     }
 
-    /// Render the photo without its edits, but cropped and turned like [`Self::render`], in the same
-    /// size. No change that can be made here alters it.
     pub fn render_before(&self, long_edge: u32) -> Result<RenderedPhoto, String> {
-        self.render_before_rgba(long_edge)
+        self.0
+            .render_before(long_edge)
             .map_err(|error| error.to_string())
     }
 
-    /// Write the photo with its edits, as large as it gets, to a new JPEG file in `folder` and return
-    /// its path. It is named after the photo, with a number if there is such a file already.
     pub fn write_jpeg(&self, folder: String) -> Result<String, String> {
-        share::write(self, Path::new(&folder))
-            .map(|path| path.to_string_lossy().into_owned())
-            .map_err(|error| error.to_string())
+        self.0.write_jpeg(folder).map_err(|error| error.to_string())
     }
 
-    /// Why the photo cannot be edited, if it cannot. All changes below then do nothing.
-    #[flutter_rust_bridge::frb(sync, getter)]
+    #[frb(sync, getter)]
     pub fn edit_lock(&self) -> Option<EditLock> {
-        self.lock_reason()
+        self.0.edit_lock()
     }
 
-    /// The name of the LUT of the edit if it is not on the phone. The photo is then shown without it.
-    #[flutter_rust_bridge::frb(sync, getter)]
+    #[frb(sync, getter)]
     pub fn missing_lut(&self) -> Option<String> {
-        self.missing_lut_name().map(str::to_owned)
+        self.0.missing_lut()
     }
 
-    /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
-    /// deleted if this version is no longer the one on disk or there are more: open the photo again
-    /// to show what there is.
     pub fn keep_this_version(&self, other_versions: u32) -> Result<(), String> {
-        self.delete_other_versions(other_versions as usize)
-            .map(drop)
+        self.0
+            .keep_this_version(other_versions)
             .map_err(|error| error.to_string())
     }
 
-    /// Whether somebody else, such as a sync, changed the edit or the smart preview on disk
-    /// or brought the missing LUT, so that the photo should be opened again.
     pub fn is_outdated(&self) -> bool {
-        self.differs_from_disk()
+        self.0.is_outdated()
     }
 
-    /// What the edit controls show. Ask again after every change.
-    #[flutter_rust_bridge::frb(sync, getter)]
+    #[frb(sync, getter)]
     pub fn edit_state(&self) -> EditState {
-        self.current_edit_state()
+        self.0.edit_state()
     }
 
-    /// Set an adjustment to `value` while the dial is dragged. [`Self::finish_drag`] ends the drag, which
-    /// is one undo step.
-    #[flutter_rust_bridge::frb(sync)]
+    #[frb(sync)]
     pub fn drag_adjustment(&self, adjustment: Adjustment, value: f64) {
-        self.drag(adjustment, value);
+        self.0.drag_adjustment(adjustment, value);
     }
 
-    #[flutter_rust_bridge::frb(sync)]
+    #[frb(sync)]
     pub fn finish_drag(&self) {
-        self.change(|history, _| history.finish_drag());
+        self.0.finish_drag();
     }
 
-    /// Put one adjustment back to what it is on an unedited photo.
-    #[flutter_rust_bridge::frb(sync)]
+    #[frb(sync)]
     pub fn reset_adjustment(&self, adjustment: Adjustment) {
-        self.reset(&[adjustment]);
+        self.0.reset_adjustment(adjustment);
     }
 
-    /// Put all adjustments back. Edits that the phone has no controls for stay.
-    #[flutter_rust_bridge::frb(sync)]
+    #[frb(sync)]
     pub fn reset_adjustments(&self) {
-        self.reset(&Adjustment::ALL);
+        self.0.reset_adjustments();
     }
 
-    #[flutter_rust_bridge::frb(sync)]
+    #[frb(sync)]
     pub fn undo(&self) {
-        self.change(|history, _| history.undo());
+        self.0.undo();
     }
 
-    #[flutter_rust_bridge::frb(sync)]
+    #[frb(sync)]
     pub fn redo(&self) {
-        self.change(|history, _| history.redo());
+        self.0.redo();
     }
 
-    /// Write the edit to the photo's sidecar if it changed since it was last written.
     pub fn save(&self) -> Result<(), String> {
-        self.write_sidecar().map_err(|error| error.to_string())
+        self.0.save().map_err(|error| error.to_string())
     }
 }

@@ -421,7 +421,7 @@ mod tests {
         );
     }
 
-    /// Run with `cargo test --release -p rohditor-mobile -- --ignored --nocapture time_`.
+    /// Run with `cargo test --release -p rohditor-phone -- --ignored --nocapture time_`.
     #[test]
     #[ignore = "a measurement"]
     fn time_to_list_3000_photos_in_50_folders() {

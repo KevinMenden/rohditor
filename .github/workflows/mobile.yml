@@ -16,6 +16,7 @@ on:
       - "crates/lut/**"
       - "crates/mask/**"
       - "crates/neural/**"
+      - "crates/phone/**"
       - "crates/plugin/**"
       - "crates/retouch/**"
       - "crates/sidecar/**"
@@ -66,7 +67,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: flutter test
-      - run: cargo test --locked -p rohditor-mobile
+      - run: cargo test --locked -p rohditor-phone -p rohditor-mobile
       - name: Check that the license page covers the Rust crates in the app
         run: ../../scripts/phone-app-licenses.sh --check
       - name: Build the debug APK
