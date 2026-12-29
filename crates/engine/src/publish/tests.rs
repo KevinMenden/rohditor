@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use rohditor_core::TiffCompression;
 use rohditor_edit::EditRecipe;
+use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, PluginHost};
 use rohditor_sidecar::marks::MarksChange;
 use rohditor_sidecar::photo_metadata::PhotoMetadata;
 use rohditor_sidecar::{load_recipe, save_recipe, update_photo_metadata};
@@ -286,6 +287,30 @@ fn a_photo_published_without_its_plugin_is_changed_once_the_plugin_runs() {
     assert_eq!(fixture.publish(), ["a.png"]);
     assert_ne!(fs::read(fixture.published("a.png")).unwrap(), without);
     assert_eq!(fixture.states(), [UpToDate; 3]);
+}
+
+#[test]
+fn another_version_of_its_plugin_makes_a_photo_changed() {
+    let mut fixture = Fixture::new("{name}");
+    save_recipe(&fixture.photos[0], &fixture_plugin_recipe()).unwrap();
+    fixture.plugins = fixture_plugin_set();
+    fixture.publish();
+
+    let installed =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures/test-plugin");
+    let updated = tempfile::tempdir().unwrap();
+    fs::copy(
+        installed.join(COMPONENT_FILE),
+        updated.path().join(COMPONENT_FILE),
+    )
+    .unwrap();
+    let manifest = fs::read_to_string(installed.join(MANIFEST_FILE)).unwrap();
+    let newer = manifest.replace("version = \"0.1.0\"", "version = \"0.2.0\"");
+    assert_ne!(newer, manifest);
+    fs::write(updated.path().join(MANIFEST_FILE), newer).unwrap();
+    let plugin = PluginHost::new(None).unwrap().load(updated.path()).unwrap();
+    fixture.plugins = PluginSet::default().with_plugin(Arc::new(plugin));
+    assert_eq!(fixture.states(), [Changed, UpToDate, UpToDate]);
 }
 
 #[test]

@@ -67,7 +67,7 @@ impl Fingerprinter {
             "recipe": edit,
             // The recipe names the content of its LUT; without the LUT it gives another picture.
             "lut": recipe.as_ref().is_some_and(|recipe| self.has_lut(recipe)),
-            "skipped_plugin_edits": recipe.as_ref().map(|recipe| self.skipped_plugin_edits(recipe)),
+            "plugins": recipe.as_ref().map(|recipe| self.plugin_versions(recipe)),
             "metadata": metadata,
             "options": self.options,
         });
@@ -85,12 +85,13 @@ impl Fingerprinter {
             .or_insert_with(|| self.luts.load_for(recipe).0.active(recipe).is_some())
     }
 
-    /// The switched-on plugin edits that an export would skip. Not kept, because a plugin can
-    /// fault while the photos are exported.
-    fn skipped_plugin_edits<'a>(&self, recipe: &'a EditRecipe) -> Vec<&'a str> {
+    /// The plugin version that each switched-on plugin edit is rendered with, or `None` if it is
+    /// skipped. Another version may give another picture, or not take the edit. Not kept, because
+    /// a plugin can fault while the photos are exported.
+    fn plugin_versions(&self, recipe: &EditRecipe) -> Vec<Option<&str>> {
         (recipe.plugins.iter())
-            .filter(|edit| edit.enabled && !self.plugins.can_run(edit))
-            .map(|edit| edit.instance_id.as_str())
+            .filter(|edit| edit.enabled)
+            .map(|edit| self.plugins.running_version(edit))
             .collect()
     }
 }

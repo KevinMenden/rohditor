@@ -170,11 +170,12 @@ impl PluginSet {
             .filter(|plugin| plugin.fault().is_none())
     }
 
-    /// Whether the plugin of `edit` is loaded and has not faulted. Without it, a render skips the
-    /// edit.
+    /// The version of the plugin that `edit` runs with, which need not be the one it was made with.
+    /// `None` when the plugin is not loaded or has faulted, and a render skips the edit.
     #[must_use]
-    pub fn can_run(&self, edit: &PluginEdit) -> bool {
-        self.runnable(edit).is_some()
+    pub fn running_version(&self, edit: &PluginEdit) -> Option<&str> {
+        self.runnable(edit)
+            .map(|plugin| plugin.manifest().version.as_str())
     }
 
     /// The plugin that `edit` runs, when it is loaded and has not faulted.
@@ -191,7 +192,7 @@ impl PluginSet {
         recipe
             .plugins
             .iter()
-            .filter(|edit| edit.enabled && self.can_run(edit))
+            .filter(|edit| edit.enabled && self.runnable(edit).is_some())
     }
 }
 
