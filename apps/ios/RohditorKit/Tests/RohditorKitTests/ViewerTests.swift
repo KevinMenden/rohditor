@@ -87,6 +87,38 @@ struct PhotoViewerTests {
     await following(viewer) { #expect(viewer.open.renderer.picture != nil) }
   }
 
+  @Test func aPhotoThatCouldNotBeDownloadedOpensOnceASyncBringsIt() async throws {
+    disk[\.smartPreview] = .inCloud
+    let account = OneDriveAccount(
+      secrets: FakeSecrets([.refreshToken: "refresh", .folder: #"{"id":"42","name":"OneDrive"}"#]),
+      http: FakeHTTP([FakeHTTP.tokens("one")])
+    )
+    let scratch = try ScratchFolder()
+    let sync = PhotoSync(
+      account: account,
+      secrets: FakeSecrets(),
+      root: scratch.path,
+      localFolder: "/photos",
+      prepare: { _, _ in
+        FakeCloud(photos: scratch.path + "/synced", onFetch: { throw FakeFiles.Broken() })
+      }
+    )
+    account.load()
+    let viewed = ViewedPhoto(
+      .test("0", .inCloud),
+      screen: PixelSize(width: 1200, height: 2600),
+      writer: writer,
+      files: disk.files
+    )
+    await viewed.keepPreview(with: sync)
+    #expect(viewed.error == "broken")
+    disk[\.smartPreview] = .current
+    await viewed.refresh()
+    await viewed.load()
+    #expect(viewed.error == nil)
+    #expect(await eventually { viewed.renderer.picture != nil })
+  }
+
   @Test func aPhotoThatCannotBeReadSaysWhy() async {
     disk[\.isBroken] = true
     let viewer = viewer()

@@ -47,7 +47,7 @@ final class ScreensTests: XCTestCase {
     photo.tap()
     XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
     // The strip follows the photo and leads it, too.
-    let strip = app.otherElements["filmstrip"]
+    let strip = app.control("filmstrip")
     XCTAssertEqual(strip.value as? String, "2 of 2")
     strip.swipeRight()
     XCTAssertTrue(app.navigationBars["D750 896.NEF"].waitForExistence(timeout: 10))
@@ -67,7 +67,7 @@ final class ScreensTests: XCTestCase {
     waitForExpectations(timeout: 30)
     edit.tap()
 
-    let dial = app.otherElements["dial"]
+    let dial = app.control("dial")
     XCTAssertTrue(dial.waitForExistence(timeout: 10))
     let undo = app.buttons["Undo"]
     XCTAssertTrue(undo.waitForExistence(timeout: 10))
@@ -142,6 +142,14 @@ final class ScreensTests: XCTestCase {
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
+  }
+}
+
+extension XCUIApplication {
+  /// One of our own controls, whatever iOS takes it for.
+  @MainActor
+  fileprivate func control(_ identifier: String) -> XCUIElement {
+    descendants(matching: .any)[identifier].firstMatch
   }
 }
 

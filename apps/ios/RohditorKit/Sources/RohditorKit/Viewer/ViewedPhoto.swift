@@ -108,9 +108,14 @@ public final class ViewedPhoto: Identifiable {
     let revision = revision
     let photo = await read()
     guard revision == self.revision else { return }
+    let isMissing = !self.photo.hasSmartPreview
     // Reading a photo does not tell whether the cloud has its smart preview.
     if self.photo.smartPreview != .inCloud || photo.smartPreview != .missing { self.photo = photo }
-    guard let source else { return }
+    guard let source else {
+      // A sync brought what a download could not.
+      if photo.hasSmartPreview, isMissing { loadError = nil }
+      return
+    }
     updateNotices()
     do {
       let files = files

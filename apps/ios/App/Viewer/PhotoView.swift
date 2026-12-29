@@ -38,7 +38,9 @@ struct PhotoView: View {
           aspectRatio: viewed?.aspectRatio ?? photo.aspectRatio,
           isOpen: isOpen && !isCovered,
           onTap: onTap,
-          onHold: { $0 ? renderer?.showOriginal() : renderer?.hideOriginal() },
+          onHold: { isHeld in
+            if isHeld { renderer?.showOriginal() } else { renderer?.hideOriginal() }
+          },
           onZoom: { renderer?.isZoomed = $0 },
           onShow: { if case .rendered(let picture) = $0 { speed.show(picture) } }
         )
