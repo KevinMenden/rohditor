@@ -37,7 +37,7 @@ struct FolderPage: View {
     .background(Look.page)
     .navigationTitle(folder?.name ?? "Library")
     .navigationSubtitle(subtitle)
-    .navigationBarTitleDisplayMode(folder == nil ? .large : .inline)
+    .toolbarTitleDisplayMode(folder == nil ? .inlineLarge : .inline)
     .toolbar {
       if folder == nil {
         ToolbarItem(placement: .topBarTrailing) {

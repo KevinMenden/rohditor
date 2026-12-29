@@ -11,8 +11,8 @@ public struct PhotoRow: Equatable, Sendable {
 /// Lay out photos with these aspect ratios (width by height) in rows that are `width` wide with `gap`
 /// between the photos, so that every photo is shown whole.
 ///
-/// A row takes photos until it would be lower than `targetHeight` at the full width. The last one gets
-/// no higher than that, so it may end before the right edge.
+/// A row takes photos until it would be lower than `targetHeight` at the full width. The last one ends
+/// before the right edge unless it nearly gets there.
 public func photoRows(
   aspectRatios: [Double],
   width: Double,
@@ -54,6 +54,9 @@ public func photoRows(
       finish(at: index + 1, height: height)
     }
   }
-  if first < aspectRatios.count { finish(at: aspectRatios.count, height: targetHeight) }
+  if first < aspectRatios.count {
+    let full = filling(aspectRatios.count - first, sum)
+    finish(at: aspectRatios.count, height: full < targetHeight * 1.1 ? full : targetHeight)
+  }
   return rows
 }
