@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use rohditor_core::{
     BatchPlanner, CollisionPolicy, CpuPipeline, ExportDestination, ExportFolder, ExportNaming,
-    FileNameTemplate, NamingError, PhotoNameInfo, PlannedExport, RenderOptions,
+    FileNameTemplate, NamingError, PhotoNameInfo, PlannedExport, PluginSet, RenderOptions,
 };
 use rohditor_gpu::ExportBackend;
 use rohditor_neural::Upscaler;
@@ -94,6 +94,7 @@ pub struct Publisher {
     options: ExportOptions,
     credits: ExportCredits,
     luts: LutStore,
+    plugins: PluginSet,
     /// Where the records of all targets are.
     records: PathBuf,
     fingerprints: Arc<Fingerprinter>,
@@ -111,6 +112,7 @@ impl Publisher {
         records: &Path,
         credits: ExportCredits,
         luts: LutStore,
+        plugins: PluginSet,
     ) -> Result<Self, PublishError> {
         let target = (album.publish_target())
             .ok_or_else(|| PublishError::NotLinked(album.name().to_owned()))?;
@@ -120,13 +122,15 @@ impl Publisher {
             .choices()
             .options
             .clone();
-        let fingerprints = Fingerprinter::new(&options, credits.clone(), luts.clone())?;
+        let fingerprints =
+            Fingerprinter::new(&options, credits.clone(), luts.clone(), plugins.clone())?;
         Ok(Self {
             photos: album.photos().to_vec(),
             target: target.clone(),
             options,
             credits,
             luts,
+            plugins,
             records: records.to_path_buf(),
             fingerprints: Arc::new(fingerprints),
         })
@@ -156,7 +160,7 @@ impl Publisher {
     }
 
     /// Export the new and changed photos of `plan`, which [`Self::plan`] just made. The events
-    /// count only these photos.
+    /// count only these photos. The plugins are those of this publisher, not of `pipeline`.
     ///
     /// # Errors
     ///
@@ -216,7 +220,7 @@ impl Publisher {
             request,
             destinations,
             Box::new(move |index, file| recorder.written(index, file)),
-            pipeline,
+            pipeline.with_plugins(self.plugins.clone()),
             decoder,
             wake,
         )?)

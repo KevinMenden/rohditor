@@ -170,6 +170,13 @@ impl PluginSet {
             .filter(|plugin| plugin.fault().is_none())
     }
 
+    /// Whether the plugin of `edit` is loaded and has not faulted. Without it, a render skips the
+    /// edit.
+    #[must_use]
+    pub fn can_run(&self, edit: &PluginEdit) -> bool {
+        self.runnable(edit).is_some()
+    }
+
     /// The plugin that `edit` runs, when it is loaded and has not faulted.
     fn runnable(&self, edit: &PluginEdit) -> Option<&Plugin> {
         self.plugin(&edit.plugin_id)
@@ -184,7 +191,7 @@ impl PluginSet {
         recipe
             .plugins
             .iter()
-            .filter(|edit| edit.enabled && self.runnable(edit).is_some())
+            .filter(|edit| edit.enabled && self.can_run(edit))
     }
 }
 

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
-use rohditor_core::{DescriptiveMetadata, ExportSettings};
+use rohditor_core::{DescriptiveMetadata, ExportSettings, PluginSet};
 use rohditor_edit::EditRecipe;
 use rohditor_sidecar::PhotoId;
 use serde::Serialize;
@@ -24,6 +24,7 @@ pub(super) struct Fingerprinter {
     settings: ExportSettings,
     credits: ExportCredits,
     luts: LutStore,
+    plugins: PluginSet,
     /// Whether the LUT with this content hash can be used, which takes reading its file.
     usable_luts: Mutex<HashMap<String, bool>>,
 }
@@ -33,12 +34,14 @@ impl Fingerprinter {
         options: &ExportOptions,
         credits: ExportCredits,
         luts: LutStore,
+        plugins: PluginSet,
     ) -> serde_json::Result<Self> {
         Ok(Self {
             options: chosen(options, &ExportOptions::default())?,
             settings: options.core(),
             credits,
             luts,
+            plugins,
             usable_luts: Mutex::default(),
         })
     }
@@ -64,6 +67,7 @@ impl Fingerprinter {
             "recipe": edit,
             // The recipe names the content of its LUT; without the LUT it gives another picture.
             "lut": recipe.as_ref().is_some_and(|recipe| self.has_lut(recipe)),
+            "skipped_plugin_edits": recipe.as_ref().map(|recipe| self.skipped_plugin_edits(recipe)),
             "metadata": metadata,
             "options": self.options,
         });
@@ -71,19 +75,23 @@ impl Fingerprinter {
     }
 
     fn has_lut(&self, recipe: &EditRecipe) -> bool {
-        let Some(look) = &recipe.lut else {
+        // One that is switched off changes nothing, installed or not.
+        let Some(look) = recipe.lut.as_ref().filter(|look| look.is_active()) else {
             return false;
         };
         let mut usable = (self.usable_luts.lock()).unwrap_or_else(PoisonError::into_inner);
-        if let Some(usable) = usable.get(&look.content_hash) {
-            return *usable;
-        }
-        // One that is switched off is not read, so it says nothing about the next photo.
-        let has_lut = self.luts.load_for(recipe).0.active(recipe).is_some();
-        if look.is_active() {
-            usable.insert(look.content_hash.clone(), has_lut);
-        }
-        has_lut
+        *usable
+            .entry(look.content_hash.clone())
+            .or_insert_with(|| self.luts.load_for(recipe).0.active(recipe).is_some())
+    }
+
+    /// The switched-on plugin edits that an export would skip. Not kept, because a plugin can
+    /// fault while the photos are exported.
+    fn skipped_plugin_edits<'a>(&self, recipe: &'a EditRecipe) -> Vec<&'a str> {
+        (recipe.plugins.iter())
+            .filter(|edit| edit.enabled && !self.plugins.can_run(edit))
+            .map(|edit| edit.instance_id.as_str())
+            .collect()
     }
 }
 

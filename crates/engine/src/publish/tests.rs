@@ -16,6 +16,7 @@ use super::*;
 use crate::albums::AlbumStore;
 use crate::batch_export::tests::{FakeDecoder, TestDirectory};
 use crate::batch_export::{BatchEvent, BatchSummary, FileOutcome};
+use crate::coordinator::test_support::{fixture_plugin_recipe, fixture_plugin_set};
 use crate::export_choices::ExportChoices;
 use crate::export_options::ExportKind;
 use crate::export_presets::ExportPreset;
@@ -30,6 +31,7 @@ struct Fixture {
     presets: ExportPresetStore,
     credits: ExportCredits,
     luts: LutStore,
+    plugins: PluginSet,
     photos: Vec<PhotoId>,
 }
 
@@ -56,6 +58,7 @@ impl Fixture {
             presets,
             credits: ExportCredits::default(),
             luts: LutStore::default(),
+            plugins: PluginSet::default(),
             photos,
         }
     }
@@ -75,6 +78,7 @@ impl Fixture {
             &self.directory.output("records"),
             self.credits.clone(),
             self.luts.clone(),
+            self.plugins.clone(),
         )
     }
 
@@ -247,6 +251,41 @@ fn installing_the_lut_of_an_edit_makes_the_photo_changed() {
     fixture.publish();
     fixture.luts = luts;
     assert_eq!(fixture.states(), [Changed, UpToDate, UpToDate]);
+}
+
+#[test]
+fn a_lut_that_is_switched_off_in_one_edit_and_used_in_another_changes_neither() {
+    let mut fixture = Fixture::new("{name}");
+    let cube = fixture.directory.output("Red.cube");
+    fs::write(&cube, format!("LUT_3D_SIZE 2\n{}", "1 0 0\n".repeat(8))).unwrap();
+    let mut luts = LutStore::open(Some(&fixture.directory.output("config")));
+    let look = luts.import(&cube).unwrap().look();
+    fixture.luts = luts;
+    for (photo, amount) in fixture.photos.iter().zip([0.0, 1.0]) {
+        let mut look = look.clone();
+        look.amount = amount;
+        let recipe = EditRecipe {
+            lut: Some(look),
+            ..EditRecipe::default()
+        };
+        save_recipe(photo, &recipe).unwrap();
+    }
+    fixture.publish();
+    assert_eq!(fixture.states(), [UpToDate; 3]);
+}
+
+#[test]
+fn a_photo_published_without_its_plugin_is_changed_once_the_plugin_runs() {
+    let mut fixture = Fixture::new("{name}");
+    save_recipe(&fixture.photos[0], &fixture_plugin_recipe()).unwrap();
+    fixture.publish();
+    assert_eq!(fixture.states(), [UpToDate; 3]);
+    let without = fs::read(fixture.published("a.png")).unwrap();
+    fixture.plugins = fixture_plugin_set();
+    assert_eq!(fixture.states(), [Changed, UpToDate, UpToDate]);
+    assert_eq!(fixture.publish(), ["a.png"]);
+    assert_ne!(fs::read(fixture.published("a.png")).unwrap(), without);
+    assert_eq!(fixture.states(), [UpToDate; 3]);
 }
 
 #[test]
