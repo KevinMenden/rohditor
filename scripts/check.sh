@@ -30,9 +30,9 @@ if cargo tree --locked --target all --edges normal --prefix none --package rohdi
     echo "rohditor-smartpreview depends on a workspace crate other than rohditor-image" >&2
     exit 1
 fi
-assert_no_dependencies rohditor-lut 'rohditor-(core|image|demosaic|edit|gpu|raw|engine|app-dirs|cli|desktop|mobile|highlight|optics|color|look|mask|detail|catalog)'
+assert_no_dependencies rohditor-lut 'rohditor-(core|image|demosaic|edit|gpu|raw|engine|app-dirs|cli|desktop|mobile|phone|highlight|optics|color|look|mask|detail|catalog)'
 # Converts files to recipe values; how presets are stored is the engine's.
-assert_no_dependencies rohditor-lightroom-preset 'rohditor-(core|demosaic|gpu|raw|engine|app-dirs|cli|desktop|mobile|highlight|optics|look|detail|catalog)'
+assert_no_dependencies rohditor-lightroom-preset 'rohditor-(core|demosaic|gpu|raw|engine|app-dirs|cli|desktop|mobile|phone|highlight|optics|look|detail|catalog)'
 assert_no_dependencies rohditor-look 'rohditor-(core|demosaic|gpu|raw|engine|cli|desktop)'
 assert_no_dependencies rohditor-optics 'rohditor-(core|gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-raw 'rohditor-(core|demosaic|edit|gpu|engine|cli|desktop)'
@@ -41,10 +41,10 @@ assert_no_dependencies rohditor-color 'rohditor-(core|gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-plugin 'rohditor-(core|gpu|engine|app-dirs|cli|desktop)'
 # The phone app reads and writes sidecars, so their format knows only the recipe types.
 assert_no_dependencies rohditor-sidecar \
-    'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|raw|demosaic|highlight|optics|catalog|detail)'
+    'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|phone|raw|demosaic|highlight|optics|catalog|detail)'
 # Sync knows sidecars as files, and the phone app uses it.
 assert_no_dependencies rohditor-cloud \
-    'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|raw|demosaic|highlight|optics|catalog|detail)'
+    'rohditor-(core|gpu|engine|app-dirs|cli|desktop|mobile|phone|raw|demosaic|highlight|optics|catalog|detail)'
 assert_no_dependencies rohditor-catalog 'rohditor-(core|gpu|engine|app-dirs|cli|desktop)'
 assert_no_dependencies rohditor-core 'rohditor-(gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-gpu 'rohditor-(engine|cli|desktop)'
@@ -64,13 +64,17 @@ if cargo tree --locked --target all --edges normal --prefix none --package rohdi
     exit 1
 fi
 assert_no_dependencies rohditor-cli 'rohditor-desktop'
+# What the phone app does with photos knows no app, and no bridge to one but UniFFI, which is optional.
+assert_no_dependencies rohditor-phone 'rohditor-mobile|flutter_rust_bridge'
 # The phone app ships no code derived from RawTherapee or darktable (THIRD_PARTY_NOTICES.md), which
 # an app store may not accept, and no desktop runtime.
-assert_no_dependencies rohditor-mobile \
-    'rohditor-(raw|demosaic|highlight|optics|gpu|engine|cli|desktop)'
+for package in rohditor-phone rohditor-mobile; do
+    assert_no_dependencies "$package" \
+        'rohditor-(raw|demosaic|highlight|optics|gpu|engine|app-dirs|cli|desktop)'
+done
 # The phone app and every workspace crate it uses are MPL-2.0, and so can go into an app store.
 phone_tree=$(cargo tree --locked --target all --edges normal,build --prefix none --format '{p}|{l}' \
-    --package rohditor-mobile)
+    --package rohditor-mobile --package rohditor-phone --features rohditor-phone/uniffi)
 if grep '^rohditor-' <<<"$phone_tree" | grep -Ev '\|MPL-2\.0( \(\*\))?$'; then
     echo "the phone app uses a workspace crate that is not MPL-2.0 (see AGENTS.md)" >&2
     exit 1
@@ -142,6 +146,8 @@ cargo fmt --all --check
 cargo clippy --workspace --exclude gpui_renderer_wgpu --no-deps --all-targets --locked -- -D warnings
 # What the phone app builds.
 cargo clippy -p rohditor-core --no-default-features --no-deps --locked -- -D warnings
+# What the Swift app builds.
+cargo clippy -p rohditor-phone --features uniffi-bindgen --all-targets --no-deps --locked -- -D warnings
 # --no-fail-fast reports failures from every test binary, not only the first one that fails.
 cargo test --workspace --locked --no-fail-fast
 

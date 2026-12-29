@@ -27,6 +27,7 @@ members = [
     "crates/neural",
     "crates/neural-gpu",
     "crates/optics",
+    "crates/phone",
     "crates/plugin",
     "crates/raw",
     "crates/reference",

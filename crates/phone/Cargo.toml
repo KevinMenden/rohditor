@@ -1,0 +1,59 @@
+[package]
+name = "rohditor-phone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MPL-2.0"
+publish.workspace = true
+description = "What the phone apps do with photos: library, rendering, light edits, sharing and sync"
+
+[features]
+# For the Swift app: exports the API with UniFFI.
+uniffi = ["dep:uniffi"]
+# For the program that writes the Swift side of it.
+uniffi-bindgen = ["uniffi", "uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["uniffi-bindgen"]
+
+[dependencies]
+async-trait = "0.1"
+image.workspace = true
+rohditor-cloud = { path = "../cloud" }
+# Without `raw`, core has none of the RAW-side code the phone apps must not contain.
+rohditor-core = { path = "../core", default-features = false }
+rohditor-edit = { path = "../edit" }
+rohditor-image = { path = "../image" }
+rohditor-lut = { path = "../lut" }
+rohditor-sidecar = { path = "../sidecar" }
+rohditor-smartpreview = { path = "../smartpreview" }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+# Pinned exactly, because the generated Swift code and the library must fit together.
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"], optional = true }
+
+# To leave files out of the iPhone's backup.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFError",
+    "CFNumber",
+    "CFURL",
+] }
+
+[dev-dependencies]
+rohditor-smartpreview = { path = "../smartpreview", features = ["encode"] }
+tempfile = "3"
+
+# The workspace lints, except that unsafe code is denied instead of forbidden, because the calls into
+# iOS and the code that UniFFI generates need it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"

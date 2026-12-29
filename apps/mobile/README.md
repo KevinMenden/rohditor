@@ -157,7 +157,8 @@ e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWith
 
 ## Change the Rust API
 
-Dart sees the functions in `rust/src/api.rs`. After changing them, regenerate the bridge (it is
+What the app does with photos is in the crate `crates/phone`, which knows nothing of Dart. Dart sees the
+functions in `rust/src/api.rs`, which only pass on to it. After changing them, regenerate the bridge (it is
 checked in) and format it with the workspace's edition:
 
 ```sh
@@ -175,7 +176,7 @@ which is far slower.
 
 ```sh
 flutter analyze && flutter test
-cargo test -p rohditor-mobile
+cargo test -p rohditor-phone -p rohditor-mobile
 ```
 
 On a Mac, this starts the app in a running simulator with the photos of `integration_test/photos`, and
