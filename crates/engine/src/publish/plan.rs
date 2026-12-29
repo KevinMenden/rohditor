@@ -11,7 +11,7 @@ use super::record::{PublishRecord, PublishedFile};
 /// How a photo of the album compares with what was published of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublishState {
-    /// It has no published file, or that is gone from the folder.
+    /// It has no published file, or that is gone from the folder or was replaced by another one.
     New,
     /// Exporting it now would give another file.
     Changed,

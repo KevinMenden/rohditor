@@ -21,7 +21,7 @@ use rohditor_raw::{RawDecoder, RawFrame, RawSession};
 use super::reporter::Reporter;
 use super::writer::{DevelopedImage, DevelopedPhoto, WriteContext, Writer};
 use super::{
-    BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, OnWritten, Processor,
+    BatchEvent, BatchStage, BatchSummary, FileGuard, FileOutcome, FileReport, Processor,
     RecipeOrigin, RecipeSource,
 };
 use crate::camera_look::fit_missing_look;
@@ -71,7 +71,7 @@ pub(super) struct BatchRunner {
     upscaler: Option<Arc<Upscaler>>,
     credits: ExportCredits,
     luts: LutStore,
-    on_written: Option<Box<OnWritten>>,
+    guard: Option<Box<dyn FileGuard>>,
 }
 
 impl BatchRunner {
@@ -104,12 +104,12 @@ impl BatchRunner {
             upscaler,
             credits,
             luts,
-            on_written: None,
+            guard: None,
         }
     }
 
-    pub(super) fn with_on_written(mut self, on_written: Option<Box<OnWritten>>) -> Self {
-        self.on_written = on_written;
+    pub(super) fn with_guard(mut self, guard: Option<Box<dyn FileGuard>>) -> Self {
+        self.guard = guard;
         self
     }
 
@@ -128,13 +128,13 @@ impl BatchRunner {
         let total = sources.len();
         let reporter = Reporter::new(emit, cancel);
         let (settings, plugins) = (self.settings.clone(), self.pipeline.plugins().clone());
-        let on_written = self.on_written.take();
+        let guard = self.guard.take();
         let context = WriteContext {
             settings: &settings,
             plugins: &plugins,
             cancel,
             reporter: &reporter,
-            on_written: on_written.as_deref(),
+            guard: guard.as_deref(),
         };
         // Ends when the last photo is written.
         thread::scope(|scope| {

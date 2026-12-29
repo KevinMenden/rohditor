@@ -17,7 +17,7 @@ use rohditor_raw::RawFileInfo;
 
 use super::reporter::Reporter;
 use super::runner::{Stop, panic_message};
-use super::{BatchEvent, FileOutcome, FileReport, OnWritten, Processor, RecipeOrigin};
+use super::{BatchEvent, FileGuard, FileOutcome, FileReport, Processor, RecipeOrigin};
 use crate::luts::LutWarning;
 
 /// A photo that only has to be encoded and written. The RAW it came from is already freed.
@@ -56,16 +56,22 @@ pub(super) struct WriteContext<'a, 'emit> {
     pub(super) plugins: &'a PluginSet,
     pub(super) cancel: &'a AtomicBool,
     pub(super) reporter: &'a Reporter<'emit>,
-    pub(super) on_written: Option<&'a OnWritten>,
+    pub(super) guard: Option<&'a dyn FileGuard>,
 }
 
 impl WriteContext<'_, '_> {
     /// Encode and write `photo`, the one at `index`. A panic is a failure of this photo only.
     fn write(&self, index: usize, photo: DevelopedPhoto) -> FileOutcome {
         let result = catch_unwind(AssertUnwindSafe(|| {
+            let destination = &photo.destination;
+            if let Some(guard) = self.guard
+                && photo.replace
+            {
+                (guard.before_replacing(index, destination)).map_err(Stop::Failed)?;
+            }
             let report = self.encode(&photo)?;
-            if let Some(on_written) = self.on_written {
-                on_written(index, &photo.destination).map_err(Stop::Failed)?;
+            if let Some(guard) = self.guard {
+                (guard.written(index, destination)).map_err(Stop::Failed)?;
             }
             Ok(report)
         }))
@@ -276,7 +282,7 @@ mod tests {
             plugins: &PluginSet::default(),
             cancel: &cancel,
             reporter: &reporter,
-            on_written: None,
+            guard: None,
         };
         thread::scope(|scope| {
             let mut writer = Writer::new(scope, &context);

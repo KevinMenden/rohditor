@@ -9,19 +9,21 @@
 //!   cancel and failures. The record is saved after every photo, so a publish that was stopped
 //!   goes on where it was.
 //! * A photo keeps the file name it was first published under. Only files from the record are
-//!   replaced; for any other file of that name the photo gets the next free one.
+//!   replaced, and only while they are as they were written; for any other file of that name the
+//!   photo gets the next free one.
 //! * Nothing is deleted.
 
 mod fingerprint;
 mod plan;
 mod record;
+mod stamp;
 mod target;
 #[cfg(test)]
 mod tests;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rohditor_core::{
     BatchPlanner, CollisionPolicy, CpuPipeline, ExportDestination, ExportFolder, ExportNaming,
@@ -34,7 +36,9 @@ use rohditor_sidecar::PhotoId;
 use thiserror::Error;
 
 use crate::albums::Album;
-use crate::batch_export::{BatchError, BatchExport, BatchRequest, RecipeSource, photo_info_for};
+use crate::batch_export::{
+    BatchError, BatchExport, BatchRequest, FileGuard, RecipeSource, photo_info_for,
+};
 use crate::camera_look_cache::CameraLookCache;
 use crate::export_metadata::ExportCredits;
 use crate::export_options::ExportOptions;
@@ -45,6 +49,7 @@ use crate::wake::WakeFn;
 use fingerprint::Fingerprinter;
 use plan::published_file;
 use record::PublishRecord;
+use stamp::FileStamp;
 
 pub use plan::{PlannedPhoto, PublishPlan, PublishState};
 pub use record::PublishedFile;
@@ -149,8 +154,9 @@ impl Publisher {
     ///
     /// Fails when the record of earlier publishes cannot be read.
     pub fn plan(&self) -> Result<PublishPlan, PublishError> {
-        let record = PublishRecord::load(&self.records, self.target.id())
+        let mut record = PublishRecord::load(&self.records, self.target.id())
             .map_err(PublishError::ReadRecord)?;
+        record.forget_taken_over();
         Ok(PublishPlan::new(
             &self.photos,
             self.target.folder(),
@@ -219,7 +225,7 @@ impl Publisher {
         Ok(BatchExport::start_planned(
             request,
             destinations,
-            Box::new(move |index, file| recorder.written(index, file)),
+            Box::new(recorder),
             self.pipeline.clone(),
             decoder,
             wake,
@@ -276,21 +282,41 @@ struct Recorder {
 }
 
 impl Recorder {
-    /// The photo at `index` was written to `path`.
+    fn record(&self) -> MutexGuard<'_, PublishRecord> {
+        self.record.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl FileGuard for Recorder {
+    /// The plan checked this too, but a long publish may get to the photo much later.
+    fn before_replacing(&self, _index: usize, path: &Path) -> Result<(), String> {
+        let record = self.record();
+        let known = record.files().iter().find(|file| file.path == path);
+        if known.is_some_and(PublishedFile::is_taken_over) {
+            return Err(format!(
+                "{} was replaced by another file during the publish; publish again to export \
+                 the photo under another name",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+
     fn written(&self, index: usize, path: &Path) -> Result<(), String> {
         let PlannedPhoto {
             photo, fingerprint, ..
         } = &self.planned[index];
         // An edit that was saved since the plan may or may not be in the file.
         let now = self.fingerprints.of(photo).ok();
-        let mut record = self.record.lock().unwrap_or_else(PoisonError::into_inner);
+        let not_saved = |error| PublishError::SaveRecord(error).to_string();
+        let stamp = FileStamp::of(path).map_err(not_saved)?;
+        let mut record = self.record();
         record.insert(PublishedFile {
             photo: photo.clone(),
             path: path.to_path_buf(),
             fingerprint: now.filter(|now| Some(now) == fingerprint.as_ref()),
+            stamp,
         });
-        record
-            .save()
-            .map_err(|error| PublishError::SaveRecord(error).to_string())
+        record.save().map_err(not_saved)
     }
 }

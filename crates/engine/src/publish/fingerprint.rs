@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
-use std::time::UNIX_EPOCH;
 
 use rohditor_core::{CpuPipeline, DescriptiveMetadata, ExportFormat, ExportSettings};
 use rohditor_edit::{DemosaicMethod, EditRecipe};
@@ -11,6 +10,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::stamp::modified;
 use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::export_options::ExportOptions;
 use crate::luts::LutStore;
@@ -51,11 +51,6 @@ impl Fingerprinter {
     /// What an export of `photo` would be made from now. Fails when its files cannot be read.
     pub(super) fn of(&self, photo: &PhotoId) -> Result<String, String> {
         let raw = std::fs::metadata(photo.path()).map_err(|error| error.to_string())?;
-        // Nanoseconds, before or after 1970.
-        let modified = (raw.modified().ok()).map(|time| match time.duration_since(UNIX_EPOCH) {
-            Ok(after) => after.as_nanos().to_string(),
-            Err(before) => format!("-{}", before.duration().as_nanos()),
-        });
         let recipe = rohditor_sidecar::load_recipe(photo).map_err(|error| error.to_string())?;
         let edit = (recipe.as_ref())
             .map(|recipe| chosen(recipe, &EditRecipe::default()))
@@ -65,7 +60,7 @@ impl Fingerprinter {
             .map_err(|error| error.to_string())?
             .map(|metadata| metadata_json(&metadata));
         let content = json!({
-            "raw": { "bytes": raw.len(), "modified": modified },
+            "raw": { "bytes": raw.len(), "modified": modified(&raw) },
             "recipe": edit,
             // The recipe names the content of its LUT; without the LUT it gives another picture.
             "lut": recipe.as_ref().is_some_and(|recipe| self.has_lut(recipe)),

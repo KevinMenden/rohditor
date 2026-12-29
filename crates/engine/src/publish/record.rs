@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use rohditor_sidecar::PhotoId;
 use serde::{Deserialize, Serialize};
 
+use super::stamp::FileStamp;
+
 const FORMAT_VERSION: u32 = 1;
 
 /// One file that a publish wrote.
@@ -18,6 +20,16 @@ pub struct PublishedFile {
     /// What went into the file. `None` when the photo was changed while it was exported, so it has
     /// to be published again.
     pub(super) fingerprint: Option<String>,
+    /// The file as it was written.
+    pub(super) stamp: FileStamp,
+}
+
+impl PublishedFile {
+    /// Whether there is another file at the path now, such as one the user retouched and saved
+    /// under the same name. It is no longer ours to replace.
+    pub(super) fn is_taken_over(&self) -> bool {
+        self.path.exists() && !self.stamp.matches(&self.path)
+    }
 }
 
 /// The files that were published through one target, in one JSON file named after its id.
@@ -67,6 +79,12 @@ impl PublishRecord {
 
     pub(super) fn files(&self) -> &[PublishedFile] {
         &self.files
+    }
+
+    /// Leave out the files that somebody else has replaced. Their photos then count as not
+    /// published, and get another name.
+    pub(super) fn forget_taken_over(&mut self) {
+        self.files.retain(|file| !file.is_taken_over());
     }
 
     /// Note that `file` was written, in place of what was at its path.

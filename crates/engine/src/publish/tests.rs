@@ -419,6 +419,68 @@ fn a_foreign_file_with_the_same_name_stays_untouched() {
 }
 
 #[test]
+fn a_file_that_the_user_put_in_the_place_of_a_published_one_is_kept() {
+    let mut fixture = Fixture::new("{name}");
+    fixture.publish();
+    fs::write(fixture.published("a.png"), b"retouched").unwrap();
+    assert_eq!(fixture.states(), [New, UpToDate, UpToDate]);
+    expose(&fixture.photos[0], 1.0);
+    assert_eq!(fixture.publish(), ["a-1.png"]);
+    assert_eq!(fs::read(fixture.published("a.png")).unwrap(), b"retouched");
+
+    // From now on the photo has the new name, and the user's file is not offered for deletion.
+    expose(&fixture.photos[0], 0.5);
+    assert_eq!(fixture.publish(), ["a-1.png"]);
+    assert_eq!(fixture.states(), [UpToDate; 3]);
+    fixture
+        .albums
+        .remove_photos(ALBUM, &fixture.photos[..1])
+        .unwrap();
+    let plan = fixture.plan();
+    let leftovers: Vec<_> = plan.leftovers().iter().map(|file| &file.path).collect();
+    assert_eq!(leftovers, [&fixture.published("a-1.png")]);
+}
+
+#[test]
+fn a_published_file_that_only_got_another_time_is_still_ours() {
+    let fixture = Fixture::new("{name}");
+    fixture.publish();
+    let file = fs::File::options()
+        .write(true)
+        .open(fixture.published("a.png"))
+        .unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000_000))
+        .unwrap();
+    assert_eq!(fixture.states(), [UpToDate; 3]);
+    expose(&fixture.photos[0], 1.0);
+    assert_eq!(fixture.publish(), ["a.png"]);
+}
+
+#[test]
+fn a_file_that_is_replaced_during_the_publish_is_kept() {
+    let fixture = Fixture::new("{name}");
+    fixture.publish();
+    for photo in &fixture.photos {
+        expose(photo, 1.0);
+    }
+    // Holds the publish back at its first event, after the plan and before any file is written.
+    let replaced = Arc::new(AtomicBool::new(false));
+    let wait_for = Arc::clone(&replaced);
+    let wake: WakeFn = Arc::new(move || {
+        while !wait_for.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    let export = fixture.start_with(FakeDecoder::default(), wake).unwrap();
+    fs::write(fixture.published("c.png"), b"retouched").unwrap();
+    replaced.store(true, Ordering::Relaxed);
+    let summary = finish(&export, |_| {});
+    assert_eq!((summary.exported(), summary.failed()), (2, 1));
+    assert_eq!(fs::read(fixture.published("c.png")).unwrap(), b"retouched");
+    assert_eq!(fixture.publish(), ["c-1.png"]);
+}
+
+#[test]
 fn a_file_that_is_gone_from_the_folder_comes_back_under_its_name() {
     let mut fixture = Fixture::new("{seq}");
     fixture.publish();

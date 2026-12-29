@@ -241,9 +241,16 @@ impl BatchSummary {
     }
 }
 
-/// Called with the position and the file of each photo as soon as it is written, on the thread that
-/// wrote it. An error makes the photo a failed one, though its file is there.
-pub(crate) type OnWritten = dyn Fn(usize, &Path) -> Result<(), String> + Send + Sync;
+/// Watches over the files of a batch whose destinations the caller planned. Called on the thread
+/// that writes them; an error makes the photo at `index` a failed one.
+pub(crate) trait FileGuard: Send + Sync {
+    /// Before the file at `path` is replaced ([`PlannedExport::Replace`]). An error leaves it as
+    /// it is.
+    fn before_replacing(&self, index: usize, path: &Path) -> Result<(), String>;
+
+    /// As soon as the file at `path` is written, which an error does not undo.
+    fn written(&self, index: usize, path: &Path) -> Result<(), String>;
+}
 
 /// A request with its settings checked and every output path planned.
 struct Prepared {
@@ -346,24 +353,24 @@ impl BatchExport {
     }
 
     /// As [`Self::start`], but the caller has planned where each photo goes, one plan per photo
-    /// of the request. `on_written` hears of every file.
+    /// of the request. `guard` hears of every file.
     pub(crate) fn start_planned(
         request: BatchRequest,
         plans: Vec<Result<PlannedExport, String>>,
-        on_written: Box<OnWritten>,
+        guard: Box<dyn FileGuard>,
         pipeline: CpuPipeline,
         decoder: Arc<dyn RawDecoder>,
         wake: WakeFn,
     ) -> Result<Self, BatchError> {
         let settings = Prepared::check(&request, pipeline.plugins())?;
         let prepared = Prepared::with_plans(&request, settings, plans);
-        Self::run(request, prepared, Some(on_written), pipeline, decoder, wake)
+        Self::run(request, prepared, Some(guard), pipeline, decoder, wake)
     }
 
     fn run(
         request: BatchRequest,
         prepared: Prepared,
-        on_written: Option<Box<OnWritten>>,
+        guard: Option<Box<dyn FileGuard>>,
         pipeline: CpuPipeline,
         decoder: Arc<dyn RawDecoder>,
         wake: WakeFn,
@@ -391,7 +398,7 @@ impl BatchExport {
             request.credits,
             request.luts,
         )
-        .with_on_written(on_written);
+        .with_guard(guard);
         let cancelled = Arc::clone(&cancel);
         thread::Builder::new()
             .name("rohditor-batch-export".to_owned())
