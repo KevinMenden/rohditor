@@ -3,7 +3,7 @@ import Observation
 import RohditorPhone
 
 /// The folder in OneDrive that holds the photos.
-public struct PhotoFolder: Codable, Equatable, Sendable {
+public struct ChosenCloudFolder: Codable, Equatable, Sendable {
   public let id: String
   /// Its path, to show.
   public let name: String
@@ -24,7 +24,7 @@ public final class OneDriveAccount {
 
   /// Whether ``load()`` has worked. The rest is unknown before.
   public private(set) var isLoaded = false
-  public private(set) var folder: PhotoFolder? {
+  public private(set) var folder: ChosenCloudFolder? {
     didSet { if folder != oldValue { folderChanged() } }
   }
   public var isSignedIn: Bool { refreshToken != nil }
@@ -62,7 +62,9 @@ public final class OneDriveAccount {
       refreshToken = try secrets.read(.refreshToken)
       let stored = try secrets.read(.folder)
       isLoaded = true
-      folder = try stored.map { try JSONDecoder().decode(PhotoFolder.self, from: Data($0.utf8)) }
+      folder = try stored.map {
+        try JSONDecoder().decode(ChosenCloudFolder.self, from: Data($0.utf8))
+      }
     } catch {
       Log.failure("reading the sign-in", error)
     }
@@ -104,7 +106,7 @@ public final class OneDriveAccount {
   }
 
   /// Does nothing when nobody is signed in any more: the folder belongs to the account that was.
-  public func choose(_ folder: PhotoFolder) throws {
+  public func choose(_ folder: ChosenCloudFolder) throws {
     guard isSignedIn else { return }
     self.folder = folder
     let json = try JSONEncoder().encode(folder)

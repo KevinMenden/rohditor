@@ -10,7 +10,7 @@ public protocol SecretStore: Sendable {
 
 public enum Secret: String, CaseIterable, Sendable {
   case refreshToken = "onedrive_refresh_token"
-  /// The ``PhotoFolder`` as JSON.
+  /// The ``ChosenCloudFolder`` as JSON.
   case folder = "onedrive_folder"
   /// How much space downloaded smart previews may take.
   case smartPreviewMegabytes = "smart_preview_megabytes"

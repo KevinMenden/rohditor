@@ -96,7 +96,7 @@ struct CloudFolderPicker: View {
 
   private func choose(_ contents: CloudFolderContents) {
     do {
-      try account.choose(PhotoFolder(id: contents.id, name: level.path))
+      try account.choose(ChosenCloudFolder(id: contents.id, name: level.path))
       close()
     } catch {
       self.error = errorText(error)

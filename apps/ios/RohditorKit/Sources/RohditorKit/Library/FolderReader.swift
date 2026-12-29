@@ -111,6 +111,7 @@ public final class FolderReader {
       if new != contents { contents = new }
       error = nil
     case .failure(let failure):
+      contents = nil
       error = errorText(failure)
     }
   }

@@ -188,7 +188,7 @@ public final class PhotoSync {
     }
   }
 
-  private func makeSync(_ folder: PhotoFolder) -> any CloudSyncProtocol {
+  private func makeSync(_ folder: ChosenCloudFolder) -> any CloudSyncProtocol {
     let settings = CloudSyncSettings(
       cloudFolder: folder.id,
       root: root,
@@ -222,7 +222,7 @@ public final class PhotoSync {
   }
 
   /// Returns whether to try again later.
-  private func syncOnce(with folder: PhotoFolder) async -> Bool {
+  private func syncOnce(with folder: ChosenCloudFolder) async -> Bool {
     // Also for those that begin meanwhile. From then on they cancel the current sync.
     while let download { _ = await download.task.result }
     let cloud = makeSync(folder)
@@ -252,7 +252,7 @@ public final class PhotoSync {
   }
 
   /// Show what earlier syncs brought.
-  private func show(_ cloud: any CloudSyncProtocol, of folder: PhotoFolder) async throws {
+  private func show(_ cloud: any CloudSyncProtocol, of folder: ChosenCloudFolder) async throws {
     let path = cloud.folder()
     // The library reads it before the first sync has created it.
     try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
@@ -264,7 +264,7 @@ public final class PhotoSync {
 
   private func run(
     _ cloud: any CloudSyncProtocol,
-    for folder: PhotoFolder
+    for folder: ChosenCloudFolder
   ) async throws -> SyncOutcome {
     let outcome = try await RustQueue.run { cloud.run() }
     if outcome.changedPhotos, folder == account.folder { photosVersion += 1 }

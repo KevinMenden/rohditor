@@ -79,9 +79,12 @@ struct FolderReaderTests {
     #expect(rendered.rgba.count == Int(rendered.width * rendered.height * 4))
   }
 
-  @Test func aFolderThatCannotBeReadSaysWhy() async throws {
-    try FileManager.default.removeItem(atPath: scratch.path + "/photos")
+  @Test func aFolderThatCannotBeReadSaysWhyInsteadOfItsPhotos() async throws {
+    try add("a.NEF.rohsmart")
     let reader = reader()
+    await reader.refresh()
+    #expect(reader.contents != nil)
+    try FileManager.default.removeItem(atPath: scratch.path + "/photos")
     await reader.refresh()
     #expect(reader.contents == nil)
     #expect(reader.error?.hasPrefix("Could not read") == true)

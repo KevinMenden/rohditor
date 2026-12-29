@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct OneDriveAccountTests {
-  private static let photos = PhotoFolder(id: "42", name: "OneDrive/Photos")
+  private static let photos = ChosenCloudFolder(id: "42", name: "OneDrive/Photos")
 
   /// What the Flutter app stored.
   private static let stored: [Secret: String] = [
@@ -143,7 +143,7 @@ struct OneDriveAccountTests {
   @Test func aFolderIsOnlyChosenWhileSignedIn() throws {
     let secrets = FakeSecrets(Self.stored)
     let account = account(secrets)
-    let other = PhotoFolder(id: "7", name: "OneDrive")
+    let other = ChosenCloudFolder(id: "7", name: "OneDrive")
     try account.choose(other)
     #expect(self.account(secrets).folder == other)
     account.signOut()

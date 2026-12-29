@@ -155,7 +155,7 @@ struct PhotoSyncTests {
     }
     account.load()
     #expect(await eventually { clouds["42"]?.now.runs == 1 })
-    try account.choose(PhotoFolder(id: "7", name: "Other"))
+    try account.choose(ChosenCloudFolder(id: "7", name: "Other"))
     #expect(sync.photoFolder == nil)
     await sync.sync()
     #expect(clouds["42"]?.now.isCancelled == true)

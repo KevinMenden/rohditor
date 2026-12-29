@@ -60,7 +60,7 @@ For an iPhone, select it in Finder, open Files, and drag a folder named `photos`
 
 ```sh
 ./build-rust.sh linux        # `mac` on a Mac
-cd RohditorKit && swift test -Xlinker -L"$PWD/../build/rust/linux"
+cd RohditorKit && swift test -Xlinker -L"$PWD/../build/rust/linux"    # `rust/mac` on a Mac
 ```
 
 The app, in the simulator:
