@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths: &paths
+      # A test of rohditor-phone checks their format.
+      - "apps/ios/photos/**"
       - "apps/mobile/**"
       - "crates/camera-profile/**"
       - "crates/cloud/**"
