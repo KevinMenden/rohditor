@@ -60,3 +60,20 @@ public func photoRows(
   }
   return rows
 }
+
+/// The place in the list of all photos of the one that is at `x` and `y` of the `rows`, or nearest to it.
+/// `nil` if there are none.
+public func photoIndex(x: Double, y: Double, in rows: [PhotoRow], gap: Double) -> Int? {
+  var bottom = 0.0
+  let row = rows.first { row in
+    bottom += row.height + gap
+    return y < bottom
+  }
+  guard let row = row ?? rows.last else { return nil }
+  var right = 0.0
+  let inRow = row.widths.firstIndex { width in
+    right += width + gap
+    return x < right
+  }
+  return row.photos.lowerBound + (inRow ?? row.widths.count - 1)
+}

@@ -10,6 +10,8 @@ plutil -p "$app/Info.plist" | grep -E 'CFBundle(Identifier|ShortVersionString|Ve
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.github.kevinmenden.rohditorMobile
 # Without it, every build waits in TestFlight until somebody answers a question in the browser.
 test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" = false
+# iOS stops the app without it when "Save Image" is chosen in the share sheet.
+plutil -extract NSPhotoLibraryAddUsageDescription raw "$app/Info.plist"
 # iOS stops an app that asks for a background task without this.
 test "$(plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw "$app/Info.plist")" \
     = io.github.kevinmenden.rohditor.regular-sync

@@ -39,7 +39,7 @@ struct PhotoView: View {
           isOpen: isOpen && !isCovered,
           onTap: onTap,
           onHold: { isHeld in
-            if isHeld { renderer?.showOriginal() } else { renderer?.hideOriginal() }
+            if isHeld { renderer?.showBefore() } else { renderer?.hideBefore() }
           },
           onZoom: { renderer?.isZoomed = $0 },
           onShow: { if case .rendered(let picture) = $0 { speed.show(picture) } }
@@ -47,11 +47,22 @@ struct PhotoView: View {
         if isOpen, renderer?.picture == nil { ProgressView().controlSize(.large) }
       }
     }
+    .overlay(alignment: .top) {
+      if renderer?.before != nil {
+        Text("Original")
+          .font(.footnote.weight(.semibold))
+          .padding(.horizontal, 12)
+          .padding(.vertical, 6)
+          .background(.black.opacity(0.6), in: .capsule)
+          // Below the bar with the name.
+          .padding(.top, 120)
+      }
+    }
     .task { await loadThumbnail() }
   }
 
   private var image: PhotoImage? {
-    if let picture = renderer?.original ?? renderer?.picture { return .rendered(picture) }
+    if let picture = renderer?.before ?? renderer?.picture { return .rendered(picture) }
     let kept = thumbnail ?? ThumbnailImages.kept(at: thumbnails.lastPath(of: photo))
     return kept.map { .thumbnail($0) }
   }

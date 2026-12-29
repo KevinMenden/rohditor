@@ -34,6 +34,7 @@ public final class ViewedPhoto: Identifiable {
 
   /// Counts the changes to the edit.
   @ObservationIgnored private var revision = 0
+  @ObservationIgnored private var loading: Task<Void, Never>?
   @ObservationIgnored private var refreshing: Task<Void, Never>?
   @ObservationIgnored private var isPreviewKept = false
 
@@ -64,8 +65,21 @@ public final class ViewedPhoto: Identifiable {
 
   /// Load the photo and begin to render it, unless that is done or its smart preview is not here.
   func load() async {
-    guard source == nil, loadError == nil, photo.hasSmartPreview else { return }
+    // One after the other, so that the second one finds it done and takes no memory.
+    let load = Task { [loading] in
+      await loading?.value
+      await openIfNeeded()
+    }
+    loading = load
+    await load.value
+  }
+
+  private func openIfNeeded() async {
+    guard source == nil, loadError == nil else { return }
     await writer.finish()
+    // The list of photos may be from before the last sync or edit.
+    update(await read())
+    guard photo.hasSmartPreview else { return }
     let (files, photo) = (files, photo)
     do {
       let source = try await RustQueue.run { try files.open(photo) }
@@ -83,7 +97,7 @@ public final class ViewedPhoto: Identifiable {
     loadError = nil
     do {
       try await sync.fetchPreview(of: photo)
-      if source == nil { photo = await read() }
+      if source == nil { update(await read()) }
     } catch {
       loadError = errorText(error)
       // Try again when the user comes back to it.
@@ -109,8 +123,7 @@ public final class ViewedPhoto: Identifiable {
     let photo = await read()
     guard revision == self.revision else { return }
     let isMissing = !self.photo.hasSmartPreview
-    // Reading a photo does not tell whether the cloud has its smart preview.
-    if self.photo.smartPreview != .inCloud || photo.smartPreview != .missing { self.photo = photo }
+    update(photo)
     guard let source else {
       // A sync brought what a download could not.
       if photo.hasSmartPreview, isMissing { loadError = nil }
@@ -127,6 +140,12 @@ public final class ViewedPhoto: Identifiable {
       // What is on the screen may not be what is on disk, so do not let the user keep it.
       if isSwitching { loadError = errorText(error) }
     }
+  }
+
+  private func update(_ photo: Photo) {
+    // Reading a photo does not tell whether the cloud has its smart preview.
+    if self.photo.smartPreview == .inCloud, photo.smartPreview == .missing { return }
+    self.photo = photo
   }
 
   private func read() async -> Photo {

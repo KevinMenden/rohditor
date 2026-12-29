@@ -6,7 +6,7 @@ and uses the same bundle ID, Keychain items and folders, so that it takes over t
 edits.
 
 So far it signs in to OneDrive, syncs while it is open and now and then in the background, shows the folders
-and their photos, and edits them.
+and their photos, edits them, and shares them with other apps.
 
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the rest
 of Rohditor.

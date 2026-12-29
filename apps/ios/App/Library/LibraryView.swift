@@ -50,7 +50,10 @@ struct LibraryView: View {
     }
     .saveProblemAlert(isOnTop: !isEditing)
     // The user chose another folder, and what is open is not in it.
-    .onChange(of: sync.photoFolder) { path = [] }
+    .onChange(of: sync.photoFolder) {
+      path = []
+      isEditing = false
+    }
     .onChange(of: scenePhase) {
       switch scenePhase {
       case .active:

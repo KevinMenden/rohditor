@@ -60,6 +60,20 @@ struct PhotoViewerTests {
     }
   }
 
+  @Test func aPhotoIsNotLoadedTwiceAtOnce() async {
+    let viewed = ViewedPhoto(
+      .test("0"),
+      screen: PixelSize(width: 1200, height: 2600),
+      writer: writer,
+      files: disk.files
+    )
+    let isOpen = Task { await viewed.load() }
+    let isOpenToo = Task { await viewed.load() }
+    await isOpen.value
+    await isOpenToo.value
+    #expect(disk[\.opened] == ["0"])
+  }
+
   @Test func littleMemoryLeavesOnlyTheOpenPhoto() async {
     let viewer = viewer()
     await following(viewer) {
@@ -162,19 +176,19 @@ struct PhotoViewerTests {
     }
   }
 
-  @Test func holdingShowsTheOriginal() async {
+  @Test func holdingShowsThePhotoWithoutItsEdits() async {
     let viewer = viewer()
     await following(viewer) {
       let renderer = viewer.open.renderer
-      renderer.showOriginal()
-      #expect(await eventually { renderer.original?.pixels.renderMicros == 2 })
-      renderer.hideOriginal()
-      #expect(renderer.original == nil)
+      renderer.showBefore()
+      #expect(await eventually { renderer.before?.pixels.renderMicros == 2 })
+      renderer.hideBefore()
+      #expect(renderer.before == nil)
       // A finger that is gone before it is there.
-      renderer.showOriginal()
-      renderer.hideOriginal()
+      renderer.showBefore()
+      renderer.hideBefore()
       try? await Task.sleep(for: .milliseconds(50))
-      #expect(renderer.original == nil)
+      #expect(renderer.before == nil)
     }
   }
 
@@ -255,6 +269,21 @@ struct PhotoViewerTests {
 
       await photo.keepThisVersion()
       #expect(photo.notices.isEmpty && disk[\.otherVersions] == 0)
+    }
+  }
+
+  @Test func aPhotoThatComesBackIsReadAgain() async {
+    disk[\.otherVersions] = 1
+    let viewer = viewer()
+    await following(viewer) {
+      let picture = viewer.open.renderer.picture?.id
+      await viewer.open.keepThisVersion()
+      viewer.open(4)
+      viewer.open(2)
+      #expect(await eventually { viewer.open.renderer.isCurrent })
+      #expect(viewer.open.notices.isEmpty)
+      // A view that is still there must notice that it is another one.
+      #expect(viewer.open.renderer.picture?.id != picture)
     }
   }
 

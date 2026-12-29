@@ -25,12 +25,15 @@ struct ViewerPage: View {
   @Binding var shown: PhotoID?
   @Binding var isEditing: Bool
 
+  @Environment(PhotoSync.self) private var sync
+  @Environment(SidecarWriter.self) private var writer
   @Environment(\.displayScale) private var displayScale
   @Environment(\.verticalSizeClass) private var height
   @Environment(\.accessibilityReduceMotion) private var reducesMotion
   @State private var viewer: PhotoViewer
   @State private var progress: PagerProgress
   @State private var showsBars = true
+  @State private var share: ShareJob?
 
   init(
     viewer: @autoclosure () -> PhotoViewer,
@@ -64,6 +67,12 @@ struct ViewerPage: View {
     .navigationSubtitle("\(viewer.index + 1) of \(viewer.photos.count)")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
+      ToolbarItem(placement: .bottomBar) {
+        Button("Share", systemImage: "square.and.arrow.up") {
+          share = ShareJob(photos: [viewer.open.photo], sync: sync, writer: writer)
+        }
+        .disabled(!viewer.open.photo.canOpen)
+      }
       ToolbarSpacer(.flexible, placement: .bottomBar)
       ToolbarItem(placement: .bottomBar) {
         Button("Edit", systemImage: "slider.horizontal.3") {
@@ -79,6 +88,7 @@ struct ViewerPage: View {
     .fullScreenCover(isPresented: $isEditing, onDismiss: viewer.reportChanges) {
       EditPage(photo: viewer.open) { withoutAnimation { isEditing = false } }
     }
+    .shareSheet(for: $share)
     .task { await viewer.follow() }
     .onChange(of: viewer.index, initial: true) { shown = viewer.open.id }
     .onDisappear { viewer.reportChanges() }

@@ -3,10 +3,14 @@ import RohditorPhone
 import SwiftUI
 
 /// A photo in the library: its thumbnail, and a badge when there is something to know about it. One
-/// without a picture is a gray tile with its name. A tap opens it, or says why it does not open.
+/// without a picture is a gray tile with its name. A tap opens it, or says why it does not open. While the
+/// user selects photos, it selects it instead.
 struct PhotoTile: View {
   let photo: Photo
-  let open: () -> Void
+
+  /// `nil` while the user does not select any.
+  let isSelected: Bool?
+  let onTap: () -> Void
 
   /// Whether its smart preview turned out to be damaged.
   @State private var isDamaged = false
@@ -16,21 +20,35 @@ struct PhotoTile: View {
 
   var body: some View {
     Button {
-      if photo.canOpen { open() } else { isExplaining = true }
+      if photo.canOpen || isSelected != nil { onTap() } else { isExplaining = true }
     } label: {
       Look.raised
         .overlay {
           PhotoThumbnail(photo: photo, isDamaged: $isDamaged) { name }
         }
         .clipped()
+        .overlay { if isSelected == true { Color.black.opacity(0.35) } }
         .overlay(alignment: .topTrailing) { badge }
+        .overlay(alignment: .bottomTrailing) { checkmark }
         .contentShape(.rect)
     }
     .buttonStyle(.plain)
     .accessibilityLabel([photo.name, notice?.text].compactMap(\.self).joined(separator: ", "))
+    .accessibilityAddTraits(isSelected == true ? .isSelected : [])
     .alert(notice?.text ?? "", isPresented: $isExplaining) {
     } message: {
       Text(notice?.explanation ?? "")
+    }
+  }
+
+  @ViewBuilder private var checkmark: some View {
+    if let isSelected {
+      Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+        .font(.title3)
+        .symbolRenderingMode(.palette)
+        .foregroundStyle(isSelected ? .black : .white, Look.accent)
+        .shadow(radius: 2)
+        .padding(6)
     }
   }
 

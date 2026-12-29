@@ -46,8 +46,8 @@ final class FakeFiles: Sendable {
         }
       },
       open: { photo in
-        try self.state.withLock {
-          $0.opened.append(photo.rawFile)
+        self.state.withLock { $0.opened.append(photo.rawFile) }
+        return try self.state.withLock {
           if $0.isBroken { throw Broken() }
           return FakePhoto(self, exposure: $0.exposure, lock: $0.lock)
         }
