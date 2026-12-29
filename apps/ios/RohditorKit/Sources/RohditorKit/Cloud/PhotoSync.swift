@@ -13,12 +13,12 @@ public final class PhotoSync {
   public typealias Prepare = (CloudSyncSettings, any AccessTokens) -> any CloudSyncProtocol
 
   /// This phone in the names of the conflict copies it makes.
-  private static let deviceName = "iPhone"
+  nonisolated static let deviceName = "iPhone"
 
   /// About a thousand smart previews.
   private static let defaultCacheMegabytes = 2000
 
-  /// Rises when a sync changed the photos in ``photoFolder``.
+  /// Rises when a sync or the user changed the photos in ``photoFolder``.
   public private(set) var photosVersion = 0
 
   /// What was left to sync and when the last sync came to its end; `nil` when not known.
@@ -119,6 +119,12 @@ public final class PhotoSync {
   public func sync() async {
     start()
     await running?.value
+  }
+
+  /// The user changed photos, and that is saved.
+  func photosEdited() {
+    photosVersion += 1
+    start()
   }
 
   public func setCacheMegabytes(_ megabytes: Int) throws {
@@ -232,12 +238,12 @@ public final class PhotoSync {
     defer { current = nil }
     do {
       if syncedFolder == nil { try await show(cloud, of: folder) }
-      var outcome = try await run(cloud, for: folder)
+      var outcome = await run(cloud, for: folder)
       if outcome.end == .signInRequired {
         // Only the access token may be too old. If not, the account signs out by itself.
         account.rejectAccessToken()
         guard folder == account.folder else { return false }
-        outcome = try await run(cloud, for: folder)
+        outcome = await run(cloud, for: folder)
       }
       let status = try await RustQueue.run { try cloud.status() }
       // The user may have chosen another folder meanwhile, and then nothing here matters any more.
@@ -267,8 +273,8 @@ public final class PhotoSync {
   private func run(
     _ cloud: any CloudSyncProtocol,
     for folder: ChosenCloudFolder
-  ) async throws -> SyncOutcome {
-    let outcome = try await RustQueue.run { cloud.run() }
+  ) async -> SyncOutcome {
+    let outcome = await RustQueue.run { cloud.run() }
     if outcome.changedPhotos, folder == account.folder { photosVersion += 1 }
     return outcome
   }

@@ -6,6 +6,10 @@ struct LicensesPage: View {
   @State private var licenses: [License] = []
   @State private var error: String?
 
+  /// The switch for this is hidden until the user holds the text at the top.
+  @AppStorage(SpeedMeter.isShownKey) private var showsSpeed = false
+  @State private var showsSwitch = false
+
   var body: some View {
     List {
       Section {
@@ -21,8 +25,12 @@ struct LicensesPage: View {
           """
         )
         .textCase(nil)
+        .onLongPressGesture { showsSwitch = true }
       }
       if let error { Text(error) }
+      if showsSwitch || showsSpeed {
+        Toggle("Show the speed of the dial", isOn: $showsSpeed)
+      }
     }
     .navigationTitle("Licenses")
     .task {

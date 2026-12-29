@@ -1,0 +1,61 @@
+import RohditorKit
+import RohditorPhone
+import SwiftUI
+
+/// The tool that changes one adjustment at a time: buttons to choose it, its value, and the dial that
+/// changes it. While the dial turns, only the value and the dial are there.
+struct AdjustPanel: View {
+  let photo: ViewedPhoto
+  let adjustments: [AdjustmentState]
+
+  @State private var chosen = Adjustment.exposure
+
+  var body: some View {
+    VStack(spacing: 10) {
+      AdjustmentButtons(adjustments: adjustments, chosen: $chosen)
+        .opacity(photo.isDragging ? 0 : 1)
+      if let state = adjustments.first(where: { $0.adjustment == chosen }) {
+        header(state)
+        Dial(
+          state: state,
+          onDrag: { photo.drag(chosen, to: $0) },
+          onDragEnd: photo.finishDrag,
+          onReset: { photo.reset(chosen) }
+        )
+        // Of its own for each adjustment, so that a drag never goes on with another one.
+        .id(chosen)
+      }
+    }
+  }
+
+  /// The value in the middle, and beside it the way back.
+  private func header(_ state: AdjustmentState) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text(state.adjustment.name)
+        .font(.subheadline)
+        .foregroundStyle(Look.secondaryText)
+      Text(state.text)
+        .font(.title2.weight(.semibold))
+        .monospacedDigit()
+        .scaleEffect(photo.isDragging ? 1.4 : 1, anchor: .leading)
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+    // The dial says it.
+    .accessibilityHidden(true)
+    .frame(maxWidth: .infinity)
+    .overlay(alignment: .trailing) { resetMenu(state).opacity(photo.isDragging ? 0 : 1) }
+    .padding(.horizontal, Look.margin)
+  }
+
+  private func resetMenu(_ state: AdjustmentState) -> some View {
+    Menu("Reset", systemImage: "arrow.counterclockwise") {
+      Button("Reset \(state.adjustment.name)") { photo.reset(chosen) }
+        .disabled(!state.changed)
+      Button("Reset All", role: .destructive, action: photo.resetAll)
+    }
+    .labelStyle(.iconOnly)
+    .frame(minWidth: 44, minHeight: 44)
+    .disabled(!adjustments.contains(where: \.changed))
+  }
+}

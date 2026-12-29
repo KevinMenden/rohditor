@@ -20,4 +20,12 @@ public enum RustQueue {
       queue.async { continuation.resume(with: Swift.Result(catching: work)) }
     }
   }
+
+  /// The same for work that cannot fail.
+  public static func run<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result
+  {
+    await withCheckedContinuation { continuation in
+      queue.async { continuation.resume(returning: work()) }
+    }
+  }
 }

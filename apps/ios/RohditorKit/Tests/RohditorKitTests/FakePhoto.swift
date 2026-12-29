@@ -1,0 +1,145 @@
+import Foundation
+import RohditorPhone
+import Synchronization
+
+@testable import RohditorKit
+
+/// The files of a few photos, whose edit is only an exposure.
+final class FakeFiles: Sendable {
+  struct State {
+    var exposure = 0.0
+    var otherExposure = 1.0
+    var otherVersions: UInt32 = 0
+    var smartPreview = SmartPreviewStatus.current
+    var lock: EditLock?
+    var isBroken = false
+    /// The photos that were loaded, in this order.
+    var opened: [String] = []
+    /// What was rendered, in this order.
+    var renders: [Render] = []
+  }
+
+  struct Render: Equatable {
+    let exposure: Double
+    let longEdge: UInt32
+  }
+
+  struct Broken: LocalizedError {
+    var errorDescription: String? { "broken" }
+  }
+
+  let state = Mutex(State())
+
+  /// Renders wait while a test holds this.
+  let renderGate = NSLock()
+
+  subscript<Value: Sendable>(key: WritableKeyPath<State, Value> & Sendable) -> Value {
+    get { state.withLock { $0[keyPath: key] } }
+    set { state.withLock { $0[keyPath: key] = newValue } }
+  }
+
+  var files: PhotoFiles {
+    PhotoFiles(
+      read: { photo in
+        self.state.withLock {
+          .test(photo.rawFile, $0.smartPreview, otherVersions: $0.otherVersions)
+        }
+      },
+      open: { photo in
+        try self.state.withLock {
+          $0.opened.append(photo.rawFile)
+          if $0.isBroken { throw Broken() }
+          return FakePhoto(self, exposure: $0.exposure, lock: $0.lock)
+        }
+      },
+      useOther: { _ in self.state.withLock { swap(&$0.exposure, &$0.otherExposure) } }
+    )
+  }
+}
+
+/// A photo of 2400 by 1600 pixels.
+final class FakePhoto: OpenPhotoProtocol {
+  private struct Edit {
+    var exposure: Double
+    var saved: Double
+    var undo: [Double] = []
+  }
+
+  private let disk: FakeFiles
+  private let lock: EditLock?
+  private let edit: Mutex<Edit>
+
+  init(_ disk: FakeFiles, exposure: Double, lock: EditLock?) {
+    self.disk = disk
+    self.lock = lock
+    edit = Mutex(Edit(exposure: exposure, saved: exposure))
+  }
+
+  func width() -> UInt32 { 2400 }
+  func height() -> UInt32 { 1600 }
+  func editLock() -> EditLock? { lock }
+  func missingLut() -> String? { nil }
+  func editState() -> EditState {
+    edit.withLock {
+      EditState(
+        adjustments: [.test(value: $0.exposure)],
+        canUndo: !$0.undo.isEmpty,
+        canRedo: false
+      )
+    }
+  }
+  func dragAdjustment(adjustment: Adjustment, value: Double) {
+    edit.withLock { $0.exposure = value }
+  }
+  func finishDrag() { edit.withLock { $0.undo.append($0.saved) } }
+  func resetAdjustment(adjustment: Adjustment) { edit.withLock { $0.exposure = 0 } }
+  func resetAdjustments() { edit.withLock { $0.exposure = 0 } }
+  func undo() { edit.withLock { $0.exposure = $0.undo.popLast() ?? $0.exposure } }
+  func redo() {}
+
+  func render(longEdge: UInt32) throws -> RenderedPhoto {
+    let exposure = edit.withLock { $0.exposure }
+    disk.state.withLock {
+      $0.renders.append(FakeFiles.Render(exposure: exposure, longEdge: longEdge))
+    }
+    return disk.renderGate.withLock {
+      RenderedPhoto(width: longEdge, height: longEdge * 2 / 3, rgba: Data(), renderMicros: 1)
+    }
+  }
+  func renderBefore(longEdge: UInt32) throws -> RenderedPhoto {
+    RenderedPhoto(width: longEdge, height: longEdge * 2 / 3, rgba: Data(), renderMicros: 2)
+  }
+  func writeJpeg(folder: String) throws -> String { folder }
+
+  func save() throws {
+    let exposure = edit.withLock {
+      $0.saved = $0.exposure
+      return $0.exposure
+    }
+    disk[\.exposure] = exposure
+  }
+  func isOutdated() -> Bool { edit.withLock { $0.saved } != disk[\.exposure] }
+  func keepThisVersion(otherVersions: UInt32) throws {
+    disk.state.withLock { $0.otherVersions -= otherVersions }
+  }
+}
+
+extension AdjustmentState {
+  static func test(
+    _ adjustment: Adjustment = .exposure,
+    value: Double = 0,
+    _ range: ClosedRange<Double> = -5...5,
+    neutral: Double = 0,
+    initial: Double = 0
+  ) -> AdjustmentState {
+    AdjustmentState(
+      adjustment: adjustment,
+      value: value,
+      minimum: range.lowerBound,
+      maximum: range.upperBound,
+      neutral: neutral,
+      initial: initial,
+      changed: value != initial
+    )
+  }
+}

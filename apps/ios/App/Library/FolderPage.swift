@@ -7,6 +7,9 @@ struct FolderPage: View {
   /// `nil` for the main folder.
   let folder: Subfolder?
   let tiles: Namespace.ID
+
+  /// The photo that the viewer shows or showed last.
+  let shown: PhotoID?
   let open: (LibraryView.Destination) -> Void
 
   @Environment(OneDriveAccount.self) private var account
@@ -18,19 +21,25 @@ struct FolderPage: View {
     folder: Subfolder?,
     reader: @autoclosure () -> FolderReader,
     tiles: Namespace.ID,
+    shown: PhotoID?,
     open: @escaping (LibraryView.Destination) -> Void
   ) {
     self.folder = folder
     self.tiles = tiles
+    self.shown = shown
     self.open = open
     _reader = State(initialValue: reader())
   }
 
   var body: some View {
-    ScrollView {
-      if let contents = reader.contents {
-        FolderGrid(folders: contents.subfolders) { open(.folder($0)) }
-        PhotoGrid(photos: contents.photos, tiles: tiles) { open(.photo($0)) }
+    ScrollViewReader { page in
+      ScrollView {
+        if let contents = reader.contents {
+          FolderGrid(folders: contents.subfolders) { open(.folder($0)) }
+          PhotoGrid(photos: contents.photos, tiles: tiles, shown: shown, page: page) {
+            open(.photo(OpenedPhoto(photos: contents.photos, index: $0)))
+          }
+        }
       }
     }
     .overlay { placeholder }

@@ -8,6 +8,8 @@ struct AppModel {
   let account: OneDriveAccount
   let sync: PhotoSync
   let thumbnails: Thumbnails
+  let writer = SidecarWriter()
+  let speed = SpeedMeter()
 
   init() {
     let secrets = KeychainStore()

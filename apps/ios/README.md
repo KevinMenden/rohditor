@@ -5,7 +5,7 @@ sync happen in Rust, in `crates/phone`. It is to replace the Flutter app in `app
 and uses the same bundle ID, Keychain items and folders, so that it takes over the sign-in, photos and
 edits.
 
-So far it signs in to OneDrive, syncs while it is open, and shows the folders and one photo at a time.
+So far it signs in to OneDrive, syncs while it is open, shows the folders and their photos, and edits them.
 
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the rest
 of Rohditor.
@@ -25,6 +25,19 @@ Views only show state and pass on what the user does. The state is in `@Observab
 `RohditorKit`, which get the network and the Keychain passed in, so that tests can put something else in
 their place. Calls into Rust that may take long go through `RustQueue`: they would block the threads that
 Swift's `async` functions share.
+
+An adjustment is made in Rust, with its range and order. Swift only adds its name, symbol and number format,
+in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not compile without them.
+
+A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/`. All tools change the same
+`ViewedPhoto`, which has the undo steps and saves. There is only one so far: with the second one, `EditPage`
+needs a bar to choose between them.
+
+## How fast the dial is
+
+Hold the text at the top of the license page to show a switch. With it on, the edit page shows how long the
+last render took, how long it took from the last move of the dial until it was on the screen, and how many
+frames came late since the dial was touched.
 
 ## Build and run
 
