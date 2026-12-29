@@ -240,11 +240,17 @@ fn process_export(
     reporter.progress("Encoding and committing output");
     match image.write(&job, descriptive.as_ref(), pipeline.plugins()) {
         Ok(report) => {
-            if let Some(warning) = lut_warning {
-                reporter.warning(format!("Exported without its LUT. {warning}"));
-            }
-            if let Some(warning) = demosaic_warning {
-                reporter.warning(format!("Exported with another demosaic. {warning}."));
+            // One message, because the photo shows only its last warning.
+            let warnings: Vec<_> = [
+                lut_warning.map(|warning| format!("Exported without its LUT. {warning}")),
+                demosaic_warning
+                    .map(|warning| format!("Exported with another demosaic. {warning}.")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if !warnings.is_empty() {
+                reporter.warning(warnings.join(" "));
             }
             commit_export(job, reporter.sink, report, processor, started);
         }

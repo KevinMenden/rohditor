@@ -111,6 +111,7 @@ mod tests {
         let of = |recipe: &EditRecipe| fingerprint(recipe, false).expect("fingerprint");
         let mut edited = original.clone();
         edited.noise_reduction.luminance = 0.5;
+        edited.demosaic = Some(rohditor_edit::DemosaicMethod::Rcd);
         assert_eq!(of(&edited), of(&original));
         edited.light.exposure_ev = 1.0;
         assert_ne!(of(&edited), of(&original));

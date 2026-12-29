@@ -20,11 +20,12 @@ use crate::cpu::raw_crop_dimensions;
 use crate::{CancellationToken, OutputGeometry, PipelineError};
 
 /// `recipe` without the detail settings that cannot be seen in a thumbnail: noise reduction,
-/// false color, capture sharpening and defringe, for the whole photo and inside masks. Recipes
-/// that differ only in those have the same thumbnail.
+/// false color, capture sharpening and defringe, for the whole photo and inside masks, and the
+/// demosaic method. Recipes that differ only in those have the same thumbnail.
 #[must_use]
 pub fn thumbnail_recipe(recipe: &EditRecipe) -> EditRecipe {
     let mut recipe = EditRecipe {
+        demosaic: None,
         false_color: FalseColorSuppression::default(),
         noise_reduction: NoiseReduction::default(),
         capture_sharpening: CaptureSharpening::default(),

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use rohditor_core::{ExportSettings, PluginSet, PreviewOptions, RenderOptions};
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_edit::{DemosaicMethod, EditRecipe};
+use rohditor_edit::{DemosaicMethod, EditRecipe, LutLook};
 use rohditor_raw::RawFrame;
 
 use super::*;
@@ -168,4 +168,19 @@ fn neural_without_a_model_shows_and_exports_the_fallback_and_warns() {
     assert_eq!(export, preview);
     let warning = warning.expect("a warning");
     assert!(warning.contains("no model loaded"), "{warning}");
+}
+
+/// The open photo keeps only the last warning, so a second one would hide the first.
+#[test]
+fn a_missing_model_and_a_missing_lut_are_one_warning() {
+    let mut recipe = recipe(Some(DemosaicMethod::Neural));
+    recipe.lut = Some(LutLook {
+        name: "Film".to_owned(),
+        content_hash: "0".repeat(64),
+        amount: 1.0,
+    });
+    let (_, warning) = Frontend::new().export(&recipe, DemosaicAlgorithm::Rcd);
+    let warning = warning.expect("a warning");
+    assert!(warning.contains("no model loaded"), "{warning}");
+    assert!(warning.contains("without its LUT"), "{warning}");
 }
