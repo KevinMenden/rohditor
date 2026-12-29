@@ -41,9 +41,13 @@ final class ScreensTests: XCTestCase {
 
     photo.tap()
     XCTAssertTrue(app.buttons["Edit"].waitForNonExistence(timeout: 10))
+    let whole = photo.frame
     photo.doubleTap()
     keepScreenshot("zoomed")
+    XCTAssertGreaterThan(photo.frame.width, whole.width * 2)
     photo.doubleTap()
+    keepScreenshot("whole-again")
+    XCTAssertEqual(photo.frame, whole)
     photo.tap()
     XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
     // The strip follows the photo and leads it, too.
