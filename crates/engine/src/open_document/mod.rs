@@ -12,6 +12,7 @@ mod ai_masks;
 mod camera_look;
 mod commands;
 mod comparison;
+mod conflict_copies;
 mod disk_change;
 mod headroom_overlay;
 mod lens;

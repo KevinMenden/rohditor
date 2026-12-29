@@ -1,7 +1,8 @@
-//! Notices when somebody else changes the sidecar of the open photo.
+//! Notices when somebody else changes the sidecar of the open photo, or leaves a **Conflict copy**
+//! beside it.
 //!
-//! It asks for the file's modification time once a second instead of using the operating system's
-//! file events: that is one cheap call for one file, needs no dependency, and also works on cloud
+//! It asks for the modification times of the file and its folder once a second instead of using
+//! the operating system's file events: that is cheap, needs no dependency, and also works on cloud
 //! and network folders, which often send no events for changes made elsewhere.
 
 use std::io;
@@ -18,7 +19,8 @@ const INTERVAL: Duration = Duration::from_secs(1);
 
 /// Watches one sidecar at a time on a thread of its own, which sleeps while no photo is open.
 /// The frontend is woken when there is something to do for
-/// [`OpenDocument::load_disk_change`](crate::open_document::OpenDocument::load_disk_change).
+/// [`OpenDocument::load_disk_change`](crate::open_document::OpenDocument::load_disk_change), or when
+/// [`OpenDocument::conflict_copies`](crate::open_document::OpenDocument::conflict_copies) changed.
 pub struct SidecarWatcher {
     requests: Option<Sender<Option<WatchedSidecar>>>,
     worker: Option<JoinHandle<()>>,
@@ -81,11 +83,11 @@ fn run(requests: &Receiver<Option<WatchedSidecar>>, wake: &WakeFn) {
         match request {
             Ok(next) => watched = next,
             Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {
-                if watched.as_mut().is_some_and(WatchedSidecar::check) {
-                    wake();
-                }
-            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        // Also at once for a new photo, whose conflict copies nobody has counted yet.
+        if watched.as_mut().is_some_and(WatchedSidecar::check) {
+            wake();
         }
     }
 }

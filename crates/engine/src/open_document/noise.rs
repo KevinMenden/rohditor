@@ -72,6 +72,20 @@ impl NoiseState {
         self.default_applies = false;
     }
 
+    /// The photo has no saved edit any more, so its recipe is the default one again, with the
+    /// estimate if `automatic`. One that was made already is kept.
+    pub(super) fn follow_default(&mut self, automatic: bool) {
+        self.default_applies = automatic;
+    }
+
+    /// Another version of the edit is shown. An estimate under way for the Auto button was asked
+    /// for the one before, so it is only good for a default recipe now.
+    pub(super) fn drop_pending_suggestion(&mut self) {
+        if matches!(self.stage, NoiseStage::Pending(NoisePurpose::Suggestion)) {
+            self.stage = NoiseStage::Pending(NoisePurpose::Default);
+        }
+    }
+
     /// The profile the default recipe is derived from, once known.
     pub fn default_profile(&self) -> Option<&NoiseProfile> {
         match (&self.stage, self.default_applies) {
@@ -288,6 +302,34 @@ mod tests {
             bins: 16,
             confident: true,
         }
+    }
+
+    #[test]
+    fn a_photo_that_lost_its_saved_edit_gets_the_default_noise_reduction() {
+        for stage in [
+            NoiseStage::Ready(Some(noisy())),
+            NoiseStage::Pending(NoisePurpose::Default),
+        ] {
+            let mut document = document(false, stage);
+            document.noise.follow_default(true);
+            let recipe = document.default_recipe();
+            document.edits.replace_clean_baseline(recipe);
+            document.noise_profile_ready(Ok(Some(noisy())));
+            assert!(document.edits.recipe().noise_reduction.chroma > 0.0);
+            assert!(!document.is_dirty());
+        }
+    }
+
+    #[test]
+    fn a_suggestion_for_another_version_is_not_applied() {
+        let mut document = document(false, NoiseStage::Pending(NoisePurpose::Suggestion));
+        document.noise.drop_pending_suggestion();
+        assert!(!document.noise_profile_ready(Ok(Some(noisy()))));
+        assert_eq!(document.edits.recipe(), &default_recipe(None));
+        assert!(matches!(
+            document.noise_suggestion(),
+            NoiseSuggestion::Suggested { .. }
+        ));
     }
 
     fn document(automatic: bool, stage: NoiseStage) -> OpenDocument {

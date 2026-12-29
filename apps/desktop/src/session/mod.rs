@@ -7,6 +7,7 @@ mod ai_masks;
 mod batch;
 mod clipping;
 mod comparison;
+mod conflict_copies;
 mod copy_paste;
 mod display;
 mod editing;
