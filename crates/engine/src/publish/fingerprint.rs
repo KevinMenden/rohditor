@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
-use rohditor_core::{CpuPipeline, DescriptiveMetadata, ExportSettings};
+use rohditor_core::{CpuPipeline, DescriptiveMetadata, ExportFormat, ExportSettings};
 use rohditor_edit::{DemosaicMethod, EditRecipe};
 use rohditor_sidecar::PhotoId;
 use serde::Serialize;
@@ -18,7 +18,8 @@ use crate::luts::LutStore;
 /// Makes the fingerprints of photos that are exported with the same choices.
 ///
 /// Values at their default are left out, so a new version of Rohditor that only adds an
-/// adjustment or an option does not change the fingerprint of every photo.
+/// adjustment or an option does not change the fingerprint of every photo. Lists count as a whole,
+/// so one that adds a setting to mask layers does change that of the photos with masks.
 pub(super) struct Fingerprinter {
     options: Value,
     settings: ExportSettings,
@@ -72,6 +73,7 @@ impl Fingerprinter {
             "neural": recipe.as_ref().and_then(|recipe| self.neural_model(recipe)),
             "metadata": metadata,
             "options": self.options,
+            "format_plugin": self.format_plugin_version(),
         });
         Ok(format!("{:x}", Sha256::digest(content.to_string())))
     }
@@ -95,13 +97,23 @@ impl Fingerprinter {
             .map(|id| json!([id.contract_version, id.sha256]))
     }
 
+    /// The version of the plugin that encodes the files, if one does.
+    fn format_plugin_version(&self) -> Option<&str> {
+        match &self.settings.format {
+            ExportFormat::Plugin(format) => {
+                (self.pipeline.plugins()).running_version(&format.plugin_id)
+            }
+            _ => None,
+        }
+    }
+
     /// The plugin version that each switched-on plugin edit is rendered with, or `None` if it is
     /// skipped. Another version may give another picture, or not take the edit. Not kept, because
     /// a plugin can fault while the photos are exported.
     fn plugin_versions(&self, recipe: &EditRecipe) -> Vec<Option<&str>> {
         (recipe.plugins.iter())
             .filter(|edit| edit.enabled)
-            .map(|edit| self.pipeline.plugins().running_version(edit))
+            .map(|edit| self.pipeline.plugins().running_version(&edit.plugin_id))
             .collect()
     }
 }

@@ -17,7 +17,9 @@ use super::*;
 use crate::albums::AlbumStore;
 use crate::batch_export::tests::{FakeDecoder, TestDirectory};
 use crate::batch_export::{BatchEvent, BatchSummary, FileOutcome};
-use crate::coordinator::test_support::{fixture_plugin_recipe, fixture_plugin_set, flat_neural};
+use crate::coordinator::test_support::{
+    fixture_export_format, fixture_plugin_recipe, fixture_plugin_set, flat_neural,
+};
 use crate::export_choices::ExportChoices;
 use crate::export_options::ExportKind;
 use crate::export_presets::ExportPreset;
@@ -283,6 +285,35 @@ fn a_photo_published_without_its_plugin_is_changed_once_the_plugin_runs() {
     assert_eq!(fixture.states(), [UpToDate; 3]);
 }
 
+/// The fixture plugin in the folder `name`, as if it was updated.
+fn newer_plugin(name: &str) -> PluginSet {
+    let installed = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../plugin/tests/fixtures")
+        .join(name);
+    let updated = tempfile::tempdir().unwrap();
+    let component = updated.path().join(COMPONENT_FILE);
+    fs::copy(installed.join(COMPONENT_FILE), component).unwrap();
+    let manifest = fs::read_to_string(installed.join(MANIFEST_FILE)).unwrap();
+    let newer = manifest.replace("\nversion = \"0.1.0\"", "\nversion = \"0.2.0\"");
+    assert_ne!(newer, manifest);
+    fs::write(updated.path().join(MANIFEST_FILE), newer).unwrap();
+    let plugin = PluginHost::new(None).unwrap().load(updated.path()).unwrap();
+    PluginSet::default().with_plugin(Arc::new(plugin))
+}
+
+#[test]
+fn another_version_of_the_plugin_that_encodes_the_files_exports_all() {
+    let mut fixture = Fixture::new("{name}");
+    let (plugins, format) = fixture_export_format("dump");
+    fixture.change_options(|options| options.kind = ExportKind::Plugin(format));
+    fixture.pipeline = CpuPipeline::default().with_plugins(plugins);
+    assert_eq!(fixture.publish(), ["a.dump", "b.dump", "c.dump"]);
+    assert_eq!(fixture.states(), [UpToDate; 3]);
+    fixture.pipeline = CpuPipeline::default().with_plugins(newer_plugin("export-plugin"));
+    assert_eq!(fixture.states(), [Changed; 3]);
+    assert_eq!(fixture.publish(), ["a.dump", "b.dump", "c.dump"]);
+}
+
 #[test]
 fn another_version_of_its_plugin_makes_a_photo_changed() {
     let mut fixture = Fixture::new("{name}");
@@ -290,20 +321,7 @@ fn another_version_of_its_plugin_makes_a_photo_changed() {
     fixture.pipeline = CpuPipeline::default().with_plugins(fixture_plugin_set());
     fixture.publish();
 
-    let installed =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/tests/fixtures/test-plugin");
-    let updated = tempfile::tempdir().unwrap();
-    fs::copy(
-        installed.join(COMPONENT_FILE),
-        updated.path().join(COMPONENT_FILE),
-    )
-    .unwrap();
-    let manifest = fs::read_to_string(installed.join(MANIFEST_FILE)).unwrap();
-    let newer = manifest.replace("version = \"0.1.0\"", "version = \"0.2.0\"");
-    assert_ne!(newer, manifest);
-    fs::write(updated.path().join(MANIFEST_FILE), newer).unwrap();
-    let plugin = PluginHost::new(None).unwrap().load(updated.path()).unwrap();
-    let plugins = PluginSet::default().with_plugin(Arc::new(plugin));
+    let plugins = newer_plugin("test-plugin");
     fixture.pipeline = CpuPipeline::default().with_plugins(plugins);
     assert_eq!(fixture.states(), [Changed, UpToDate, UpToDate]);
 }
