@@ -1,0 +1,16 @@
+[package]
+name = "rohditor-lightroom-preset"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Reads Lightroom presets (.xmp and .lrtemplate) and converts them to recipe values"
+
+[dependencies]
+quick-xml = "0.41"
+rohditor-edit = { path = "../edit" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

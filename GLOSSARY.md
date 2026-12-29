@@ -180,6 +180,10 @@ _Avoid_: parameter id, path
 **Preset**:
 A named partial **Recipe** covering some **Sections**, applied at a strength. Saved by the user, or read-only from a **Preset pack**. With **Auto tone first** on, Auto tone runs on the photo before: it decides exposure, highlights, shadows and blacks, whatever the strength, and the preset adds everything else. Auto tone then measures the photo without the look, that is with its own four values and the applied sections at their starting values, so a dark look stays dark and applying the preset again finds the same tone (`Preset::auto_tone`, `Preset::without_look`). That takes a small render, which `presets::batch` in `rohditor-engine` does in the background, for the open photo or for many.
 
+**Lightroom preset**:
+A develop preset of Adobe Lightroom, an `.xmp` file or an older `.lrtemplate`, that is converted to **Recipe** values (`read_preset` in `rohditor-lightroom-preset`). It covers single parameters (see **Parameter name**) besides whole **Sections**, so what it does not set stays as it is in the photo. The strengths of its sliders are estimates, all in one table, so the result is similar to Lightroom's and not the same. What has no counterpart is listed (`LeftOut`). No app can import one yet.
+_Avoid_: preset (alone, for this file), XMP sidecar
+
 **Snapshot**:
 A named version of one photo's edit to go back to: a complete **Recipe**, crop and masks included, stored in the photo's **Sidecar** beside its current recipe and never in it. Unlike the undo history it stays when the photo is closed. Applying one is an undo step; copying, presets and exports ignore them. A photo has at most 20, and beyond that only one kept because the edit **Changed on disk** (`Snapshot`, `MAX_SNAPSHOTS` in `rohditor-engine`).
 _Avoid_: version, virtual copy (that is a **Virtual copy**), preset, history state

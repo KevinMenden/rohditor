@@ -6405,6 +6405,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rohditor-lightroom-preset"
+version = "0.17.0"
+dependencies = [
+ "quick-xml",
+ "rohditor-edit",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rohditor-look"
 version = "0.17.0"
 dependencies = [
