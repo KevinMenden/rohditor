@@ -19,6 +19,17 @@ extension PhotoSync {
   }
 }
 
+extension BackgroundSync {
+  /// How often iOS ran the regular sync, for the user to see whether it does.
+  public var summary: String {
+    switch runs.count {
+    case 0: "No background sync in the last 24 hours"
+    case 1: "Background sync: once in the last 24 hours"
+    case let count: "Background sync: \(count) times in the last 24 hours"
+    }
+  }
+}
+
 /// The time if `date` is today, or else the date.
 func syncedText(at date: Date, now: Date, calendar: Calendar = .current) -> String {
   let text =

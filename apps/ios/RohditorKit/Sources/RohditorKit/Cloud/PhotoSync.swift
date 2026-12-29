@@ -121,6 +121,13 @@ public final class PhotoSync {
     await running?.value
   }
 
+  /// Stop a sync that runs before its next file. What is left waits for the next ``start()``.
+  func stop() {
+    again = false
+    retry?.cancel()
+    current?.cancel()
+  }
+
   public func setCacheMegabytes(_ megabytes: Int) throws {
     cacheMegabytes = megabytes
     // The sync downloads more, or deletes what no longer fits.

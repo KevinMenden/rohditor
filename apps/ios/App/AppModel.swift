@@ -7,17 +7,20 @@ import RohditorKit
 struct AppModel {
   let account: OneDriveAccount
   let sync: PhotoSync
+  let backgroundSync: BackgroundSync
   let thumbnails: Thumbnails
 
   init() {
     let secrets = KeychainStore()
     account = OneDriveAccount(secrets: secrets, http: URLSessionClient())
+    let root = URL.applicationSupportDirectory.appending(path: "cloud").path(percentEncoded: false)
     sync = PhotoSync(
       account: account,
       secrets: secrets,
-      root: URL.applicationSupportDirectory.appending(path: "cloud").path(percentEncoded: false),
+      root: root,
       localFolder: Self.localFolder.path(percentEncoded: false)
     )
+    backgroundSync = BackgroundSync(account: account, sync: sync, root: root)
     thumbnails = Thumbnails(
       folder: URL.cachesDirectory.appending(path: "thumbs").path(percentEncoded: false)
     )
