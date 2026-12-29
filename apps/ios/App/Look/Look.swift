@@ -14,7 +14,7 @@ enum Look {
   static let text = Color.white
   static let secondaryText = Color(red: 161 / 255, green: 161 / 255, blue: 166 / 255)
 
-  /// Only for the main action.
+  /// Only for the main action of a page, and for what the user changed about a photo.
   static let accent = Color(red: 157 / 255, green: 140 / 255, blue: 1)
 
   /// The space between a page and the edge of the screen.

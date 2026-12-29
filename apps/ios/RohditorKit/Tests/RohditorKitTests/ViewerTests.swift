@@ -1,0 +1,308 @@
+import Foundation
+import RohditorPhone
+import Testing
+
+@testable import RohditorKit
+
+@MainActor
+struct PhotoViewerTests {
+  private let disk = FakeFiles()
+  private let writer = SidecarWriter()
+  private let sync: PhotoSync
+  private let thumbnails = Thumbnails(folder: "/thumbs") { _, _ in "" }
+
+  init() {
+    sync = PhotoSync(
+      account: OneDriveAccount(secrets: FakeSecrets(), http: FakeHTTP()),
+      secrets: FakeSecrets(),
+      root: "/cloud",
+      localFolder: "/photos"
+    )
+  }
+
+  /// The photos 0 to 4 on a screen where they are 1200 pixels wide.
+  private func viewer(at index: Int = 2) -> PhotoViewer {
+    let viewer = PhotoViewer(
+      photos: (0..<5).map { .test("\($0)", disk[\.smartPreview]) },
+      first: index,
+      sync: sync,
+      thumbnails: thumbnails,
+      writer: writer,
+      files: disk.files,
+      stay: .zero
+    )
+    viewer.screen = PixelSize(width: 1200, height: 2600)
+    return viewer
+  }
+
+  /// Runs `test` while `viewer` follows the sync, as on the screen.
+  private func following(_ viewer: PhotoViewer, _ test: () async throws -> Void) async rethrows {
+    let following = Task { await viewer.follow() }
+    defer { following.cancel() }
+    #expect(await eventually { viewer.open.renderer.isCurrent || viewer.open.error != nil })
+    try await test()
+  }
+
+  private func value(_ photo: ViewedPhoto) -> Double? { photo.edit?.adjustments.first?.value }
+
+  // MARK: - Which photos are in memory
+
+  @Test func theOpenPhotoIsLoadedFirstAndThenTheOnesBesideIt() async {
+    let viewer = viewer()
+    await following(viewer) {
+      #expect(await eventually { disk[\.opened].count == 3 })
+      #expect(disk[\.opened] == ["2", "3", "1"])
+
+      viewer.open(3)
+      #expect(await eventually { disk[\.opened].count == 4 })
+      #expect(disk[\.opened].last == "4")
+      #expect((0..<5).map { viewer.viewed(at: $0) != nil } == [false, false, true, true, true])
+    }
+  }
+
+  @Test func littleMemoryLeavesOnlyTheOpenPhoto() async {
+    let viewer = viewer()
+    await following(viewer) {
+      viewer.freeMemory()
+      #expect((0..<5).filter { viewer.viewed(at: $0) != nil } == [2])
+      viewer.open(1)
+      #expect((0..<5).filter { viewer.viewed(at: $0) != nil } == [0, 1, 2])
+    }
+  }
+
+  @Test func aPhotoThatIsNotThereSaysWhatHelps() async {
+    disk[\.smartPreview] = .missing
+    let viewer = viewer()
+    await following(viewer) {
+      #expect(viewer.open.error?.contains("no smart preview") == true)
+      #expect(disk[\.opened].isEmpty)
+    }
+  }
+
+  @Test func aPhotoFromTheCloudOpensOnceItIsHere() async {
+    disk[\.smartPreview] = .inCloud
+    let viewer = viewer()
+    #expect(viewer.open.error == nil)
+    disk[\.smartPreview] = .current
+    await following(viewer) { #expect(viewer.open.renderer.picture != nil) }
+  }
+
+  @Test func aPhotoThatCannotBeReadSaysWhy() async {
+    disk[\.isBroken] = true
+    let viewer = viewer()
+    await following(viewer) { #expect(viewer.open.error == "broken") }
+  }
+
+  // MARK: - Rendering
+
+  @Test func aZoomedPhotoIsRenderedInFullAndNoLongerAfterwards() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let renderer = viewer.open.renderer
+      #expect(renderer.picture?.pixels.width == 1200)
+      renderer.isZoomed = true
+      #expect(await eventually { renderer.picture?.pixels.width == 2400 })
+      renderer.isZoomed = false
+      #expect(await eventually { renderer.picture?.pixels.width == 1200 })
+    }
+  }
+
+  @Test func onlyTheNewestValueIsRenderedAndSmallerUntilTheDialRests() async {
+    let viewer = viewer()
+    await following(viewer) {
+      #expect(await eventually { disk[\.renders].count == 3 })
+      disk[\.renders] = []
+      let photo = viewer.open
+      photo.drag(.exposure, to: 0.1)
+      #expect(await eventually { !disk[\.renders].isEmpty })
+      disk.renderGate.withLock {
+        for step in 2...9 { photo.drag(.exposure, to: Double(step) / 10) }
+      }
+      #expect(await eventually { photo.renderer.isCurrent })
+      #expect(disk[\.renders].count <= 4)
+      #expect(disk[\.renders].last == .init(exposure: 0.9, longEdge: 720))
+      #expect(disk[\.exposure] == 0, "not saved yet")
+
+      photo.finishDrag()
+      #expect(await eventually { photo.renderer.picture?.pixels.width == 1200 })
+      await writer.finish()
+      #expect(disk[\.exposure] == 0.9)
+    }
+  }
+
+  @Test func holdingShowsTheOriginal() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let renderer = viewer.open.renderer
+      renderer.showOriginal()
+      #expect(await eventually { renderer.original?.pixels.renderMicros == 2 })
+      renderer.hideOriginal()
+      #expect(renderer.original == nil)
+      // A finger that is gone before it is there.
+      renderer.showOriginal()
+      renderer.hideOriginal()
+      try? await Task.sleep(for: .milliseconds(50))
+      #expect(renderer.original == nil)
+    }
+  }
+
+  // MARK: - Edits
+
+  @Test func aChangeIsSavedAtOnceAndReachesTheLibraryWhenThePhotoIsLeft() async {
+    let viewer = viewer()
+    await following(viewer) {
+      viewer.open.drag(.exposure, to: 1)
+      viewer.open.finishDrag()
+      #expect(viewer.open.edit?.canUndo == true)
+      await writer.finish()
+      #expect(disk[\.exposure] == 1)
+      #expect(sync.photosVersion == 0)
+      let version = thumbnails.version(of: viewer.photos[2])
+      viewer.open(3)
+      #expect(await eventually { sync.photosVersion == 1 })
+      #expect(await eventually { thumbnails.version(of: viewer.photos[2]) != version })
+    }
+  }
+
+  @Test func leavingThePhotoEndsADrag() async {
+    let viewer = viewer()
+    await following(viewer) {
+      viewer.open.drag(.exposure, to: 2)
+      viewer.open(3)
+      await writer.finish()
+      #expect(disk[\.exposure] == 2)
+    }
+  }
+
+  @Test func aLockedEditCannotBeChanged() async {
+    disk[\.lock] = .newerVersion
+    let viewer = viewer()
+    await following(viewer) {
+      #expect(viewer.open.edit == nil)
+      #expect(viewer.open.notices == [.locked(.newerVersion)])
+      viewer.open.drag(.exposure, to: 2)
+      viewer.open.finishDrag()
+      await writer.finish()
+      #expect(disk[\.exposure] == 0)
+    }
+  }
+
+  @Test func anEditThatASyncBringsIsShownUnlessTheDialIsHeld() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let photo = viewer.open
+      disk[\.exposure] = 3
+      sync.photosEdited()
+      #expect(await eventually { value(photo) == 3 })
+
+      photo.drag(.exposure, to: 4)
+      disk[\.exposure] = 2
+      await photo.refresh()
+      #expect(value(photo) == 4)
+      photo.finishDrag()
+      await photo.refresh()
+      #expect(value(photo) == 4 && disk[\.exposure] == 4)
+    }
+  }
+
+  // MARK: - Versions
+
+  @Test func theOtherVersionTakesThePlaceOfThisOneUntilTheUserKeepsOne() async {
+    disk[\.otherVersions] = 1
+    let viewer = viewer()
+    await following(viewer) {
+      let photo = viewer.open
+      #expect(await eventually { photo.notices == [.versions(2)] })
+      #expect(photo.canChooseVersion)
+      let switching = Task { await photo.useOtherVersion() }
+      await Task.yield()
+      #expect(!photo.canChooseVersion)
+      await switching.value
+      #expect(value(photo) == 1)
+      #expect(await eventually { photo.canChooseVersion })
+
+      await photo.keepThisVersion()
+      #expect(photo.notices.isEmpty && disk[\.otherVersions] == 0)
+    }
+  }
+
+  // MARK: - With Rust
+
+  @Test func anEditIsStillThereWhenThePhotoIsOpenedAgain() async throws {
+    let scratch = try ScratchFolder()
+    try scratch.addPhoto("a.NEF.rohsmart")
+    let photo = readPhoto(rawFile: scratch.path + "/a.NEF", copy: nil)
+    func open() async -> ViewedPhoto {
+      let screen = PixelSize(width: 400, height: 400)
+      let viewed = ViewedPhoto(photo, screen: screen, writer: writer, files: .onDisk)
+      await viewed.load()
+      #expect(await eventually { viewed.renderer.isCurrent })
+      return viewed
+    }
+    let first = await open()
+    let pixels = try #require(first.renderer.picture?.pixels)
+    #expect(max(pixels.width, pixels.height) == 400)
+    #expect(pixels.rgba.count == Int(pixels.width * pixels.height * 4))
+    #expect(first.edit?.adjustments.map(\.adjustment).count == 7)
+    first.drag(.exposure, to: 0.5)
+    first.drag(.exposure, to: 1.5)
+    first.finishDrag()
+    #expect(first.edit?.canUndo == true)
+
+    let second = await open()
+    #expect(value(second) == 1.5)
+    #expect(second.renderer.picture?.pixels.rgba != pixels.rgba)
+    first.undo()
+    first.redo()
+    first.undo()
+    await second.refresh()
+    #expect(value(second) == 0)
+    #expect(writer.problem == nil)
+  }
+}
+
+@MainActor
+struct SidecarWriterTests {
+  @Test func aFailedWriteIsReportedAndTheNextOneStillRuns() async {
+    let writer = SidecarWriter()
+    #expect(!writer.takeNews())
+    writer.write { throw FakeFiles.Broken() }
+    await writer.finish()
+    #expect(writer.problem == "broken")
+    writer.problem = nil
+    writer.write {}
+    await writer.finish()
+    #expect(writer.problem == nil)
+    #expect(writer.takeNews() && !writer.takeNews())
+  }
+}
+
+struct ViewerNoticeTests {
+  @Test func aPhotoHasAsManyNoticesAsThereAreThingsToKnow() {
+    let photo = Photo.test("a", .outOfDate, otherVersions: 2)
+    #expect(
+      ViewerNotice.all(of: photo, lock: nil, missingLut: "Film") == [
+        .versions(3), .missingLut("Film"), .outOfDate(isCopy: false),
+      ]
+    )
+    // One that cannot be changed has no versions to choose from.
+    #expect(
+      ViewerNotice.all(of: photo, lock: .unreadable, missingLut: nil) == [
+        .locked(.unreadable), .outOfDate(isCopy: false),
+      ]
+    )
+    #expect(ViewerNotice.versions(3).text.contains("3 versions"))
+    #expect(ViewerNotice.missingLut("Film").text.contains("“Film” is not on this phone"))
+    #expect(ViewerNotice.outOfDate(isCopy: true).text.contains("settings. If that does not help"))
+  }
+}
+
+struct PixelSizeTests {
+  @Test func aPhotoIsFittedButNeverEnlarged() {
+    let photo = PixelSize(width: 2400, height: 1600)
+    #expect(photo.longEdge(fittedTo: PixelSize(width: 1200, height: 2600)) == 1200)
+    #expect(photo.longEdge(fittedTo: PixelSize(width: 2600, height: 1200)) == 1800)
+    #expect(photo.longEdge(fittedTo: PixelSize(width: 9000, height: 9000)) == 2400)
+    #expect(photo.longEdge(fittedTo: PixelSize(width: 0, height: 0)) == 0)
+  }
+}

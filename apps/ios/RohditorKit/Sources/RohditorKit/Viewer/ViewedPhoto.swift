@@ -1,0 +1,209 @@
+import Observation
+import RohditorPhone
+
+/// One photo of the viewer: it is loaded, rendered, edited and saved.
+///
+/// Its smart preview is in memory for as long as this object is. A change is saved as soon as it is made.
+/// When a sync brings another edit of the photo, ``refresh()`` shows that one.
+@MainActor
+@Observable
+public final class ViewedPhoto: Identifiable {
+  /// The photo as it was read last.
+  public private(set) var photo: Photo
+
+  /// What can be changed. `nil` until the photo is loaded, and when its edit is locked.
+  public private(set) var edit: EditState?
+
+  /// What the user should know about the photo.
+  public private(set) var notices: [ViewerNotice] = []
+
+  /// Whether an adjustment is being dragged.
+  public private(set) var isDragging = false
+
+  public let renderer: PhotoRenderer
+
+  public nonisolated let id: PhotoID
+
+  private let writer: SidecarWriter
+  private let files: PhotoFiles
+  private var source: (any OpenPhotoProtocol)?
+  private var loadError: String?
+
+  /// Whether the other version was asked for and is not open yet.
+  private var isSwitching = false
+
+  /// Counts the changes to the edit.
+  @ObservationIgnored private var revision = 0
+  @ObservationIgnored private var refreshing: Task<Void, Never>?
+  @ObservationIgnored private var isPreviewKept = false
+
+  init(_ photo: Photo, screen: PixelSize, writer: SidecarWriter, files: PhotoFiles) {
+    self.photo = photo
+    id = photo.id
+    renderer = PhotoRenderer(screen: screen)
+    self.writer = writer
+    self.files = files
+  }
+
+  /// Why the photo cannot be shown, as text to show.
+  public var error: String? {
+    if source == nil, let explanation = PhotoNotice(photo)?.explanation { return explanation }
+    return loadError ?? renderer.error
+  }
+
+  /// Width by height, as far as it is known.
+  public var aspectRatio: Double? {
+    guard let source else { return photo.aspectRatio }
+    return Double(source.width()) / Double(source.height())
+  }
+
+  /// Whether one of the versions can be chosen: only when the one on disk is on the screen.
+  public var canChooseVersion: Bool { !isSwitching && renderer.isCurrent && error == nil }
+
+  // MARK: - Loading
+
+  /// Load the photo and begin to render it, unless that is done or its smart preview is not here.
+  func load() async {
+    guard source == nil, loadError == nil, photo.hasSmartPreview else { return }
+    await writer.finish()
+    let (files, photo) = (files, photo)
+    do {
+      let source = try await RustQueue.run { try files.open(photo) }
+      if self.source == nil { show(source) }
+    } catch {
+      loadError = errorText(error)
+    }
+  }
+
+  /// Download the smart preview if it is not here, and note that it is used, so that it is kept longer
+  /// than those of photos that are not looked at.
+  func keepPreview(with sync: PhotoSync) async {
+    guard !isPreviewKept else { return }
+    isPreviewKept = true
+    loadError = nil
+    do {
+      try await sync.fetchPreview(of: photo)
+      if source == nil { photo = await read() }
+    } catch {
+      loadError = errorText(error)
+      // Try again when the user comes back to it.
+      isPreviewKept = false
+    }
+  }
+
+  /// Show the photo as it is on disk now. A change that the user makes meanwhile goes first: saving it
+  /// keeps the other edit as a snapshot.
+  func refresh() async {
+    // One after the other, so that the last one shows what is on disk.
+    let refresh = Task { [refreshing] in
+      await refreshing?.value
+      await reopenIfOutdated()
+    }
+    refreshing = refresh
+    await refresh.value
+  }
+
+  private func reopenIfOutdated() async {
+    await writer.finish()
+    let revision = revision
+    let photo = await read()
+    guard revision == self.revision else { return }
+    // Reading a photo does not tell whether the cloud has its smart preview.
+    if self.photo.smartPreview != .inCloud || photo.smartPreview != .missing { self.photo = photo }
+    guard let source else { return }
+    updateNotices()
+    do {
+      let files = files
+      let new = try await RustQueue.run { source.isOutdated() ? try files.open(photo) : nil }
+      // A dial that is held still has a value that only the old one knows, in the same revision.
+      if let new, revision == self.revision, !isDragging { show(new) }
+    } catch {
+      Log.failure("opening a photo again", error)
+      // What is on the screen may not be what is on disk, so do not let the user keep it.
+      if isSwitching { loadError = errorText(error) }
+    }
+  }
+
+  private func read() async -> Photo {
+    let (files, photo) = (files, photo)
+    return await RustQueue.run { files.read(photo) }
+  }
+
+  private func show(_ source: any OpenPhotoProtocol) {
+    self.source = source
+    loadError = nil
+    updateEdit()
+    updateNotices()
+    renderer.show(source)
+  }
+
+  private func updateEdit() {
+    edit = source.flatMap { $0.editLock() == nil ? $0.editState() : nil }
+  }
+
+  private func updateNotices() {
+    guard let source else { return }
+    notices = ViewerNotice.all(
+      of: photo,
+      lock: source.editLock(),
+      missingLut: source.missingLut()
+    )
+  }
+
+  // MARK: - Editing
+
+  /// Show `value` while the dial turns. ``finishDrag()`` follows.
+  public func drag(_ adjustment: Adjustment, to value: Double) {
+    change(isDragging: true) { $0.dragAdjustment(adjustment: adjustment, value: value) }
+  }
+
+  public func finishDrag() {
+    if isDragging { change { $0.finishDrag() } }
+  }
+
+  public func reset(_ adjustment: Adjustment) {
+    change { $0.resetAdjustment(adjustment: adjustment) }
+  }
+
+  public func resetAll() {
+    change { $0.resetAdjustments() }
+  }
+
+  public func undo() {
+    change { $0.undo() }
+  }
+
+  public func redo() {
+    change { $0.redo() }
+  }
+
+  /// Make a change and show it. It is saved unless more follows.
+  private func change(isDragging: Bool = false, _ change: (any OpenPhotoProtocol) -> Void) {
+    guard let source, edit != nil else { return }
+    change(source)
+    revision += 1
+    self.isDragging = isDragging
+    updateEdit()
+    renderer.editChanged(isDragging: isDragging)
+    if !isDragging { writer.write { try source.save() } }
+  }
+
+  // MARK: - Versions
+
+  /// Show the other version of the edit in place of this one.
+  public func useOtherVersion() async {
+    let (files, photo) = (files, photo)
+    isSwitching = true
+    writer.write { try files.useOther(photo) }
+    await refresh()
+    isSwitching = false
+  }
+
+  /// Delete the other versions of the edit, unless something changed on disk that the user has not seen.
+  public func keepThisVersion() async {
+    guard let source else { return }
+    let others = photo.otherVersions
+    writer.write { try source.keepThisVersion(otherVersions: others) }
+    await refresh()
+  }
+}

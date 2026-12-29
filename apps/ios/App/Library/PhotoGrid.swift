@@ -6,7 +6,13 @@ import SwiftUI
 struct PhotoGrid: View {
   let photos: [Photo]
   let tiles: Namespace.ID
-  let open: (Photo) -> Void
+
+  /// The photo that the viewer shows or showed last.
+  let shown: PhotoID?
+  let page: ScrollViewProxy
+
+  /// Called with the index of a photo.
+  let open: (Int) -> Void
 
   private static let gap = 3.0
   private static let rowHeight = 130.0
@@ -20,10 +26,13 @@ struct PhotoGrid: View {
     LazyVStack(alignment: .leading, spacing: Self.gap) {
       ForEach(rows, id: \.photos.lowerBound) { row in
         HStack(spacing: Self.gap) {
-          ForEach(Array(zip(photos[row.photos], row.widths)), id: \.0.id) { photo, width in
-            PhotoTile(photo: photo) { open(photo) }
+          ForEach(Array(zip(row.photos, row.widths)), id: \.0) { index, width in
+            let photo = photos[index]
+            PhotoTile(photo: photo) { open(index) }
               .frame(width: width, height: row.height)
               .matchedTransitionSource(id: photo.id, in: tiles)
+              // Another photo in this place starts without the picture of the one before.
+              .id(photo.id)
           }
         }
       }
@@ -33,6 +42,11 @@ struct PhotoGrid: View {
       $0.size.width
     } action: {
       width = $0
+    }
+    // So that the open photo can go back into its tile.
+    .onChange(of: shown) {
+      let row = rows.first { photos[$0.photos].contains { $0.id == shown } }
+      if let row { page.scrollTo(row.photos.lowerBound) }
     }
   }
 

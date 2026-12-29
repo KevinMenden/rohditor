@@ -7,14 +7,19 @@ struct LibraryView: View {
   /// What can be opened from a folder.
   enum Destination: Hashable {
     case folder(Subfolder)
-    case photo(Photo)
+    case photo(OpenedPhoto)
   }
 
   @Environment(OneDriveAccount.self) private var account
   @Environment(PhotoSync.self) private var sync
   @Environment(Thumbnails.self) private var thumbnails
+  @Environment(SidecarWriter.self) private var writer
   @Environment(\.scenePhase) private var scenePhase
   @State private var path: [Destination] = []
+
+  /// The photo that the viewer shows or showed last, to have its tile on the screen.
+  @State private var shown: PhotoID?
+  @State private var isEditing = false
 
   /// Connects the open photo with its tile.
   @Namespace private var tiles
@@ -26,12 +31,23 @@ struct LibraryView: View {
           switch destination {
           case .folder(let folder):
             page(of: folder)
-          case .photo(let photo):
-            PhotoPage(photo: photo)
-              .navigationTransition(.zoom(sourceID: photo.id, in: tiles))
+          case .photo(let opened):
+            ViewerPage(
+              viewer: PhotoViewer(
+                photos: opened.photos,
+                first: opened.index,
+                sync: sync,
+                thumbnails: thumbnails,
+                writer: writer
+              ),
+              tiles: tiles,
+              shown: $shown,
+              isEditing: $isEditing
+            )
           }
         }
     }
+    .saveProblemAlert(isOnTop: !isEditing)
     // The user chose another folder, and what is open is not in it.
     .onChange(of: sync.photoFolder) { path = [] }
     .onChange(of: scenePhase) {
@@ -47,6 +63,7 @@ struct LibraryView: View {
       folder: folder,
       reader: FolderReader(path: folder?.path ?? "", sync: sync, thumbnails: thumbnails),
       tiles: tiles,
+      shown: shown,
       open: { path.append($0) }
     )
   }
