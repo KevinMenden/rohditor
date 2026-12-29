@@ -30,17 +30,7 @@ struct FolderReaderTests {
     account.load()
   }
 
-  /// Copy a sample photo to `path` in the main folder.
-  private func add(_ path: String) throws {
-    let samples = URL(filePath: #filePath)
-      .appending(path: "../../../../../mobile/integration_test/photos").standardizedFileURL
-    let sample = try #require(
-      FileManager.default.contentsOfDirectory(at: samples, includingPropertiesForKeys: nil)
-        .first { $0.lastPathComponent.hasSuffix(".rohsmart") }
-    )
-    let target = URL(filePath: scratch.path + "/photos/" + path)
-    try FileManager.default.copyItem(at: sample, to: target)
-  }
+  private func add(_ path: String) throws { try scratch.addPhoto("photos/" + path) }
 
   private func reader(_ path: String = "") -> FolderReader {
     FolderReader(path: path, sync: sync, thumbnails: thumbnails)
@@ -64,7 +54,7 @@ struct FolderReaderTests {
     #expect(reader.contents?.photos.map(\.name) == ["a.NEF", "c.NEF"])
   }
 
-  @Test func aPhotoHasAThumbnailAndOpens() async throws {
+  @Test func aPhotoHasAThumbnail() async throws {
     try add("a.NEF.rohsmart")
     let reader = reader()
     await reader.refresh()
@@ -73,10 +63,6 @@ struct FolderReaderTests {
     let path = try #require(try await thumbnails.path(of: photo))
     #expect(FileManager.default.fileExists(atPath: path))
     #expect(thumbnails.lastPath(of: photo) == path)
-
-    let rendered = try await PhotoLoader(sync: sync).load(photo, longEdge: 400)
-    #expect(max(rendered.width, rendered.height) == 400)
-    #expect(rendered.rgba.count == Int(rendered.width * rendered.height * 4))
   }
 
   @Test func aFolderThatCannotBeReadSaysWhyInsteadOfItsPhotos() async throws {

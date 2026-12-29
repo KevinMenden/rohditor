@@ -9,6 +9,8 @@ struct AppModel {
   let sync: PhotoSync
   let backgroundSync: BackgroundSync
   let thumbnails: Thumbnails
+  let writer = SidecarWriter()
+  let speed = SpeedMeter()
 
   init() {
     let secrets = KeychainStore()

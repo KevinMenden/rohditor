@@ -1,0 +1,93 @@
+import RohditorPhone
+import Testing
+
+@testable import RohditorKit
+
+struct AdjustmentScaleTests {
+  private let temperature = AdjustmentState.test(
+    .temperature,
+    value: 5000,
+    2000...50000,
+    neutral: 5000,
+    initial: 5000
+  )
+
+  @Test(
+    arguments: [
+      (.exposure, 1.5, "+1.50 EV", "+1.50"),
+      (.exposure, -0.001, "0.00 EV", "0.00"),
+      (.temperature, 5512.4, "5512 K", "5512"),
+      (.contrast, 1.2, "+20", "+20"),
+      (.contrast, 0.996, "0", "0"),
+      (.contrast, 0.5, "-50", "-50"),
+    ] as [(Adjustment, Double, String, String)]
+  )
+  func valuesReadAsInTheDesktopApp(
+    adjustment: Adjustment,
+    value: Double,
+    text: String,
+    short: String
+  ) {
+    let neutral = adjustment == .contrast ? 1.0 : 0
+    let state = AdjustmentState.test(adjustment, value: value, 0...9, neutral: neutral)
+    #expect(state.text == text)
+    #expect(state.shortText == short)
+  }
+
+  @Test func aLineIsATenthOfAStop() {
+    let state = AdjustmentState.test(value: 1, initial: 0.5)
+    #expect(abs(state.ticks - 5) < 1e-9)
+    #expect(abs(state.value(at: 10) - 1.5) < 1e-9)
+    #expect(state.value(at: 0) == 0.5)
+    #expect(state.value(at: 1000) == 5)
+    #expect(state.value(at: -1000) == -5)
+  }
+
+  @Test func temperatureFeelsEvenInMireds() {
+    // 5000 K are 200 mireds, and a line is 5 of them.
+    #expect(abs(temperature.value(at: 10) - 1e6 / 150) < 1e-6)
+    #expect(abs(temperature.value(at: -10) - 1e6 / 250) < 1e-6)
+    #expect(abs(temperature.value(at: 1000) - 50000) < 1e-6)
+    #expect(temperature.tickRange.lowerBound < -59 && temperature.tickRange.upperBound > 35)
+  }
+
+  @Test func theRingIsFullAtTheFurtherEnd() {
+    #expect(AdjustmentState.test(value: 0).distance == 0)
+    #expect(AdjustmentState.test(value: 5, initial: 1).distance == 4.0 / 6)
+    #expect(AdjustmentState.test(value: -5, initial: 1).distance == -1)
+  }
+}
+
+struct DialDragTests {
+  @Test func eachLineIsFeltOnce() {
+    var drag = DialDrag(from: .test(value: 1.05))
+    #expect(drag.move(by: 0.2) == nil)
+    #expect(drag.move(by: 0.5) == .line)
+    #expect(drag.move(by: 0.1) == nil)
+    #expect(drag.move(by: -0.5) == .line)
+  }
+
+  @Test func theDialCatchesAtTheResetValue() {
+    var drag = DialDrag(from: .test(value: 0.1))
+    #expect(drag.move(by: -1.2) == .reset)
+    #expect(drag.ticks == 0)
+    // It takes a little more to leave it.
+    #expect(drag.move(by: -1) == nil)
+    #expect(drag.ticks == 0)
+    #expect(drag.move(by: -1.1) == .line)
+    #expect(abs(drag.ticks + 0.7) < 1e-9)
+    // A quick finger passes it.
+    #expect(drag.move(by: 5) == .reset)
+    #expect(drag.ticks > 0)
+  }
+
+  @Test func theDialEndsWhereTheRangeDoes() {
+    var drag = DialDrag(from: .test(value: 4.9))
+    _ = drag.move(by: 500)
+    #expect(abs(drag.ticks - 50) < 1e-9)
+    // The way back begins there.
+    _ = drag.move(by: -1)
+    #expect(abs(drag.ticks - 49) < 1e-9)
+    #expect(drag.move(by: 0.01) == nil)
+  }
+}
