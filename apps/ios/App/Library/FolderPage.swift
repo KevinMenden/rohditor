@@ -14,8 +14,13 @@ struct FolderPage: View {
 
   @Environment(OneDriveAccount.self) private var account
   @Environment(PhotoSync.self) private var sync
+  @Environment(SidecarWriter.self) private var writer
   @State private var reader: FolderReader
   @State private var isOneDriveOpen = false
+
+  /// The selected photos, `nil` while the user does not select any.
+  @State private var selection: PhotoSelection?
+  @State private var share: ShareJob?
 
   init(
     folder: Subfolder?,
@@ -36,7 +41,15 @@ struct FolderPage: View {
       ScrollView {
         if let contents = reader.contents {
           FolderGrid(folders: contents.subfolders) { open(.folder($0)) }
-          PhotoGrid(photos: contents.photos, tiles: tiles, shown: shown, page: page) {
+            .disabled(selection != nil)
+            .opacity(selection == nil ? 1 : 0.4)
+          PhotoGrid(
+            photos: contents.photos,
+            tiles: tiles,
+            shown: shown,
+            page: page,
+            selection: $selection
+          ) {
             open(.photo(OpenedPhoto(photos: contents.photos, index: $0)))
           }
         }
@@ -44,25 +57,62 @@ struct FolderPage: View {
     }
     .overlay { placeholder }
     .background(Look.page)
-    .navigationTitle(folder?.name ?? "Library")
-    .navigationSubtitle(subtitle)
+    .navigationTitle(title)
+    .navigationSubtitle(selection == nil ? subtitle : "")
     .toolbarTitleDisplayMode(folder == nil ? .inlineLarge : .inline)
-    .toolbar {
-      if folder == nil {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button("OneDrive", systemImage: cloudSymbol) { isOneDriveOpen = true }
-        }
-      }
-    }
+    .toolbar { toolbar }
+    // A swipe from the edge would take the selection with it.
+    .navigationBarBackButtonHidden(selection != nil)
+    .shareSheet(for: $share) { selection = nil }
     .sheet(isPresented: $isOneDriveOpen) { OneDriveSheet() }
     .refreshable { await reader.refresh() }
     .task { await reader.follow() }
   }
 
+  private var photos: [Photo] { reader.contents?.photos ?? [] }
+
+  /// The selected photos that are still there.
+  private var selected: [Photo] { selection?.selected(of: photos) ?? [] }
+
+  private var title: String {
+    guard selection != nil else { return folder?.name ?? "Library" }
+    switch selected.count {
+    case 0: return "Select Photos"
+    case 1: return "1 Photo Selected"
+    case let count: return "\(count) Photos Selected"
+    }
+  }
+
+  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    if selection == nil {
+      if !photos.isEmpty {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Select") { selection = PhotoSelection() }
+        }
+      }
+      if folder == nil {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("OneDrive", systemImage: cloudSymbol) { isOneDriveOpen = true }
+        }
+      }
+    } else {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("Cancel", systemImage: "xmark") { selection = nil }
+      }
+      ToolbarItem(placement: .bottomBar) {
+        Button("Share", systemImage: "square.and.arrow.up") {
+          share = ShareJob(photos: selected, sync: sync, writer: writer)
+        }
+        .disabled(selected.isEmpty)
+      }
+      ToolbarSpacer(.flexible, placement: .bottomBar)
+    }
+  }
+
   /// How many folders and photos there are, and how the sync is going.
   private var subtitle: String {
     let folders = reader.contents?.subfolders.count ?? 0
-    let photos = reader.contents?.photos.count ?? 0
+    let photos = photos.count
     var parts: [String] = []
     if folders > 0 { parts.append(folders == 1 ? "1 folder" : "\(folders) folders") }
     if photos > 0 { parts.append(photos == 1 ? "1 photo" : "\(photos) photos") }
