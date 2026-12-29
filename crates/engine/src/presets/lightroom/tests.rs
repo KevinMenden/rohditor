@@ -93,7 +93,7 @@ fn both_file_types_are_saved_and_set_only_what_they_name() {
 
     // They are ordinary preset files.
     let reloaded = PresetStore::load(Some(presets.directory.path()));
-    assert_eq!(reloaded.warnings(), [String::new(); 0]);
+    assert!(reloaded.warnings().is_empty());
     assert_eq!(reloaded.presets(), presets.store.presets());
 }
 
