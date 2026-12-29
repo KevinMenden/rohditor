@@ -38,6 +38,8 @@ struct ZoomablePhoto: UIViewRepresentable {
 
 final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
   private static let largestZoom = 6.0
+
+  /// How far a double tap zooms in at least.
   private static let doubleTapZoom = 2.5
 
   /// Shorter than usual, as it only shows something for as long as it lasts.
@@ -132,18 +134,34 @@ final class ZoomingScrollView: UIScrollView, UIScrollViewDelegate {
   }
 
   @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
-    let isAnimated = !UIAccessibility.isReduceMotionEnabled
-    guard zoomScale == 1 else {
-      setZoomScale(1, animated: isAnimated)
+    let finger = gesture.location(in: self)
+    guard !UIAccessibility.isReduceMotionEnabled else { return toggleZoom(at: finger) }
+    // Not with `zoom(to:animated:)`: the photo is moved to the middle in `layoutSubviews`, which would be
+    // no part of its animation, so that the photo would jump.
+    UIView.animate(withDuration: 0.3, delay: 0, options: .allowUserInteraction) {
+      self.toggleZoom(at: finger)
+      self.layoutIfNeeded()
+    }
+  }
+
+  /// Zoom in so far that the photo fills the screen, or out again. What is at `finger`, a place in this
+  /// view, stays there, unless an edge of the photo would come into the screen.
+  func toggleZoom(at finger: CGPoint) {
+    guard !isZoomed else {
+      zoomOut()
+      contentOffset = .zero
       return
     }
-    let point = gesture.location(in: photo)
-    let size = CGSize(
-      width: bounds.width / Self.doubleTapZoom,
-      height: bounds.height / Self.doubleTapZoom
+    guard fitted.width > 0, fitted.height > 0 else { return }
+    let spot = convert(finger, to: photo)
+    let onScreen = CGPoint(x: finger.x - bounds.minX, y: finger.y - bounds.minY)
+    let filling = max(bounds.width / fitted.width, bounds.height / fitted.height)
+    let zoom = min(max(filling, Self.doubleTapZoom), Self.largestZoom)
+    zoomScale = zoom
+    contentOffset = CGPoint(
+      x: min(max(spot.x * zoom - onScreen.x, 0), max(fitted.width * zoom - bounds.width, 0)),
+      y: min(max(spot.y * zoom - onScreen.y, 0), max(fitted.height * zoom - bounds.height, 0))
     )
-    let corner = CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2)
-    zoom(to: CGRect(origin: corner, size: size), animated: isAnimated)
   }
 
   @objc private func held(_ gesture: UILongPressGestureRecognizer) {
