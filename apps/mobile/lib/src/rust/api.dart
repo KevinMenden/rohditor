@@ -58,6 +58,9 @@ Future<CloudFolderContents> listCloudFolder({
   accessToken: accessToken,
 );
 
+/// Prepare one sync, as [`phone::CloudSync::new`]. `access_token` is asked before every request, also
+/// by [`list_cloud_folder`]. It returns null when the user has to sign in, and throws when it cannot get
+/// a token for now.
 Future<CloudSync> prepareCloudSync({
   required CloudSyncSettings settings,
   required FutureOr<String?> Function() accessToken,
