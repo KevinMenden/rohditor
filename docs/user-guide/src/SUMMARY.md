@@ -21,6 +21,7 @@
 - [Virtual copies](editing/virtual-copies.md)
 - [Undo and compare](editing/undo-and-compare.md)
 - [How edits are saved](editing/saving.md)
+- [When a photo was edited in two places](editing/edited-in-two-places.md)
 
 # Library and export
 

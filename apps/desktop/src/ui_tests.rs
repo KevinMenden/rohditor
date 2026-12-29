@@ -13,6 +13,7 @@ mod batch_export;
 mod black_and_white;
 mod color;
 mod comparison;
+mod conflict_copies;
 mod copy_paste;
 mod crop;
 mod detail;

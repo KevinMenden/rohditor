@@ -41,9 +41,25 @@ pub fn describe_photos(
         .collect()
 }
 
+/// Bring the XMP sidecar of `photo` in line with its keywords, after another version of its sidecar
+/// came into use. Nothing happens for a virtual copy, or when this version sets no keywords.
+pub fn write_keywords_to_xmp(photo: &PhotoId) -> Result<(), SidecarError> {
+    if photo.is_original()
+        && let Some(keywords) = rohditor_sidecar::load_photo_metadata(photo)?.keywords
+    {
+        let update = XmpUpdate {
+            marks: rohditor_sidecar::load_marks(photo)?,
+            keywords: Some(&keywords),
+        };
+        write_xmp_sidecar(photo.path(), &update)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use rohditor_sidecar::marks::MarksChange;
+    use rohditor_sidecar::photo_metadata::PhotoMetadata;
     use rohditor_sidecar::xmp;
 
     use super::*;
@@ -115,5 +131,24 @@ mod tests {
         let (_, written) = xmp::read_beside(&photo).expect("an XMP sidecar");
         assert!(written.keywords.is_empty());
         assert_eq!(written.marks.rating, 4);
+    }
+
+    #[test]
+    fn the_keywords_of_another_version_go_to_the_xmp_sidecar() {
+        let directory = TestDirectory::new();
+        let photo = directory.create_arw("a.arw");
+        let id = PhotoId::original(&photo);
+        write_keywords_to_xmp(&id).expect("nothing to write");
+        assert!(xmp::existing_paths(&photo).is_empty());
+
+        assert!(describe_photos(std::slice::from_ref(&id), &add(&["heron"]), true).is_empty());
+        rohditor_sidecar::update_photo_metadata(&id, |old| PhotoMetadata {
+            keywords: Some(names(&["sea"])),
+            ..old
+        })
+        .expect("another version");
+        write_keywords_to_xmp(&id).expect("write");
+        let (_, written) = xmp::read_beside(&photo).expect("an XMP sidecar");
+        assert_eq!(written.keywords, names(&["sea"]));
     }
 }

@@ -72,6 +72,10 @@ mod tests {
             ("a.ARW.rohdit", Some(FileKind::Sidecar)),
             ("a.ARW.copy-2.rohdit", Some(FileKind::Sidecar)),
             ("a.ARW.conflict-phone.rohdit", Some(FileKind::ConflictCopy)),
+            (
+                "a.ARW-laptop-safeBackup-0001.rohdit",
+                Some(FileKind::ConflictCopy),
+            ),
             ("a.ARW.rohsmart", Some(FileKind::SmartPreview)),
             ("0a1b.rohlut", Some(FileKind::SharedLut)),
             ("a.cube", None),

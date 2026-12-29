@@ -32,4 +32,9 @@ impl DevelopPanel {
     pub fn save_metadata(&mut self, cx: &mut Context<Self>) {
         self.metadata.update(cx, |metadata, cx| metadata.save(cx));
     }
+
+    /// Read it again, because another version of the photo's sidecar is in use.
+    pub fn reload_metadata(&mut self, cx: &mut Context<Self>) {
+        self.metadata.update(cx, |metadata, cx| metadata.load(cx));
+    }
 }

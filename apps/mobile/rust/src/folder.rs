@@ -270,6 +270,9 @@ mod tests {
             ".d.ARW.rohsmart",
             "b.ARW.conflict-phone.rohdit",
             "b.ARW.copy-2.conflict-phone.rohdit",
+            "b.ARW-laptop-safeBackup-0001.rohdit",
+            "b.ARW.copy-2 (conflicted copy 2026-12-28 093612).rohdit",
+            "b.ARW.copy-2-laptop-3.rohdit",
             "b.ARW.rohdit.unreadable",
         ] {
             fs::write(folder.path().join(other), "x").expect("write");
@@ -305,8 +308,8 @@ mod tests {
         assert_ne!(statuses[1], SmartPreviewStatus::InCloud, "it is here too");
         assert_eq!(statuses[3], SmartPreviewStatus::InCloud);
         let others: Vec<_> = photos.iter().map(|photo| photo.other_versions).collect();
-        assert_eq!(others, [0, 1, 1, 0]);
-        assert_eq!(library::read(&copy).other_versions, 1);
+        assert_eq!(others, [0, 2, 3, 0]);
+        assert_eq!(library::read(&copy).other_versions, 3);
         assert_eq!(
             photos_of(folder.path(), &[])[0].smart_preview,
             SmartPreviewStatus::Missing
