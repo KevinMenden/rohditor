@@ -170,6 +170,15 @@ impl PluginSet {
             .filter(|plugin| plugin.fault().is_none())
     }
 
+    /// The version of the loaded plugin `id`, or `None` when it is not loaded or has faulted, and
+    /// so does not run.
+    #[must_use]
+    pub fn running_version(&self, id: &str) -> Option<&str> {
+        self.plugin(id)
+            .filter(|plugin| plugin.fault().is_none())
+            .map(|plugin| plugin.manifest().version.as_str())
+    }
+
     /// The plugin that `edit` runs, when it is loaded and has not faulted.
     fn runnable(&self, edit: &PluginEdit) -> Option<&Plugin> {
         self.plugin(&edit.plugin_id)

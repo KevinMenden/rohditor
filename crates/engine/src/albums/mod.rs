@@ -13,6 +13,7 @@ use thiserror::Error;
 
 use crate::catalog::CatalogSource;
 use crate::named_files::{NamedFile, NamedFileError, NamedFiles, checked_name};
+use crate::publish::PublishTarget;
 
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,8 @@ pub struct Album {
     name: String,
     /// Absolute, without duplicates, in the order they were added.
     photos: Vec<PhotoId>,
+    /// Where the album is published; `None` when it is not linked to a folder.
+    publish: Option<PublishTarget>,
 }
 
 impl Album {
@@ -51,6 +54,7 @@ impl Album {
         let mut album = Self {
             name: checked_name(name)?,
             photos: Vec::new(),
+            publish: None,
         };
         album.add(photos)?;
         Ok(album)
@@ -62,6 +66,10 @@ impl Album {
 
     pub fn photos(&self) -> &[PhotoId] {
         &self.photos
+    }
+
+    pub fn publish_target(&self) -> Option<&PublishTarget> {
+        self.publish.as_ref()
     }
 
     /// For showing the album in the library.
@@ -153,6 +161,8 @@ struct AlbumFile {
     format_version: u32,
     name: String,
     photos: Vec<StoredAlbumPhoto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publish: Option<PublishTarget>,
 }
 
 impl NamedFile for Album {
@@ -177,6 +187,7 @@ impl NamedFile for Album {
             format_version: ALBUM_FORMAT_VERSION,
             name: self.name.clone(),
             photos: self.photos.iter().map(StoredAlbumPhoto::from).collect(),
+            publish: self.publish.clone(),
         })
     }
 
@@ -194,7 +205,11 @@ impl NamedFile for Album {
             .map(PhotoId::try_from)
             .collect::<Result<_, _>>()
             .map_err(|error| error.to_string())?;
-        Self::new(&file.name, &photos).map_err(|error| error.to_string())
+        let album = Self::new(&file.name, &photos).map_err(|error| error.to_string())?;
+        Ok(Self {
+            publish: file.publish,
+            ..album
+        })
     }
 }
 
@@ -224,6 +239,18 @@ impl AlbumStore {
             self.update(changed)?;
         }
         Ok(removed)
+    }
+
+    /// Link an album to where it is published, or remove the link. The published files stay as
+    /// they are.
+    pub fn set_publish_target(
+        &mut self,
+        album: &str,
+        target: Option<PublishTarget>,
+    ) -> Result<(), AlbumError> {
+        let mut changed = self.album(album)?.clone();
+        changed.publish = target;
+        Ok(self.update(changed)?)
     }
 
     fn album(&self, name: &str) -> Result<&Album, NamedFileError> {

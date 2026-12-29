@@ -31,10 +31,10 @@ static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
 /// A scratch folder holding stand-ins for RAW files. The fake decoder never
 /// reads them; they only need to exist so the sidecar lives next to them.
-pub(super) struct TestDirectory(PathBuf);
+pub(crate) struct TestDirectory(PathBuf);
 
 impl TestDirectory {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let id = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("rohditor-batch-export-{}-{id}", std::process::id()));
@@ -42,13 +42,13 @@ impl TestDirectory {
         Self(path)
     }
 
-    fn photo(&self, name: &str) -> PathBuf {
+    pub(crate) fn photo(&self, name: &str) -> PathBuf {
         let path = self.0.join(name);
         fs::write(&path, b"raw").unwrap();
         path
     }
 
-    pub(super) fn output(&self, name: &str) -> PathBuf {
+    pub(crate) fn output(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 
@@ -73,7 +73,7 @@ impl Drop for TestDirectory {
 /// Decodes every path to the same tiny frame, except the names it is told to
 /// fail on (or to panic on).
 #[derive(Default)]
-struct FakeDecoder {
+pub(crate) struct FakeDecoder {
     failing: Vec<&'static str>,
     panicking: Vec<&'static str>,
     /// What every file holds instead of [`fake_frame`] without a preview.
@@ -85,7 +85,7 @@ struct FakeDecoder {
 }
 
 impl FakeDecoder {
-    fn failing(names: &[&'static str]) -> Self {
+    pub(crate) fn failing(names: &[&'static str]) -> Self {
         Self {
             failing: names.to_vec(),
             ..Self::default()

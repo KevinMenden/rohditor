@@ -33,10 +33,10 @@ mod naming;
 mod reporter;
 pub(crate) mod runner;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod writer;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -241,6 +241,17 @@ impl BatchSummary {
     }
 }
 
+/// Watches over the files of a batch whose destinations the caller planned. Called on the thread
+/// that writes them; an error makes the photo at `index` a failed one.
+pub(crate) trait FileGuard: Send + Sync {
+    /// Before the file at `path` is replaced ([`PlannedExport::Replace`]). An error leaves it as
+    /// it is.
+    fn before_replacing(&self, index: usize, path: &Path) -> Result<(), String>;
+
+    /// As soon as the file at `path` is written, which an error does not undo.
+    fn written(&self, index: usize, path: &Path) -> Result<(), String>;
+}
+
 /// A request with its settings checked and every output path planned.
 struct Prepared {
     settings: ExportSettings,
@@ -252,6 +263,18 @@ struct Prepared {
 
 impl Prepared {
     fn new(request: &BatchRequest, plugins: &PluginSet) -> Result<Self, BatchError> {
+        let settings = Self::check(request, plugins)?;
+        let mut planner = BatchPlanner::new(request.naming.clone(), &settings.format)?;
+        let plans = request
+            .photos
+            .iter()
+            .map(|photo| planner.plan(photo).map_err(|error| error.to_string()))
+            .collect();
+        Ok(Self::with_plans(request, settings, plans))
+    }
+
+    /// The settings to export with, if the request can be run.
+    fn check(request: &BatchRequest, plugins: &PluginSet) -> Result<ExportSettings, BatchError> {
         if request.photos.is_empty() {
             return Err(BatchError::NoPhotos);
         }
@@ -282,12 +305,14 @@ impl Prepared {
         if let RecipeSource::Fixed(recipe) = &request.recipe {
             recipe.validate().map_err(BatchError::Recipe)?;
         }
-        let mut planner = BatchPlanner::new(request.naming.clone(), &settings.format)?;
-        let plans = request
-            .photos
-            .iter()
-            .map(|photo| planner.plan(photo).map_err(|error| error.to_string()))
-            .collect();
+        Ok(settings)
+    }
+
+    fn with_plans(
+        request: &BatchRequest,
+        settings: ExportSettings,
+        plans: Vec<Result<PlannedExport, String>>,
+    ) -> Self {
         let sources = request
             .photos
             .iter()
@@ -296,12 +321,12 @@ impl Prepared {
                 copy: photo.copy,
             })
             .collect();
-        Ok(Self {
+        Self {
             settings,
             recipe: request.recipe.clone(),
             sources,
             plans,
-        })
+        }
     }
 }
 
@@ -323,12 +348,39 @@ impl BatchExport {
         decoder: Arc<dyn RawDecoder>,
         wake: WakeFn,
     ) -> Result<Self, BatchError> {
+        let prepared = Prepared::new(&request, pipeline.plugins())?;
+        Self::run(request, prepared, None, pipeline, decoder, wake)
+    }
+
+    /// As [`Self::start`], but the caller has planned where each photo goes, one plan per photo
+    /// of the request. `guard` hears of every file.
+    pub(crate) fn start_planned(
+        request: BatchRequest,
+        plans: Vec<Result<PlannedExport, String>>,
+        guard: Box<dyn FileGuard>,
+        pipeline: CpuPipeline,
+        decoder: Arc<dyn RawDecoder>,
+        wake: WakeFn,
+    ) -> Result<Self, BatchError> {
+        let settings = Prepared::check(&request, pipeline.plugins())?;
+        let prepared = Prepared::with_plans(&request, settings, plans);
+        Self::run(request, prepared, Some(guard), pipeline, decoder, wake)
+    }
+
+    fn run(
+        request: BatchRequest,
+        prepared: Prepared,
+        guard: Option<Box<dyn FileGuard>>,
+        pipeline: CpuPipeline,
+        decoder: Arc<dyn RawDecoder>,
+        wake: WakeFn,
+    ) -> Result<Self, BatchError> {
         let Prepared {
             settings,
             recipe,
             sources,
             plans,
-        } = Prepared::new(&request, pipeline.plugins())?;
+        } = prepared;
 
         let (sender, events) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -345,7 +397,8 @@ impl BatchExport {
             request.upscaler,
             request.credits,
             request.luts,
-        );
+        )
+        .with_guard(guard);
         let cancelled = Arc::clone(&cancel);
         thread::Builder::new()
             .name("rohditor-batch-export".to_owned())

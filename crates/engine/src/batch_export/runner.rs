@@ -21,8 +21,8 @@ use rohditor_raw::{RawDecoder, RawFrame, RawSession};
 use super::reporter::Reporter;
 use super::writer::{DevelopedImage, DevelopedPhoto, WriteContext, Writer};
 use super::{
-    BatchEvent, BatchStage, BatchSummary, FileOutcome, FileReport, Processor, RecipeOrigin,
-    RecipeSource,
+    BatchEvent, BatchStage, BatchSummary, FileGuard, FileOutcome, FileReport, Processor,
+    RecipeOrigin, RecipeSource,
 };
 use crate::camera_look::fit_missing_look;
 use crate::camera_look_cache::CameraLookCache;
@@ -71,6 +71,7 @@ pub(super) struct BatchRunner {
     upscaler: Option<Arc<Upscaler>>,
     credits: ExportCredits,
     luts: LutStore,
+    guard: Option<Box<dyn FileGuard>>,
 }
 
 impl BatchRunner {
@@ -103,7 +104,13 @@ impl BatchRunner {
             upscaler,
             credits,
             luts,
+            guard: None,
         }
+    }
+
+    pub(super) fn with_guard(mut self, guard: Option<Box<dyn FileGuard>>) -> Self {
+        self.guard = guard;
+        self
     }
 
     /// Export every source to its planned destination, reporting through
@@ -121,11 +128,13 @@ impl BatchRunner {
         let total = sources.len();
         let reporter = Reporter::new(emit, cancel);
         let (settings, plugins) = (self.settings.clone(), self.pipeline.plugins().clone());
+        let guard = self.guard.take();
         let context = WriteContext {
             settings: &settings,
             plugins: &plugins,
             cancel,
             reporter: &reporter,
+            guard: guard.as_deref(),
         };
         // Ends when the last photo is written.
         thread::scope(|scope| {
@@ -179,15 +188,16 @@ impl BatchRunner {
         writer: &mut Writer<'_, '_, '_>,
         progress: &dyn Fn(BatchStage),
     ) -> Result<DevelopedPhoto, Stop> {
-        let destination = match plan {
-            Ok(PlannedExport::Write(destination)) => destination,
+        let (destination, replace) = match plan {
+            Ok(PlannedExport::Write(destination)) => (destination, false),
+            Ok(PlannedExport::Replace(destination)) => (destination, true),
             Ok(PlannedExport::Skip(destination)) => {
                 return Err(Stop::Skipped(destination));
             }
             Err(reason) => return Err(Stop::Failed(reason)),
         };
         let photo = catch_unwind(AssertUnwindSafe(|| {
-            self.develop(source, destination, cancel, writer, progress)
+            self.develop(source, destination, replace, cancel, writer, progress)
         }))
         .unwrap_or_else(|payload| {
             self.exporter.reset();
@@ -205,6 +215,7 @@ impl BatchRunner {
         &mut self,
         source: &rohditor_sidecar::PhotoId,
         destination: PathBuf,
+        replace: bool,
         cancel: &AtomicBool,
         writer: &mut Writer<'_, '_, '_>,
         progress: &dyn Fn(BatchStage),
@@ -311,6 +322,7 @@ impl BatchRunner {
             info: frame.info,
             descriptive,
             destination,
+            replace,
             recipe: origin,
             edit_recipe: recipe,
             processor,

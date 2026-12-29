@@ -1,5 +1,6 @@
 //! Encodes and writes one developed photo while the next one develops.
 
+use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,16 +8,16 @@ use std::thread::{self, Scope, ScopedJoinHandle};
 use std::time::Instant;
 
 use rohditor_core::{
-    CPU_WORKING_SET_LIMIT_BYTES, DemosaicWarning, DescriptiveMetadata, ExportError, ExportFormat,
-    ExportImage, ExportReport, ExportSettings, ExportSource, GainMapExportImage, PluginSet,
-    PngBitDepth, export_gain_map_image, export_image_with_plugins,
+    CPU_WORKING_SET_LIMIT_BYTES, CollisionPolicy, DemosaicWarning, DescriptiveMetadata,
+    ExportError, ExportFormat, ExportImage, ExportReport, ExportSettings, ExportSource,
+    GainMapExportImage, PluginSet, PngBitDepth, export_gain_map_image, export_image_with_plugins,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFileInfo;
 
 use super::reporter::Reporter;
 use super::runner::{Stop, panic_message};
-use super::{BatchEvent, FileOutcome, FileReport, Processor, RecipeOrigin};
+use super::{BatchEvent, FileGuard, FileOutcome, FileReport, Processor, RecipeOrigin};
 use crate::luts::LutWarning;
 
 /// A photo that only has to be encoded and written. The RAW it came from is already freed.
@@ -25,6 +26,8 @@ pub(super) struct DevelopedPhoto {
     pub(super) info: RawFileInfo,
     pub(super) descriptive: Option<DescriptiveMetadata>,
     pub(super) destination: PathBuf,
+    /// Replace the file there, whatever the collision policy of the batch.
+    pub(super) replace: bool,
     pub(super) recipe: RecipeOrigin,
     pub(super) edit_recipe: EditRecipe,
     pub(super) processor: Processor,
@@ -53,15 +56,26 @@ pub(super) struct WriteContext<'a, 'emit> {
     pub(super) plugins: &'a PluginSet,
     pub(super) cancel: &'a AtomicBool,
     pub(super) reporter: &'a Reporter<'emit>,
+    pub(super) guard: Option<&'a dyn FileGuard>,
 }
 
 impl WriteContext<'_, '_> {
-    /// Encode and write `photo`. A panic is a failure of this photo only.
-    fn write(&self, photo: DevelopedPhoto) -> FileOutcome {
-        let result =
-            catch_unwind(AssertUnwindSafe(|| self.encode(&photo))).unwrap_or_else(|payload| {
-                Err(Stop::failed("export panicked", panic_message(&*payload)))
-            });
+    /// Encode and write `photo`, the one at `index`. A panic is a failure of this photo only.
+    fn write(&self, index: usize, photo: DevelopedPhoto) -> FileOutcome {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let destination = &photo.destination;
+            if let Some(guard) = self.guard
+                && photo.replace
+            {
+                (guard.before_replacing(index, destination)).map_err(Stop::Failed)?;
+            }
+            let report = self.encode(&photo)?;
+            if let Some(guard) = self.guard {
+                (guard.written(index, destination)).map_err(Stop::Failed)?;
+            }
+            Ok(report)
+        }))
+        .unwrap_or_else(|payload| Err(Stop::failed("export panicked", panic_message(&*payload))));
         match result {
             Ok(report) => FileOutcome::Exported {
                 destination: photo.destination,
@@ -82,17 +96,21 @@ impl WriteContext<'_, '_> {
             info: &photo.info,
             descriptive: photo.descriptive.as_ref(),
         };
+        let mut settings = Cow::Borrowed(self.settings);
+        if photo.replace {
+            settings.to_mut().collision = CollisionPolicy::Overwrite;
+        }
         match &photo.image {
             DevelopedImage::Display(image) => export_image_with_plugins(
                 &photo.destination,
                 image,
                 source,
-                self.settings,
+                &settings,
                 self.plugins,
                 &|| self.cancel.load(Ordering::Relaxed),
             ),
             DevelopedImage::GainMap(image) => {
-                export_gain_map_image(&photo.destination, image, source, self.settings)
+                export_gain_map_image(&photo.destination, image, source, &settings)
             }
         }
         .map_err(|error| match error {
@@ -159,7 +177,7 @@ impl<'scope, 'env, 'emit> Writer<'scope, 'env, 'emit> {
         let thread = thread::Builder::new()
             .name("rohditor-batch-write".to_owned())
             .spawn_scoped(self.scope, move || {
-                let outcome = context.write(photo);
+                let outcome = context.write(index, photo);
                 context.reporter.written(finished(written_source, outcome));
             });
         match thread {
@@ -248,6 +266,7 @@ mod tests {
             info: fake_frame().info,
             descriptive: None,
             destination: destination.clone(),
+            replace: false,
             recipe: RecipeOrigin::Default,
             edit_recipe: EditRecipe::default(),
             processor: Processor::Cpu { gpu_error: None },
@@ -263,6 +282,7 @@ mod tests {
             plugins: &PluginSet::default(),
             cancel: &cancel,
             reporter: &reporter,
+            guard: None,
         };
         thread::scope(|scope| {
             let mut writer = Writer::new(scope, &context);
