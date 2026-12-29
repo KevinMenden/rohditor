@@ -37,7 +37,10 @@ public final class ShareJob: Identifiable {
   }
 
   /// Prepare the photos. When the task is cancelled, it ends after the current one without a result.
+  ///
+  /// Does nothing once there is a result, because its files may be on their way to another app.
   public func run() async {
+    guard result == nil else { return }
     // They may have taken much space, and nobody needs them any more.
     try? FileManager.default.removeItem(at: folder)
     let target = folder.appending(path: UUID().uuidString)

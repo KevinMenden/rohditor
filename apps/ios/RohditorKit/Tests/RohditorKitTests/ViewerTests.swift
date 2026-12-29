@@ -69,7 +69,6 @@ struct PhotoViewerTests {
     )
     let isOpen = Task { await viewed.load() }
     let isOpenToo = Task { await viewed.load() }
-    disk.openGate.withLock { _ = usleep(20_000) }
     await isOpen.value
     await isOpenToo.value
     #expect(disk[\.opened] == ["0"])

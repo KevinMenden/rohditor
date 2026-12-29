@@ -53,6 +53,16 @@ struct ShareJobTests {
     #expect(filesOnDisk().count == 1)
   }
 
+  @Test func aSecondRunLeavesTheFilesAlone() async throws {
+    try scratch.addPhoto("a.NEF.rohsmart")
+    let job = job([readPhoto(rawFile: scratch.path + "/a.NEF", copy: nil)])
+    await job.run()
+    let file = try #require(job.result?.files.first)
+    await job.run()
+    #expect(job.result?.files == [file])
+    #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+  }
+
   @Test func aCancelledJobHasNoResult() async {
     let disk = FakeFiles()
     let job = job([.test("0"), .test("1")], files: disk.files)

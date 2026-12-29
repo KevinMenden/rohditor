@@ -21,7 +21,8 @@ private struct ShareSheet: View {
   @State private var goesOn = false
 
   var body: some View {
-    Group {
+    // Not a `Group`: that would start the task again for each of the views.
+    ZStack {
       if let result = job.result {
         if !result.files.isEmpty, goesOn || result.problems.isEmpty {
           ActivityView(files: result.files) { isShared in

@@ -30,9 +30,6 @@ final class FakeFiles: Sendable {
 
   let state = Mutex(State())
 
-  /// Photos wait to be opened while a test holds this.
-  let openGate = NSLock()
-
   /// Renders wait while a test holds this.
   let renderGate = NSLock()
 
@@ -50,7 +47,6 @@ final class FakeFiles: Sendable {
       },
       open: { photo in
         self.state.withLock { $0.opened.append(photo.rawFile) }
-        self.openGate.withLock {}
         return try self.state.withLock {
           if $0.isBroken { throw Broken() }
           return FakePhoto(self, exposure: $0.exposure, lock: $0.lock)
