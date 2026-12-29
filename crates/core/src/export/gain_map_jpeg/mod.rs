@@ -3,7 +3,7 @@
 //!
 //! Layout, as libultrahdr writes it:
 //!
-//! - Primary image: the base JPEG from the `image` encoder (JFIF, ICC, EXIF), then the
+//! - Primary image: the base JPEG from the encoder (JFIF, EXIF, ICC), then the
 //!   container XMP (a `GContainer` directory naming the gain map and its length, together with
 //!   the photo's title, keywords and so on, because a JPEG holds one XMP packet), the
 //!   version-only ISO 21496-1 APP2 segment, and the MPF index pointing at the second image.
@@ -17,19 +17,18 @@ mod mpf;
 
 use std::path::Path;
 
-use image::codecs::jpeg::JpegEncoder;
-use image::{ExtendedColorType, ImageEncoder};
 use rohditor_gainmap::{GainMapImage, GainMapMetadata, iso21496, xmp};
 use rohditor_image::DisplayRgbImage;
 
 use super::descriptive::DC_NAMESPACE;
 use super::exif::EmbeddedMetadata;
+use super::jpeg::{JpegColor, encode_jpeg};
 use super::jpeg_segments::{
     self as segments, APP1, APP2, ISO_SIGNATURE, XMP_SIGNATURE, app_segment, xmp_segment,
 };
 use super::{
     DescriptiveMetadata, ExportError, ExportFormat, ExportReport, ExportSettings, ExportSource,
-    OutputBitDepth, configure_metadata, output_dimension,
+    OutputBitDepth, output_dimension,
 };
 use crate::icc::icc_profile;
 use crate::output::write_transactionally;
@@ -91,14 +90,15 @@ pub fn export_gain_map_image<'a>(
     let width = output_dimension("width", base.width())?;
     let height = output_dimension("height", base.height())?;
     let metadata = EmbeddedMetadata::new(source, settings, width, height);
+    let exif = metadata.as_ref().map(EmbeddedMetadata::to_exif_blob);
     let primary = encode_jpeg(
         base.data(),
         width,
         height,
-        ExtendedColorType::Rgb8,
+        JpegColor::Rgb,
         quality,
-        Some(icc_profile(base.color_space())),
-        metadata.as_ref().map(EmbeddedMetadata::to_exif_blob),
+        Some(&icc_profile(base.color_space())),
+        exif.as_deref(),
     )?;
     let gain_map = gain_map_jpeg(&image.gain_map, &image.metadata, quality)?;
     let descriptive = metadata.as_ref().and_then(|metadata| metadata.descriptive);
@@ -145,7 +145,7 @@ fn gain_map_jpeg(
         map.data(),
         output_dimension("gain-map width", map.width())?,
         output_dimension("gain-map height", map.height())?,
-        ExtendedColorType::L8,
+        JpegColor::Gray,
         quality,
         None,
         None,
@@ -209,26 +209,6 @@ fn container_xmp(gain_map_length: usize, descriptive: Option<&DescriptiveMetadat
         dc_binding = dc_binding,
         dc_properties = dc_properties,
     )
-}
-
-fn encode_jpeg(
-    samples: &[u8],
-    width: u32,
-    height: u32,
-    color: ExtendedColorType,
-    quality: u8,
-    icc_profile: Option<Vec<u8>>,
-    exif: Option<Vec<u8>>,
-) -> Result<Vec<u8>, ExportError> {
-    let mut bytes = Vec::new();
-    let mut encoder = JpegEncoder::new_with_quality(&mut bytes, quality);
-    if let Some(icc_profile) = icc_profile {
-        configure_metadata(&mut encoder, FORMAT, icc_profile, exif)?;
-    }
-    encoder
-        .write_image(samples, width, height, color)
-        .map_err(|error| assembly_error(format!("JPEG encoding failed: {error}")))?;
-    Ok(bytes)
 }
 
 fn assembly_error(reason: impl Into<String>) -> ExportError {

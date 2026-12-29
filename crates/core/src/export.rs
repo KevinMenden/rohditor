@@ -4,13 +4,12 @@
 //! CPU pipeline can produce a codec-independent result. This module owns only
 //! format dispatch (JPEG, PNG, TIFF, and the formats of plugins in `plugin_format.rs`) and
 //! transactional destination writes.
-//! Metadata construction lives in `exif.rs` and `descriptive.rs`, TIFF encoding in
-//! `tiff_output.rs`, and gain-map JPEG assembly in `gain_map_jpeg/`.
+//! Metadata construction lives in `exif.rs` and `descriptive.rs`, JPEG encoding in `jpeg.rs`, TIFF
+//! encoding in `tiff_output.rs`, and gain-map JPEG assembly in `gain_map_jpeg/`.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use thiserror::Error;
@@ -22,6 +21,7 @@ use crate::output::{WriteSeek, write_transactionally};
 mod descriptive;
 mod exif;
 mod gain_map_jpeg;
+mod jpeg;
 mod jpeg_segments;
 mod naming;
 mod plugin_format;
@@ -77,6 +77,12 @@ pub enum ExportError {
         path: PathBuf,
         #[source]
         source: image::ImageError,
+    },
+
+    #[error("could not encode JPEG output: {source}")]
+    JpegEncoding {
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
 
     #[error("could not encode TIFF output {path}: {source}")]
@@ -251,16 +257,15 @@ fn encode(
     match (format, image) {
         (ExportFormat::Jpeg { quality }, ExportImage::Rgb8(image)) => {
             // In memory first: the encoder cannot write XMP, so it is spliced in.
-            let mut jpeg = Vec::new();
-            let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, *quality);
-            configure_metadata(&mut encoder, "JPEG", icc_profile, exif)?;
-            encoder
-                .write_image(image.data(), width, height, ExtendedColorType::Rgb8)
-                .map_err(|source| ExportError::Encoding {
-                    format: "JPEG",
-                    path: destination.to_owned(),
-                    source,
-                })?;
+            let mut jpeg = jpeg::encode_jpeg(
+                image.data(),
+                width,
+                height,
+                jpeg::JpegColor::Rgb,
+                *quality,
+                Some(&icc_profile),
+                exif.as_deref(),
+            )?;
             if let Some(descriptive) = metadata.and_then(|metadata| metadata.descriptive) {
                 let segment = jpeg_segments::xmp_segment(&descriptive.xmp_packet())?;
                 let position = jpeg_segments::app_insertion_point(&jpeg)?;
@@ -350,7 +355,7 @@ fn encode_png(
     // In memory first: the encoder cannot write XMP, so it is spliced in.
     let mut png = Vec::new();
     let mut encoder = PngEncoder::new(&mut png);
-    configure_metadata(&mut encoder, "PNG", icc_profile, exif)?;
+    configure_metadata(&mut encoder, icc_profile, exif)?;
     encoder
         .write_image(data, width, height, color_type)
         .map_err(|source| ExportError::Encoding {
@@ -364,23 +369,22 @@ fn encode_png(
     write_file(writer, destination, &png)
 }
 
-fn configure_metadata<E: ImageEncoder>(
-    encoder: &mut E,
-    format: &'static str,
+fn configure_metadata(
+    encoder: &mut PngEncoder<&mut Vec<u8>>,
     icc_profile: Vec<u8>,
     exif: Option<Vec<u8>>,
 ) -> Result<(), ExportError> {
     encoder
         .set_icc_profile(icc_profile)
         .map_err(|error| ExportError::MetadataConfiguration {
-            format,
+            format: "PNG",
             reason: error.to_string(),
         })?;
     if let Some(exif) = exif {
         encoder
             .set_exif_metadata(exif)
             .map_err(|error| ExportError::MetadataConfiguration {
-                format,
+                format: "PNG",
                 reason: error.to_string(),
             })?;
     }
