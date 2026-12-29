@@ -182,8 +182,10 @@ impl ToneCurve {
             return None;
         }
         let last = self.points.len() - 1;
-        // A point between the ends does not move the tones beyond them.
-        let between_the_ends = (self.points[0][0]..=self.points[last][0]).contains(&input);
+        // A point between the ends does not move an end's tone or the tones beyond it.
+        // The tolerance covers a clipped tone that rounds to just inside an end.
+        let between_the_ends = input > self.points[0][0] + SPACING_TOLERANCE
+            && input < self.points[last][0] - SPACING_TOLERANCE;
         let nearest = (0..self.points.len())
             .filter(|&index| between_the_ends && self.is_removable(index))
             .map(|index| (index, (self.points[index][0] - input).abs()))
@@ -474,6 +476,18 @@ mod tests {
         // Also with another point nearby, which would not move that tone.
         let crowded = curve.with_point_moved(0, [0.22, 0.0]);
         assert_eq!(crowded.with_point_grabbed(0.21), Some((crowded.clone(), 0)));
+        // Nor the tone exactly at an end, at either end of the curve.
+        let near_the_ends = curve
+            .with_point_moved(1, [0.03, 0.02])
+            .with_point_moved(3, [0.97, 0.98]);
+        assert_eq!(
+            near_the_ends.with_point_grabbed(0.0),
+            Some((near_the_ends.clone(), 0))
+        );
+        assert_eq!(
+            near_the_ends.with_point_grabbed(1.0 - f32::EPSILON),
+            Some((near_the_ends.clone(), 4))
+        );
 
         // A full curve takes no more points.
         assert!(curve.with_point_grabbed(f32::NAN).is_none());
