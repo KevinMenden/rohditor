@@ -9,8 +9,7 @@ use rohditor_smartpreview::read_smart_preview;
 
 #[test]
 fn the_sample_photos_have_the_current_format() -> Result<(), Box<dyn Error>> {
-    let folder =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/ios/photos");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/ios/photos");
     let mut photos = 0;
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
