@@ -12,6 +12,7 @@ struct LibraryView: View {
 
   @Environment(OneDriveAccount.self) private var account
   @Environment(PhotoSync.self) private var sync
+  @Environment(BackgroundSync.self) private var backgroundSync
   @Environment(Thumbnails.self) private var thumbnails
   @Environment(SidecarWriter.self) private var writer
   @Environment(\.scenePhase) private var scenePhase
@@ -54,10 +55,18 @@ struct LibraryView: View {
       isEditing = false
     }
     .onChange(of: scenePhase) {
-      guard scenePhase == .active else { return }
-      // It may have failed while the phone was locked.
-      account.load()
-      sync.start()
+      switch scenePhase {
+      case .active:
+        backgroundSync.appIsBack()
+        // It may have failed while the phone was locked.
+        account.load()
+        sync.start()
+      case .background:
+        BackgroundWork.scheduleRegularSync(backgroundSync)
+        BackgroundWork.syncAfterLeaving(backgroundSync)
+      case .inactive: break
+      @unknown default: break
+      }
     }
   }
 

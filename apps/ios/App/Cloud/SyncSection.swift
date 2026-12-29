@@ -8,6 +8,7 @@ struct SyncSection: View {
   private static let sizes = [500, 1000, 2000, 5000, 10000, 20000]
 
   @Environment(PhotoSync.self) private var sync
+  @Environment(BackgroundSync.self) private var backgroundSync
   @State private var settingError: String?
 
   var body: some View {
@@ -15,11 +16,14 @@ struct SyncSection: View {
       LabeledContent {
         Button("Sync Now") { sync.start() }
           .disabled(sync.isSyncing)
+          .onAppear { backgroundSync.readRuns() }
       } label: {
         Text(sync.summary)
         if let error = sync.error {
           Text(error).foregroundStyle(.red)
           Text(sync.lastSyncText)
+        } else {
+          Text(backgroundSync.summary)
         }
       }
       ForEach(sync.skipped, id: \.name) { skipped in

@@ -12,6 +12,9 @@ test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.github.k
 test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" = false
 # iOS stops the app without it when "Save Image" is chosen in the share sheet.
 plutil -extract NSPhotoLibraryAddUsageDescription raw "$app/Info.plist"
+# iOS stops an app that asks for a background task without this.
+test "$(plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw "$app/Info.plist")" \
+    = io.github.kevinmenden.rohditor.regular-sync
 test -f "$app/Licenses/rust_crates.json"
 
 # Apple wants a reason for each use of these functions, which PrivacyInfo.xcprivacy gives. A new kind
