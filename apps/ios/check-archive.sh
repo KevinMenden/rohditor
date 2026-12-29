@@ -10,6 +10,9 @@ plutil -p "$app/Info.plist" | grep -E 'CFBundle(Identifier|ShortVersionString|Ve
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.github.kevinmenden.rohditorMobile
 # Without it, every build waits in TestFlight until somebody answers a question in the browser.
 test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" = false
+# iOS stops an app that asks for a background task without this.
+test "$(plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw "$app/Info.plist")" \
+    = io.github.kevinmenden.rohditor.regular-sync
 test -f "$app/Licenses/rust_crates.json"
 
 # Apple wants a reason for each use of these functions, which PrivacyInfo.xcprivacy gives. A new kind

@@ -121,6 +121,13 @@ public final class PhotoSync {
     await running?.value
   }
 
+  /// Stop a sync that runs before its next file. What is left waits for the next ``start()``.
+  func stop() {
+    again = false
+    retry?.cancel()
+    current?.cancel()
+  }
+
   /// The user changed photos, and that is saved.
   func photosEdited() {
     photosVersion += 1
