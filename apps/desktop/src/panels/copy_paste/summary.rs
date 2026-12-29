@@ -3,14 +3,11 @@
 use gpui::Context;
 use rohditor_engine::copy_paste::{PasteOutcome, PhotoPaste};
 
-use crate::panels::photo_results::{PhotoResultsDialog, ResultRow};
+use crate::panels::results::{ResultRow, ResultsDialog};
 
-pub fn paste_summary(
-    photos: &[PhotoPaste],
-    cx: &mut Context<PhotoResultsDialog>,
-) -> PhotoResultsDialog {
+pub fn paste_summary(photos: &[PhotoPaste], cx: &mut Context<ResultsDialog>) -> ResultsDialog {
     let rows = photos.iter().map(row).collect();
-    PhotoResultsDialog::new("paste-summary", "Paste result", headline(photos), rows, cx)
+    ResultsDialog::new("paste-summary", "Paste result", headline(photos), rows, cx)
 }
 
 /// The result in one line: how many photos got the settings, and what became of the rest.

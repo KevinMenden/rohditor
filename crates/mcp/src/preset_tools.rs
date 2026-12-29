@@ -87,7 +87,8 @@ pub struct PresetSummary {
     /// plugin's preset pack.
     pub id: String,
     pub name: String,
-    /// The sections the preset sets; it leaves the others alone.
+    /// The sections the preset changes; it leaves the others alone. A preset imported from
+    /// Lightroom can set only some values of a section and leaves the rest of it as it is.
     #[schemars(with = "Vec<String>")]
     pub sections: Vec<RecipeSection>,
     /// Whether auto tone runs on each photo first: it then decides exposure, shadows,
@@ -104,7 +105,7 @@ impl PresetSummary {
         Self {
             id: listed.id.clone(),
             name: listed.preset.name().to_owned(),
-            sections: listed.preset.sections().to_vec(),
+            sections: listed.preset.sections(),
             auto_tone_first: listed.preset.auto_tone(),
             plugin: listed.plugin.clone(),
         }
@@ -173,7 +174,7 @@ impl PhotoServer {
                 Ok((display(&result.edits), applied))
             })?;
             Ok(SettingsApplied {
-                sections: copied.sections().to_vec(),
+                sections: copied.sections(),
                 photos: photos.photos,
             })
         })
@@ -262,7 +263,7 @@ impl PhotoServer {
         Ok(Json(PresetSummary {
             id: preset.name().to_owned(),
             name: preset.name().to_owned(),
-            sections: preset.sections().to_vec(),
+            sections: preset.sections(),
             auto_tone_first: preset.auto_tone(),
             plugin: None,
         }))

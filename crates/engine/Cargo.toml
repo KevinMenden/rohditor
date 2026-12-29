@@ -19,6 +19,7 @@ rohditor-demosaic = { path = "../demosaic" }
 rohditor-edit = { path = "../edit" }
 rohditor-gpu = { path = "../gpu" }
 rohditor-image = { path = "../image" }
+rohditor-lightroom-preset = { path = "../lightroom-preset" }
 rohditor-look = { path = "../look" }
 rohditor-lut = { path = "../lut" }
 rohditor-merge = { path = "../merge" }

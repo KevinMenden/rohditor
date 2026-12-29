@@ -15,7 +15,7 @@ Use the edits of one photo on others: save them as a preset to keep, or copy the
    **Amount** slider. It goes away once you change something else.
 
 You can also apply one to [many photos](presets-for-many-photos.md), and let each set its own
-brightness.
+brightness, or import your [Lightroom presets](lightroom-presets.md).
 
 ## Copy settings to other photos
 

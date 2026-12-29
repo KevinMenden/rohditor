@@ -179,6 +179,11 @@ fn develop_commands() -> Vec<Command> {
             ApplyPresetToSelection,
         ),
         command("develop: save as preset", None, SavePreset),
+        command(
+            "develop: import Lightroom presets (.xmp, .lrtemplate)",
+            None,
+            ImportLightroomPresets,
+        ),
         command("develop: new snapshot", None, NewSnapshot),
         command("develop: choose lens profile", None, ChooseLens),
         command(

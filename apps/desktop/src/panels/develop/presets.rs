@@ -12,14 +12,14 @@ use super::DevelopPanel;
 use super::control::Control;
 use super::preset_form::PresetForm;
 use super::section::section_box;
-use crate::actions::SavePreset;
+use crate::actions::{ImportLightroomPresets, SavePreset};
 use crate::assets::Icon;
 use crate::panels::controls::{
     ControlPanel as _, FocusControls as _, Header, RowState, SectionHeaders as _, SliderRows as _,
 };
 use crate::session::PresetEntry;
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
-use crate::ui::button::command_button;
+use crate::ui::button::{command_button, link};
 use crate::ui::confirm::Confirm;
 use crate::ui::matching;
 use crate::ui::menu::MenuEntry;
@@ -230,6 +230,7 @@ impl DevelopPanel {
             .filter(|_| open)
             .map(|preset| self.preset(preset, cx))
             .collect();
+        let import = link("import-presets", "Import", ImportLightroomPresets, true);
         let save = command_button("save-preset", Icon::Plus, SavePreset, true);
         Some(
             section_box(open)
@@ -239,6 +240,7 @@ impl DevelopPanel {
                         .flex()
                         .items_center()
                         .child(self.title(Header::plain(Control::Presets, "Presets"), cx))
+                        .child(import)
                         .child(save),
                 )
                 .children(notes)

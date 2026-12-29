@@ -13,17 +13,17 @@ use crate::actions::{
     AutoTone, AutoWhiteBalance, CancelTool, ChooseLens, CloseFile, ComparePhotos, CompareWith,
     CopySettings, CreateVirtualCopy, CropTool, DeleteVirtualCopy, EditTool, Export, ExportPhotos,
     ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
-    ImportCameraProfile, ImportLuts, KeystoneGuides, LockCrop, MergePhotos, MoveCursor,
-    NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder, OpenSettings,
-    PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit, RebuildIndex, Redo,
-    RefreshFolders, RemoveFromAlbum, RemoveLut, RescanIndex, ResetAdjustments, ResetCrop,
-    ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments, SearchLibrary,
-    SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom, SetHighlightMethod,
-    SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor, ShowFiles, ShowGallery,
-    SortPhotos, StraightenLine, SwitchComparedPhoto, SyncSettings, TargetTone, TargetToneSliders,
-    ToggleAgentPanel, ToggleBlackAndWhite, ToggleClipping, ToggleComparison, ToggleDevelop,
-    ToggleDiagnostics, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
-    WriteSmartPreviews, WriteSmartPreviewsOf, ZoomToFit,
+    ImportCameraProfile, ImportLightroomPresets, ImportLuts, KeystoneGuides, LockCrop, MergePhotos,
+    MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder,
+    OpenSettings, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit,
+    RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RemoveLut, RescanIndex, ResetAdjustments,
+    ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments,
+    SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom,
+    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor,
+    ShowFiles, ShowGallery, SortPhotos, StraightenLine, SwitchComparedPhoto, SyncSettings,
+    TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleBlackAndWhite, ToggleClipping,
+    ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip,
+    ToggleHdrHeadroom, ToggleLinkedZoom, Undo, WriteSmartPreviews, WriteSmartPreviewsOf, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::controls::FocusControls as _;
@@ -151,6 +151,7 @@ impl Workspace {
             },
             ImportCameraProfile => |session, cx| session.prompt_camera_profile(cx),
             ImportLuts => |session, cx| session.prompt_luts(cx),
+            ImportLightroomPresets => |session, cx| session.prompt_lightroom_presets(cx),
         );
         root.on_action(cx.listener(|this, action: &ResetSection, window, cx| {
             this.develop

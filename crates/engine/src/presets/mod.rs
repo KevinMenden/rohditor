@@ -1,6 +1,7 @@
 //! Named presets: partial recipes saved as files and applied to a photo.
 //!
-//! A preset covers some [`rohditor_edit::RecipeSection`]s. Applying one is a
+//! A preset covers some [`rohditor_edit::RecipeSection`]s, or only single values of
+//! them ([`Covered`]). Applying one is a
 //! pure function from the photo's recipe to a new recipe ([`Preset::apply`]);
 //! the caller records it as one undo step. Presets live in one JSON file each
 //! in a `presets` folder inside the configuration directory the application
@@ -11,11 +12,15 @@
 //! which [`batch`] does in the background, for one photo or for many.
 
 pub mod batch;
+mod covered;
+mod lightroom;
 mod pack;
 mod preset;
 #[cfg(test)]
 mod tests;
 
+pub use covered::Covered;
+pub use lightroom::{ImportedPreset, LightroomImport, RefusedFile};
 pub(crate) use pack::register as register_pack;
 pub use pack::{PackListing, PackPreset};
 pub use preset::{ApplyOptions, Preset, PresetError, with_auto_tone_of};

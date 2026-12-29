@@ -6464,6 +6464,7 @@ dependencies = [
  "rohditor-edit",
  "rohditor-gpu",
  "rohditor-image",
+ "rohditor-lightroom-preset",
  "rohditor-look",
  "rohditor-lut",
  "rohditor-merge",

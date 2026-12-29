@@ -8,14 +8,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rohditor_edit::{EditRecipe, RecipeSection, WhiteBalance};
 
 use super::*;
-use crate::named_files::NamedFileError;
+use crate::named_files::{NamedFile as _, NamedFileError};
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
-struct TestDirectory(PathBuf);
+pub(super) struct TestDirectory(PathBuf);
 
 impl TestDirectory {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let id = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("rohditor-presets-{}-{id}", std::process::id()));
@@ -23,11 +23,11 @@ impl TestDirectory {
         Self(path)
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.0
     }
 
-    fn preset_directory(&self) -> PathBuf {
+    pub(super) fn preset_directory(&self) -> PathBuf {
         self.0.join("presets")
     }
 }
@@ -459,14 +459,22 @@ fn the_store_holds_a_bounded_number_of_presets() {
     let directory = TestDirectory::new();
     let mut store = PresetStore::load(Some(directory.path()));
     let recipe = edited();
-    for index in 0..256 {
-        let preset = Preset::new(&format!("preset {index}"), &recipe, &[RecipeSection::Tone]);
-        store.save(preset.unwrap()).unwrap();
+    let numbered = |index| {
+        let name = format!("preset {index}");
+        Preset::new(&name, &recipe, &[RecipeSection::Tone]).unwrap()
+    };
+    store.save(numbered(0)).unwrap();
+    // Written directly, because saving waits for the disk each time.
+    for index in 1..Preset::MAX_FILES {
+        let path = (directory.preset_directory()).join(format!("preset-{index}.json"));
+        fs::write(path, numbered(index).to_json().unwrap()).unwrap();
     }
+    store.reload();
+    assert_eq!(store.presets().len(), Preset::MAX_FILES);
     let one_more = Preset::new("one more", &recipe, &[RecipeSection::Tone]).unwrap();
     assert!(matches!(
         store.save(one_more),
-        Err(NamedFileError::TooMany(256))
+        Err(NamedFileError::TooMany(Preset::MAX_FILES))
     ));
 }
 
@@ -529,8 +537,6 @@ fn auto_tone_measures_sections_that_are_not_applied_but_never_its_own_values() {
 
 #[test]
 fn the_auto_tone_option_is_stored_and_old_files_load_without_it() {
-    use crate::named_files::NamedFile as _;
-
     let on = warm_look().with_auto_tone(true);
     assert_eq!(Preset::from_json(&on.to_json().unwrap()).unwrap(), on);
 

@@ -62,7 +62,7 @@ impl CopiedSettings {
     }
 
     /// The sections that were copied, in the Edit panel's order.
-    pub fn sections(&self) -> &[RecipeSection] {
+    pub fn sections(&self) -> Vec<RecipeSection> {
         self.preset.sections()
     }
 

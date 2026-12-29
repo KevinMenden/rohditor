@@ -384,6 +384,8 @@ fn other_and_damaged_files_are_refused() {
 
     let print = whole_template_of_type("Print");
     assert_eq!(error(&print), LightroomPresetError::NotAPreset);
+    let profile = whole.replace("\"Normal\"", "\"Look\"");
+    assert_eq!(error(&profile), LightroomPresetError::NotAPreset);
     assert_eq!(
         error("<svg><path d=\"\"/></svg>"),
         LightroomPresetError::NotAPreset
