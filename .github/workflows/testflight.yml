@@ -1,14 +1,21 @@
 name: TestFlight
 
 # Uploads the phone app to TestFlight, which installs it on the iPhones of our testers. Started by
-# hand, and only on `main`. mobile.yml builds and checks the same archive for pull requests.
-# apps/mobile/README.md has the one-time setup at Apple and GitHub.
+# hand, and only on `main`. Both apps are the same app to Apple, so each upload takes the place of the
+# one before, whichever app that was. apps/ios/README.md has the one-time setup at Apple and GitHub.
 #
-# The two jobs are apart so that the App Store Connect key is never on a machine that ran our build,
+# Building and uploading are apart so that the App Store Connect key is never on a machine that ran our build,
 # with all its build scripts and plugins.
 
 on:
   workflow_dispatch:
+    inputs:
+      app:
+        description: Which app to upload
+        type: choice
+        options:
+          - Flutter
+          - Swift
 
 permissions:
   contents: read
@@ -22,8 +29,9 @@ env:
   FLUTTER_MACOS_SHA256: 1a2b7f8d79929ac65234d9e779f88be6f7ef94b1244abd694637c371ed72f8ed
 
 jobs:
-  archive:
-    if: github.ref == 'refs/heads/main'
+  # mobile.yml builds and checks the same archive for pull requests.
+  flutter:
+    if: github.ref == 'refs/heads/main' && inputs.app == 'Flutter'
     runs-on: macos-latest
     defaults:
       run:
@@ -50,16 +58,48 @@ jobs:
         run: ios/check-archive.sh build/ios/archive/Runner.xcarchive
       # As a tar, because artifacts lose symbolic links and permissions.
       - name: Pack the archive
-        run: tar czf Runner.xcarchive.tar.gz -C build/ios/archive Runner.xcarchive
+        run: tar czf archive.tar.gz -C build/ios/archive Runner.xcarchive
       - uses: actions/upload-artifact@v4
         with:
-          name: Runner.xcarchive
-          path: apps/mobile/Runner.xcarchive.tar.gz
+          name: archive
+          path: apps/mobile/archive.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  swift:
+    if: github.ref == 'refs/heads/main' && inputs.app == 'Swift'
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ios-project
+        with:
+          platform: device
+      # The build number as above.
+      - name: Build the archive, unsigned
+        run: |
+          xcodebuild archive -project Rohditor.xcodeproj -scheme Rohditor \
+            -destination "generic/platform=iOS" -archivePath build/Rohditor.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            | xcbeautify --renderer github-actions
+      - name: Check the app in the archive
+        run: ./check-archive.sh build/Rohditor.xcarchive
+      - name: Pack the archive
+        run: tar czf archive.tar.gz -C build Rohditor.xcarchive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive
+          path: apps/ios/archive.tar.gz
           if-no-files-found: error
           retention-days: 7
 
   upload:
-    needs: archive
+    needs: [flutter, swift]
+    # One of the two was skipped.
+    if: github.ref == 'refs/heads/main' && !cancelled() && !failure()
     runs-on: macos-latest
     # Holds the secrets, and gives them to `main` only.
     environment: testflight
@@ -69,15 +109,15 @@ jobs:
       # replace the script that gets the key.
       - uses: actions/download-artifact@v4
         with:
-          name: Runner.xcarchive
+          name: archive
           path: ${{ runner.temp }}/artifact
       - name: Unpack the archive
         working-directory: ${{ runner.temp }}/artifact
-        run: tar xzf Runner.xcarchive.tar.gz Runner.xcarchive
+        run: tar xzf archive.tar.gz
       - name: Sign and upload
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
-        run: apps/mobile/ios/upload-testflight.sh "$RUNNER_TEMP/artifact/Runner.xcarchive"
+        run: apps/ios/upload-testflight.sh "$RUNNER_TEMP"/artifact/*.xcarchive

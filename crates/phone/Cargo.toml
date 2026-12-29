@@ -11,7 +11,7 @@ description = "What the phone apps do with photos: library, rendering, light edi
 # For the Swift app: exports the API with UniFFI.
 uniffi = ["dep:uniffi"]
 # For the program that writes the Swift side of it.
-uniffi-bindgen = ["uniffi", "uniffi/cli"]
+uniffi-bindgen = ["uniffi", "uniffi/cli", "uniffi/cargo-metadata"]
 
 [[bin]]
 name = "uniffi-bindgen"

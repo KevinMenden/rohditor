@@ -1,0 +1,83 @@
+name: iPhone app
+
+# The Swift app (apps/ios). What it uses of Rust is tested by ci.yml and mobile.yml.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "apps/ios/**"
+      - "apps/mobile/integration_test/photos/**"
+      - "crates/phone/**"
+      - "scripts/phone-app-licenses.sh"
+      - ".github/actions/ios-project/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+env:
+  # The Swift version of the Xcode that macos-latest uses.
+  SWIFT_IMAGE: swift:6.4.4-noble
+
+jobs:
+  # All but the screens, which needs no Mac.
+  kit:
+    runs-on: ubuntu-latest
+    # As in mobile.yml, each job has its own group, so that the wait for a Mac holds up nothing else.
+    concurrency:
+      group: ios-kit-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the format of the Swift code
+        run: |
+          git ls-files -z 'apps/ios/*.swift' | xargs -0 docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            "$SWIFT_IMAGE" swift format lint --strict
+      - name: Check that the license page covers the Rust crates in the app
+        run: scripts/phone-app-licenses.sh --check
+      - uses: ./.github/actions/ios-project
+        with:
+          platform: linux
+      - name: Test RohditorKit
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo/apps/ios/RohditorKit "$SWIFT_IMAGE" \
+            swift test -Xlinker -L/repo/apps/ios/build/rust/linux
+
+  # The whole app in the simulator. The only job for a Mac, because GitHub often has only one for us.
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    concurrency:
+      group: ios-simulator-swift-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ios-project
+        with:
+          platform: simulator
+      - name: Build the app and test it in the simulator
+        run: |
+          xcodebuild test -project Rohditor.xcodeproj -scheme Rohditor \
+            -destination "platform=iOS Simulator,name=iPhone 17" \
+            -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
+            | xcbeautify --renderer github-actions
+      - name: Get the screenshots out of the test results
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tests.xcresult" \
+            --output-path "$RUNNER_TEMP/screenshots"
+          # The files have numbers for names, and the manifest knows what they are.
+          cd "$RUNNER_TEMP/screenshots"
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json \
+            | while IFS=$'\t' read -r file name; do mv "$file" "$name"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-app-screenshots
+          path: ${{ runner.temp }}/screenshots

@@ -5,6 +5,8 @@ of a folder and its subfolders with their edits, except rejected ones, and one o
 and share to other apps, with a swipe or the filmstrip to the next. Several can be selected and shared
 together. It syncs them with a folder in OneDrive and its subfolders, also while it is not open.
 
+The Swift app in [`apps/ios`](../ios/README.md) is to replace it on the iPhone. New features go there.
+
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the
 rest of Rohditor.
 
@@ -72,34 +74,7 @@ a free account can use up to 3 devices.
 
 ### TestFlight, without a Mac
 
-`.github/workflows/testflight.yml` builds the app on GitHub's Macs and uploads it to TestFlight, which
-installs it on your iPhone. Start it under
-[Actions > TestFlight > Run workflow](https://github.com/KevinMenden/rohditor/actions/workflows/testflight.yml),
-from `main`. A build stops opening after 90 days, so upload a new one before that.
-
-Set up once, all in the browser:
-
-1. Join the [Apple Developer Program](https://developer.apple.com/programs/enroll/) (99 € a year). Your
-   team id is at developer.apple.com under Membership details.
-2. Register the app's bundle id, `io.github.kevinmenden.rohditorMobile`, under Certificates, Identifiers &
-   Profiles > Identifiers (App IDs, type App, explicit, no capabilities).
-3. In [App Store Connect](https://appstoreconnect.apple.com/apps), add a new iOS app with that bundle id.
-4. In the app's TestFlight tab, create a group under Internal Testing with automatic distribution, and
-   add yourself. Install the TestFlight app on the iPhone.
-5. Under Users and Access > Integrations > App Store Connect API, create a team key with the Admin role.
-   Apple's signing service [reportedly refuses](https://developer.apple.com/forums/thread/698117) other
-   roles. Download the `.p8` file, which works only once. The key can do nearly everything in your account:
-   keep it nowhere but in the next step, and revoke it on the same page if it leaks.
-6. On GitHub, under Settings > Environments, create `testflight`. Under Deployment branches and tags,
-   allow only `main`. Then add these environment secrets (not repository secrets, which every workflow
-   can read):
-
-   | Secret | Value |
-   | --- | --- |
-   | `APPLE_TEAM_ID` | the team id of step 1 |
-   | `ASC_KEY_ID` | the key's id |
-   | `ASC_ISSUER_ID` | the issuer id above the list of keys |
-   | `ASC_API_KEY_P8` | the whole text of the `.p8` file |
+See the [README of the Swift app](../ios/README.md#testflight-without-a-mac), and choose `Flutter`.
 
 ## Photos to look at
 

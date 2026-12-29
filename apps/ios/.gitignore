@@ -1,0 +1,10 @@
+# Written by build-rust.sh.
+/RohditorKit/Sources/RohditorPhone/
+/RohditorKit/Sources/RohditorPhoneFFI/RohditorPhoneFFI.h
+/build/
+
+# Written by XcodeGen from project.yml.
+/Rohditor.xcodeproj/
+
+.build/
+Local.xcconfig

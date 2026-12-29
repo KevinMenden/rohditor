@@ -224,6 +224,9 @@ pub fn list_cloud_folder(
     )?)
 }
 
+/// Prepare one sync, as [`phone::CloudSync::new`]. `access_token` is asked before every request, also
+/// by [`list_cloud_folder`]. It returns null when the user has to sign in, and throws when it cannot get
+/// a token for now.
 pub fn prepare_cloud_sync(
     settings: CloudSyncSettings,
     access_token: impl Fn() -> DartFnFuture<anyhow::Result<Option<String>>> + Send + Sync + 'static,

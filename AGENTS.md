@@ -44,14 +44,16 @@ A frontend can enter the stack at any level; each level only depends on the ones
    `crates/phone` (`rohditor-phone`) is what the phone app needs on top of 1 and 2: folders,
    thumbnails, the open photo with undo, sharing and cloud sync. It knows no
    UI and no app. Its feature `uniffi` exports it to Swift.
-4. **Apps** (`apps/cli`, `apps/desktop`, `apps/mobile`): rendering, widgets, and toolkit glue only. The desktop
+4. **Apps** (`apps/cli`, `apps/desktop`, `apps/ios`, `apps/mobile`): rendering, widgets, and toolkit glue only. The desktop
    app is built on GPUI from crates.io, pinned exactly (`=0.3.0`); its wgpu renderer
    (`gpui_renderer_wgpu`, same version) is vendored in `apps/desktop/vendor` with local changes
    marked `ROHDITOR`, and it must not hold GPUI's wgpu instance or device strongly past GPUI's
    shutdown. A GPUI bump re-vendors the renderer and reads GPUI's `RELEASE_NOTES.md`.
-   `apps/mobile` is the **Phone app**: Flutter (Dart) for the UI, and the Rust crate
-   `rohditor-mobile` in `apps/mobile/rust`, a thin bridge from `rohditor-phone` to Dart through
-   `flutter_rust_bridge`. Both use only crates without RawTherapee or darktable derived code, so never
+   The **Phone app** exists twice. `apps/ios` is the one for the iPhone, in Swift and SwiftUI, with
+   everything but its screens in the Swift package `RohditorKit` there; UniFFI connects it to
+   `rohditor-phone`. `apps/mobile` is the older one in Flutter (Dart), which stays for Android and gets
+   no new features; its Rust crate `rohditor-mobile` in `apps/mobile/rust` is a thin bridge from
+   `rohditor-phone` to Dart through `flutter_rust_bridge`. Both use only crates without RawTherapee or darktable derived code, so never
    `raw`, `demosaic`, `highlight`, `optics`, `gpu` or `engine`. `rohditor-phone` uses `rohditor-core`
    without its default `raw` feature, which leaves those crates out.
 
@@ -114,7 +116,7 @@ the rest. Name the branch after the issue, starting with its number: `<N>-<short
 
 ## Rules
 
-- The phone app (`apps/mobile`) and the crates it uses are MPL-2.0; the rest is GPL-3.0-or-later
+- The phone app (`apps/ios` and `apps/mobile`) and the crates it uses are MPL-2.0; the rest is GPL-3.0-or-later
   (see the License section of the README). Never copy, port or move GPL code (RawTherapee,
   darktable, or our own GPL crates) into an MPL-2.0 directory. A crate the phone app starts to use
   needs `license = "MPL-2.0"`, a `LICENSE` file like the others, a mention in the README, and the

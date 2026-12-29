@@ -1,0 +1,9 @@
+# How UniFFI writes the Swift side of the API (apps/ios/build-rust.sh).
+[bindings.swift]
+module_name = "RohditorPhone"
+ffi_module_name = "RohditorPhoneFFI"
+# The one in apps/ios also says which library to link.
+generate_module_map = false
+generate_immutable_records = true
+# The app says what an error looks like to the user.
+omit_localized_error_conformance = true

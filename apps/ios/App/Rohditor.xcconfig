@@ -1,0 +1,5 @@
+// The same as of the Flutter app, so that iOS takes this app for an update of it.
+PRODUCT_BUNDLE_IDENTIFIER = io.github.kevinmenden.rohditorMobile
+
+// Your own signing team and bundle id, not checked in (README.md).
+#include? "../Local.xcconfig"
