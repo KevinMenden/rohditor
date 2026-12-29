@@ -27,6 +27,8 @@ These parts are left out, and the list names them for each preset:
 - White balance, crop and lens corrections
 - Sharpening and noise reduction
 - The brightness and balance of color grading
+- Point color and lens blur
+- The tone sliders from before 2012, and tone curves that go down
 
 A preset that has nothing else is not imported.
 
