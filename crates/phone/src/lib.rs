@@ -1,8 +1,8 @@
 //! What the phone apps do with photos: the library, rendering, light edits, sharing and sync.
 //!
 //! [`api`] is all that the apps see. The Flutter app calls it through the bridge in `apps/mobile/rust`,
-//! and a Swift app can through UniFFI, which generates Swift code from the annotations that the
-//! feature `uniffi` turns on.
+//! and the Swift app through UniFFI, which generates Swift code from the annotations that the
+//! feature `uniffi` turns on (`apps/ios/README.md`).
 
 mod adjustments;
 pub mod api;

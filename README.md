@@ -177,7 +177,7 @@ Rohditor builds on the work of the open-source photography and Rust communities.
 
 Rohditor is licensed under the GNU General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE).
 
-The phone app (`apps/mobile`) and the crates it shares with the desktop app are licensed under the Mozilla Public License 2.0 instead. See [LICENSE-MPL-2.0](LICENSE-MPL-2.0). Each of these directories has its own `LICENSE` file that says so: `camera-profile`, `cloud`, `color`, `core`, `detail`, `edit`, `image`, `lut`, `mask`, `neural`, `phone`, `plugin`, `retouch`, `sidecar` and `smartpreview` in `crates/`. The desktop app and the command line combine them with GPL code, so those programs as a whole are under the GPL.
+The phone app (`apps/ios` and `apps/mobile`) and the crates it shares with the desktop app are licensed under the Mozilla Public License 2.0 instead. See [LICENSE-MPL-2.0](LICENSE-MPL-2.0). Each of these directories has its own `LICENSE` file that says so: `camera-profile`, `cloud`, `color`, `core`, `detail`, `edit`, `image`, `lut`, `mask`, `neural`, `phone`, `plugin`, `retouch`, `sidecar` and `smartpreview` in `crates/`. The desktop app and the command line combine them with GPL code, so those programs as a whole are under the GPL.
 
 The plugin interface (`wit/`) and the plugin SDK (`sdk/`) are licensed under MIT or Apache 2.0. See [Compatibility and licensing](docs/plugins/compatibility-and-licensing.md) for plugin authors.
 

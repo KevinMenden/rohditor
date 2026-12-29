@@ -1,5 +1,6 @@
 #!/bin/bash
-# Signs an unsigned archive and uploads it to TestFlight. Usage: upload-testflight.sh <Runner.xcarchive>
+# Signs an unsigned archive and uploads it to TestFlight. Usage: upload-testflight.sh <archive>
+# For the Swift app and the Flutter app, which are the same app to Apple.
 #
 # Apple holds the certificate and makes the provisioning profile ("cloud signing"), so all this needs
 # is an App Store Connect API key, in APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_API_KEY_P8 (the
@@ -9,7 +10,7 @@ set -euo pipefail
 archive=$1
 for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_API_KEY_P8; do
     if [[ -z "${!name:-}" ]]; then
-        echo "error: $name is not set (apps/mobile/README.md says where it comes from)" >&2
+        echo "error: $name is not set (apps/ios/README.md says where it comes from)" >&2
         exit 1
     fi
 done
@@ -46,7 +47,7 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$work/export" \
 # OneDrive sign-in in the Keychain.
 ipa=("$work"/export/*.ipa)
 unzip -q "${ipa[0]}" -d "$work/ipa"
-codesign --display --entitlements - --xml "$work/ipa/Payload/Runner.app" > "$work/entitlements.plist"
+codesign --display --entitlements - --xml "$work"/ipa/Payload/*.app > "$work/entitlements.plist"
 plutil -p "$work/entitlements.plist"
 grep -q '<key>application-identifier</key>' "$work/entitlements.plist"
 

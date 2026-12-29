@@ -1,12 +1,13 @@
 name: CI
 
 # A branch is checked once it has a pull request. Changes that no Rust code or check reads are
-# skipped (the user guide has its own workflow, docs.yml).
+# skipped (the user guide and the Swift app have their own workflows, docs.yml and ios.yml).
 on:
   push:
     branches: [main]
     paths-ignore: &no-code
       - "*.md"
+      - "apps/ios/**"
       - "docs/**"
       - "ml/**"
   pull_request:

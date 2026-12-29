@@ -1,0 +1,46 @@
+name: Xcode project of the Swift app
+description: Builds the Rust library of apps/ios, or takes it from the cache, and writes the Xcode project.
+
+inputs:
+  platform:
+    description: What apps/ios/build-rust.sh builds for. No Xcode project is written for `linux`.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: rust
+      with:
+        path: |
+          apps/ios/build/rust
+          apps/ios/RohditorKit/Sources/RohditorPhone
+          apps/ios/RohditorKit/Sources/RohditorPhoneFFI/RohditorPhoneFFI.h
+        key: ios-rust-v1-${{ inputs.platform }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', 'apps/ios/build-rust.sh') }}
+    - name: Build the Rust library
+      if: steps.rust.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        CARGO_INCREMENTAL: 0
+      run: |
+        version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+        rustup toolchain install "$version" --profile minimal
+        case "$PLATFORM" in
+          device) rustup target add aarch64-apple-ios --toolchain "$version" ;;
+          simulator) rustup target add aarch64-apple-ios-sim --toolchain "$version" ;;
+        esac
+        apps/ios/build-rust.sh "$PLATFORM"
+    - name: Write the Xcode project
+      if: inputs.platform != 'linux'
+      shell: bash
+      env:
+        XCODEGEN_VERSION: 2.49.1
+        XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSL -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+        echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 --check
+        unzip -q xcodegen.zip
+        cd "$GITHUB_WORKSPACE/apps/ios"
+        "$RUNNER_TEMP/xcodegen/bin/xcodegen"

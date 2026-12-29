@@ -1,0 +1,93 @@
+# The Xcode project, which XcodeGen writes: `xcodegen` in this folder (README.md).
+name: Rohditor
+
+options:
+  minimumXcodeGenVersion: 2.49.1
+  deploymentTarget:
+    iOS: "26.0"
+  defaultConfig: Release
+
+configFiles:
+  Debug: App/Rohditor.xcconfig
+  Release: App/Rohditor.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    # The app is about its screens, so its code runs on the main thread unless it says otherwise.
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: "1"
+    # The Rust library is built for Apple Silicon simulators only.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    # Where build-rust.sh puts it.
+    "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/build/rust/device
+    "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/build/rust/simulator
+
+packages:
+  RohditorKit:
+    path: RohditorKit
+
+targets:
+  Rohditor:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Info.plist, Rohditor.xcconfig, Resources/Licenses]
+      # As a folder, because its files keep their names.
+      - path: App/Resources/Licenses
+        type: folder
+    dependencies:
+      - package: RohditorKit
+    settings:
+      base:
+        INFOPLIST_FILE: App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Colors are in App/Look.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+
+  AppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: AppTests
+    dependencies:
+      - target: Rohditor
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.kevinmenden.rohditorMobile.tests
+
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+      # The sample photos of the Flutter app.
+      - path: ../mobile/integration_test/photos
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Rohditor
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.kevinmenden.rohditorMobile.uitests
+        # XCTest's own classes are not tied to the main thread.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+
+schemes:
+  Rohditor:
+    build:
+      targets:
+        Rohditor: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [AppTests, UITests]
+    archive:
+      config: Release

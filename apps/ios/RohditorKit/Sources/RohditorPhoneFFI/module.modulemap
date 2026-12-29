@@ -1,0 +1,5 @@
+module RohditorPhoneFFI [system] {
+    header "RohditorPhoneFFI.h"
+    link "rohditor_phone"
+    export *
+}
