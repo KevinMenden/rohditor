@@ -31,6 +31,8 @@ if cargo tree --locked --target all --edges normal --prefix none --package rohdi
     exit 1
 fi
 assert_no_dependencies rohditor-lut 'rohditor-(core|image|demosaic|edit|gpu|raw|engine|app-dirs|cli|desktop|mobile|highlight|optics|color|look|mask|detail|catalog)'
+# Converts files to recipe values; how presets are stored is the engine's.
+assert_no_dependencies rohditor-lightroom-preset 'rohditor-(core|demosaic|gpu|raw|engine|app-dirs|cli|desktop|mobile|highlight|optics|look|detail|catalog)'
 assert_no_dependencies rohditor-look 'rohditor-(core|demosaic|gpu|raw|engine|cli|desktop)'
 assert_no_dependencies rohditor-optics 'rohditor-(core|gpu|engine|cli|desktop)'
 assert_no_dependencies rohditor-raw 'rohditor-(core|demosaic|edit|gpu|engine|cli|desktop)'

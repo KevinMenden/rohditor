@@ -24,6 +24,16 @@ derived files carry the upstream notices at the top.
 Both are distributed with Rohditor under the GNU General Public License,
 version 3 or later (see `LICENSE`).
 
+## Lightroom conversion formulas (darktable, RawTherapee)
+
+`crates/lightroom-preset` converts Lightroom presets. Two of its formulas are ports of
+GPL-3.0-or-later code from darktable `src/develop/lightroom.c`, Copyright (C) 2013-2026
+darktable developers (<https://github.com/darktable-org/darktable>): the curve set with four
+sliders (`src/convert/parametric.rs`), which follows RawTherapee's `rtengine/diagonalcurves.cc`
+(<https://github.com/RawTherapee/RawTherapee>), and the strength of a darkening vignette
+(`src/convert/effects.rs`). They are distributed under the GNU General Public License, version 3
+or later (see `LICENSE`).
+
 ## rawler 0.7.2
 
 Rohditor decodes camera RAW files with the `rawler` crate, version 0.7.2, from
