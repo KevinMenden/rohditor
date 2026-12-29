@@ -1,7 +1,7 @@
 //! What the phone apps call.
 //!
 //! Everything that reads files, renders or uses the network blocks until it is done, so the apps call it on
-//! a thread of their own. What is quick enough for the thread of the UI says so.
+//! a thread of their own. Functions marked "Quick" may run on the thread of the UI.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +15,7 @@ pub use crate::open_photo::OpenPhoto;
 use crate::thumbnail::KeptThumbnails;
 use crate::{cloud_folders, folder, library, share, thumbnail};
 
-/// The Rohditor version the Rust library was built from.
+/// The Rohditor version the Rust library was built from. Quick.
 #[cfg_attr(feature = "uniffi", uniffi::export)]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
@@ -362,7 +362,7 @@ impl CloudSync {
         Self::with_storage(Arc::new(storage), settings)
     }
 
-    /// The folder on the phone with the synced photos, which the first sync creates.
+    /// The folder on the phone with the synced photos, which the first sync creates. Quick.
     pub fn folder(&self) -> String {
         self.photo_folder().to_string_lossy().into_owned()
     }
@@ -381,19 +381,20 @@ impl CloudSync {
     }
 
     /// Stop before the next file, also if [`Self::run`] has not started yet. It cannot be started
-    /// again: prepare a new one.
+    /// again: prepare a new one. Quick.
     pub fn cancel(&self) {
         self.request_cancel();
     }
 
     /// The folder that the user looks at, by its path in [`Self::folder`], or none. Its smart previews are
     /// downloaded before the others and in place of those of other folders. It can change during a sync.
+    /// Quick.
     pub fn set_open_folder(&self, path: Option<String>) {
         self.open(path);
     }
 
     /// The paths of all smart previews in the cloud, once a sync has found new ones. The
-    /// [`SyncStatus`] has them too, but only changes at the end of a sync.
+    /// [`SyncStatus`] has them too, but only changes at the end of a sync. Quick.
     pub fn previews_in_cloud(&self) -> Option<Vec<String>> {
         self.known_previews()
     }
@@ -415,12 +416,12 @@ pub fn open_photo(raw_file: String, copy: Option<u32>) -> Result<Arc<OpenPhoto>,
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]
 impl OpenPhoto {
-    /// Width of the upright, cropped photo at the largest size it can be rendered in.
+    /// Width of the upright, cropped photo at the largest size it can be rendered in. Quick.
     pub fn width(&self) -> u32 {
         self.dimensions().0
     }
 
-    /// Height of the upright, cropped photo at the largest size it can be rendered in.
+    /// Height of the upright, cropped photo at the largest size it can be rendered in. Quick.
     pub fn height(&self) -> u32 {
         self.dimensions().1
     }
@@ -444,12 +445,13 @@ impl OpenPhoto {
             .map_err(PhoneError::new)
     }
 
-    /// Why the photo cannot be edited, if it cannot. All changes below then do nothing.
+    /// Why the photo cannot be edited, if it cannot. All changes below then do nothing. Quick.
     pub fn edit_lock(&self) -> Option<EditLock> {
         self.lock_reason()
     }
 
     /// The name of the LUT of the edit if it is not on the phone. The photo is then shown without it.
+    /// Quick.
     pub fn missing_lut(&self) -> Option<String> {
         self.missing_lut_name().map(str::to_owned)
     }
@@ -469,35 +471,38 @@ impl OpenPhoto {
         self.differs_from_disk()
     }
 
-    /// What the edit controls show. Ask again after every change.
+    /// What the edit controls show. Ask again after every change. Quick.
     pub fn edit_state(&self) -> EditState {
         self.current_edit_state()
     }
 
     /// Set an adjustment to `value` while the dial is dragged. [`Self::finish_drag`] ends the drag, which
-    /// is one undo step.
+    /// is one undo step. Quick.
     pub fn drag_adjustment(&self, adjustment: Adjustment, value: f64) {
         self.drag(adjustment, value);
     }
 
+    /// Quick.
     pub fn finish_drag(&self) {
         self.change(|history, _| history.finish_drag());
     }
 
-    /// Put one adjustment back to what it is on an unedited photo.
+    /// Put one adjustment back to what it is on an unedited photo. Quick.
     pub fn reset_adjustment(&self, adjustment: Adjustment) {
         self.reset(&[adjustment]);
     }
 
-    /// Put all adjustments back. Edits that the phone has no controls for stay.
+    /// Put all adjustments back. Edits that the phone has no controls for stay. Quick.
     pub fn reset_adjustments(&self) {
         self.reset(&Adjustment::ALL);
     }
 
+    /// Quick.
     pub fn undo(&self) {
         self.change(|history, _| history.undo());
     }
 
+    /// Quick.
     pub fn redo(&self) {
         self.change(|history, _| history.redo());
     }
