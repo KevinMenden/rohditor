@@ -6,14 +6,17 @@ import Testing
 @testable import Rohditor
 
 struct RenderedPhotoTests {
+  private func photo(_ rgba: Data) -> RenderedPhoto {
+    RenderedPhoto(width: 3, height: 2, rgba: rgba, renderMicros: 0)
+  }
+
   @Test func becomesAnImageWithTheSamePixels() throws {
     // Red, green and blue next to each other, then white, black and gray.
     let rgba: [UInt8] = [
       255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255,
       255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255,
     ]
-    let photo = RenderedPhoto(width: 3, height: 2, rgba: Data(rgba))
-    let image = try #require(photo.cgImage)
+    let image = try #require(photo(Data(rgba)).cgImage)
     #expect(image.width == 3)
     #expect(image.height == 2)
     let pixels = try #require(image.dataProvider?.data)
@@ -21,6 +24,6 @@ struct RenderedPhotoTests {
   }
 
   @Test func isNoImageWithoutAllPixels() {
-    #expect(RenderedPhoto(width: 3, height: 2, rgba: Data(count: 23)).cgImage == nil)
+    #expect(photo(Data(count: 23)).cgImage == nil)
   }
 }

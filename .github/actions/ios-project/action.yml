@@ -9,7 +9,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v4
+    - uses: actions/cache/restore@v4
       id: rust
       with:
         path: |
@@ -31,6 +31,15 @@ runs:
           simulator) rustup target add aarch64-apple-ios-sim --toolchain "$version" ;;
         esac
         apps/ios/build-rust.sh "$PLATFORM"
+    # At once, so that it is kept when a test fails.
+    - uses: actions/cache/save@v4
+      if: steps.rust.outputs.cache-hit != 'true'
+      with:
+        path: |
+          apps/ios/build/rust
+          apps/ios/RohditorKit/Sources/RohditorPhone
+          apps/ios/RohditorKit/Sources/RohditorPhoneFFI/RohditorPhoneFFI.h
+        key: ${{ steps.rust.outputs.cache-primary-key }}
     - name: Write the Xcode project
       if: inputs.platform != 'linux'
       shell: bash
