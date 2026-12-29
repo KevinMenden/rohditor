@@ -149,7 +149,12 @@ struct FolderPage: View {
 
   private var emptyText: String {
     if folder != nil { return "There are no photos in this folder any more." }
-    if account.folder == nil { return "Choose your OneDrive folder with the cloud button." }
+    if account.folder == nil {
+      return """
+        Choose your OneDrive folder with the cloud button, or copy smart previews (.rohsmart) and \
+        sidecars (.rohdit) from a computer into the folder “photos” of this app.
+        """
+    }
     if sync.isSyncing { return "Getting your photos…" }
     return sync.error
       ?? """

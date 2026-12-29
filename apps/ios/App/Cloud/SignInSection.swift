@@ -18,7 +18,7 @@ struct SignInSection: View {
         Text(
           """
           Sign in to your personal Microsoft account and choose the folder that holds your photos. \
-          Your edits are synced with it while the app is open.
+          Your edits are synced with it while the app is open, and now and then while it is not.
           """
         )
         .foregroundStyle(Look.secondaryText)
