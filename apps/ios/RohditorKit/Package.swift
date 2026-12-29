@@ -7,7 +7,7 @@ let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
 
 let package = Package(
   name: "RohditorKit",
-  platforms: [.iOS(.v26)],
+  platforms: [.iOS(.v26), .macOS(.v26)],
   products: [.library(name: "RohditorKit", targets: ["RohditorKit", "RohditorPhone"])],
   targets: [
     // The Rust library. `build-rust.sh` writes the header and the Swift code around it.

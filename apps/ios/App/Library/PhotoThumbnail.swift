@@ -40,7 +40,11 @@ struct PhotoThumbnail<Empty: View>: View {
       image = await ThumbnailImages.image(at: path)
     }
     do {
-      guard let path = try await thumbnails.path(of: photo) else { return }
+      guard let path = try await thumbnails.path(of: photo) else {
+        // Without a smart preview, the status of the photo says what is wrong.
+        isDamaged = false
+        return
+      }
       image = await ThumbnailImages.image(at: path)
       isDamaged = false
     } catch is CancellationError {
