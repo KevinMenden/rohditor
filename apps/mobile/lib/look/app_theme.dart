@@ -25,10 +25,9 @@ abstract final class AppColors {
 Duration motion(BuildContext context) =>
     reducesMotion(context) ? Duration.zero : const Duration(milliseconds: 240);
 
-/// Whether the phone is set to reduce motion. There are two flags for it.
+/// Whether the phone is set to reduce motion.
 bool reducesMotion(BuildContext context) =>
-    MediaQuery.disableAnimationsOf(context) ||
-    MediaQuery.reduceMotionOf(context);
+    MediaQuery.disableAnimationsOf(context);
 
 const motionCurve = Curves.easeOutCubic;
 

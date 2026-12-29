@@ -178,7 +178,7 @@ void main() {
 
   testWidgets('it fades where motion is reduced', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(reduceMotion: true);
+        const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await library(tester);
     await tester.tap(tile(1));
