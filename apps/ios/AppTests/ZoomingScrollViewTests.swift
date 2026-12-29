@@ -29,6 +29,7 @@ struct ZoomingScrollViewTests {
     _ = view.show(first, aspectRatio: 1.5)
     place(300, 600)
     view.zoomScale = 2
+    view.layoutIfNeeded()
     let frame = view.photo.frame
     #expect(!view.show(first, aspectRatio: 1.5))
     // Its height is rounded.
