@@ -35,6 +35,11 @@ impl Settings {
         self.0.get(key)
     }
 
+    /// The settings nested under `key`.
+    pub fn table(&self, key: &str) -> Option<Self> {
+        self.get(key)?.table().cloned().map(Self)
+    }
+
     pub fn text(&self, key: &str) -> Option<&str> {
         self.get(key)?.text()
     }

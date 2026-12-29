@@ -1,6 +1,6 @@
 //! Saturation, the color mixer, black and white, and color grading.
 
-use rohditor_edit::{GradingTint, GradingTones, HSL_CHANNEL_COUNT, Parameter, RecipeSection};
+use rohditor_edit::{GradingTint, GradingTones, HSL_CHANNEL_COUNT, Parameter};
 
 use super::Draft;
 use crate::factors;
@@ -52,18 +52,21 @@ fn color_mixer(settings: &Settings, draft: &mut Draft) {
     }
 }
 
-/// The switch and the mixer. The switch is no [`Parameter`], so a preset that has it sets the
-/// whole section.
 fn black_and_white(settings: &Settings, draft: &mut Draft) {
     let treatment = settings.text("Treatment").and_then(|name| match name {
         "Black & White" => Some(true),
         "Color" => Some(false),
         _ => None,
     });
-    if let Some(gray) = settings.switch("ConvertToGrayscale").or(treatment) {
-        draft.recipe.color.black_and_white.enabled = gray;
-        draft.sections.push(RecipeSection::BlackAndWhite);
-    }
+    // The Adobe Monochrome profile can be all that says it.
+    let of_the_profile = || {
+        let profile = settings.table("Look")?.table("Parameters")?;
+        profile.switch("ConvertToGrayscale").filter(|gray| *gray)
+    };
+    draft.black_and_white = (settings.switch("ConvertToGrayscale"))
+        .or(treatment)
+        .or_else(of_the_profile);
+    draft.recipe.color.black_and_white.enabled = draft.black_and_white == Some(true);
     if settings.group_on("EnableGrayscaleMix") {
         for (channel, color) in COLORS.into_iter().enumerate() {
             draft.slide(

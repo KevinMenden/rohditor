@@ -58,6 +58,10 @@ pub struct LightroomPreset {
     pub sections: Vec<RecipeSection>,
     /// The single values it sets. The rest of their sections is to be left as it is in the photo.
     pub parameters: Vec<Parameter>,
+    /// Black and white mode on or off, `None` if the preset does not say. The recipe has the same
+    /// switch; it is apart because it is no [`Parameter`], and its section would also reset the
+    /// photo's mixer.
+    pub black_and_white: Option<bool>,
     /// Whether Lightroom would run its automatic tone.
     pub auto_tone: bool,
     /// What the file sets and `recipe` does not have, in the order of [`LeftOut`].

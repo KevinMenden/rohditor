@@ -136,41 +136,41 @@ fn camera_calibration(settings: &Settings) -> bool {
         ])
 }
 
-fn look(settings: &Settings) -> Option<Settings> {
-    Some(Settings(settings.get("Look")?.table()?.clone()))
+/// Whether `name` is a profile Lightroom starts with. "ACR 4.4" and the like are the old ones.
+fn is_standard_profile(name: &str) -> bool {
+    let known = [
+        "",
+        "Embedded",
+        "Adobe Standard",
+        "Adobe Color",
+        "Adobe Monochrome",
+    ];
+    known.contains(&name) || name.starts_with("ACR ")
 }
 
 fn camera_profile(settings: &Settings) -> bool {
-    // The profiles Lightroom starts with: "ACR 4.4" and the like are the old ones.
-    let standard = |name: &str| {
-        let known = [
-            "",
-            "Embedded",
-            "Adobe Standard",
-            "Adobe Color",
-            "Adobe Monochrome",
-        ];
-        known.contains(&name) || name.starts_with("ACR ")
-    };
-    let look = look(settings);
+    let look = settings.table("Look");
     [
         settings.text("CameraProfile"),
         look.as_ref().and_then(|look| look.text("Name")),
     ]
     .into_iter()
     .flatten()
-    .any(|name| !standard(name))
+    .any(|name| !is_standard_profile(name))
 }
 
+/// The standard profiles are looks with a table too, which is no loss worth a word.
 fn stored_look(settings: &Settings) -> bool {
-    const TABLES: [&str; 2] = ["RGBTable", "LookTable"];
-    let holds_table =
-        |settings: &Settings| TABLES.iter().any(|table| settings.get(table).is_some());
+    let holds_table = |settings: &Settings| {
+        ["RGBTable", "LookTable"]
+            .iter()
+            .any(|key| settings.get(key).is_some())
+    };
     holds_table(settings)
-        || look(settings).is_some_and(|look| {
-            let parameters = look.get("Parameters").and_then(Value::table).cloned();
-            holds_table(&look)
-                || parameters.is_some_and(|parameters| holds_table(&Settings(parameters)))
+        || settings.table("Look").is_some_and(|look| {
+            !(look.text("Name")).is_some_and(is_standard_profile)
+                && (holds_table(&look)
+                    || look.table("Parameters").as_ref().is_some_and(holds_table))
         })
 }
 
@@ -232,8 +232,7 @@ fn lens_corrections(settings: &Settings) -> bool {
 }
 
 fn lens_blur(settings: &Settings) -> bool {
-    (settings.get("LensBlur").and_then(Value::table))
-        .is_some_and(|blur| Settings(blur.clone()).switch("Active") == Some(true))
+    (settings.table("LensBlur")).is_some_and(|blur| blur.switch("Active") == Some(true))
 }
 
 fn crop_and_perspective(settings: &Settings) -> bool {

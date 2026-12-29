@@ -48,7 +48,11 @@ fn read(text: &str) -> LightroomPreset {
 /// `photo` with everything the preset covers.
 fn applied(preset: &LightroomPreset, photo: &EditRecipe) -> EditRecipe {
     let next = copy_sections(photo, &preset.recipe, &preset.sections);
-    copy_parameters(&next, &preset.recipe, photo, &preset.parameters)
+    let mut next = copy_parameters(&next, &preset.recipe, photo, &preset.parameters);
+    if let Some(gray) = preset.black_and_white {
+        next.color.black_and_white.enabled = gray;
+    }
+    next
 }
 
 fn assert_close(actual: f32, expected: f32) {
@@ -207,7 +211,7 @@ fn black_and_white_brings_its_mixer() {
     let expected = |preset: &LightroomPreset| {
         assert!(preset.recipe.color.black_and_white.enabled);
         assert_close(preset.recipe.color.black_and_white.mixer[5], -0.42);
-        assert_eq!(preset.sections, [RecipeSection::BlackAndWhite]);
+        assert_eq!(preset.black_and_white, Some(true));
     };
     expected(&read(&lrtemplate(
         "ConvertToGrayscale = true, GrayMixerBlue = -60",
@@ -220,7 +224,19 @@ fn black_and_white_brings_its_mixer() {
     let color = read(&lrtemplate("ConvertToGrayscale = false, Vibrance = 5"));
     let mut photo = EditRecipe::default();
     photo.color.black_and_white.enabled = true;
-    assert!(!applied(&color, &photo).color.black_and_white.enabled);
+    photo.color.black_and_white.mixer[2] = 0.3;
+    let switched_off = applied(&color, &photo).color.black_and_white;
+    assert!(!switched_off.enabled);
+    assert_eq!(switched_off.mixer[2], 0.3);
+
+    let profile = read(&xmp(
+        r#"crs:Vibrance="5""#,
+        r#"<crs:Look><rdf:Description crs:Name="Adobe Monochrome"><crs:Parameters>
+             <rdf:Description crs:ConvertToGrayscale="True" crs:LookTable="CD34"/>
+           </crs:Parameters></rdf:Description></crs:Look>"#,
+    ));
+    assert_eq!(profile.black_and_white, Some(true));
+    assert_eq!(profile.left_out, []);
 }
 
 #[test]
@@ -322,7 +338,9 @@ fn starting_values_of_lightroom_are_not_reported() {
         r#"crs:Vibrance="10" crs:Sharpness="40" crs:ColorNoiseReduction="25" crs:RedHue="0"
            crs:ColorGradeBlending="75" crs:WhiteBalance="As Shot" crs:PerspectiveScale="100"
            crs:CameraProfile="Adobe Standard""#,
-        r#"<crs:Look><rdf:Description crs:Name="Adobe Color"/></crs:Look>
+        r#"<crs:Look><rdf:Description crs:Name="Adobe Color"><crs:Parameters>
+             <rdf:Description crs:ConvertToGrayscale="False" crs:LookTable="AB12"/>
+           </crs:Parameters></rdf:Description></crs:Look>
            <crs:GradientBasedCorrections><rdf:Seq/></crs:GradientBasedCorrections>"#,
     ));
     assert_eq!(preset.left_out, []);

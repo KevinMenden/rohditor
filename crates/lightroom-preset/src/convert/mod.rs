@@ -18,6 +18,7 @@ struct Draft {
     defaults: EditRecipe,
     sections: Vec<RecipeSection>,
     parameters: Vec<Parameter>,
+    black_and_white: Option<bool>,
     left_out: Vec<LeftOut>,
 }
 
@@ -46,6 +47,7 @@ pub(crate) fn convert(file: PresetFile) -> Result<LightroomPreset, LightroomPres
         defaults: EditRecipe::default(),
         sections: Vec::new(),
         parameters: Vec::new(),
+        black_and_white: None,
         left_out: left_out::find(settings),
     };
     tone::convert(settings, &mut draft);
@@ -57,7 +59,9 @@ pub(crate) fn convert(file: PresetFile) -> Result<LightroomPreset, LightroomPres
     let mut left_out = draft.left_out;
     left_out.sort_unstable();
     left_out.dedup();
-    let covers_something = !draft.sections.is_empty() || !draft.parameters.is_empty();
+    let covers_something = !draft.sections.is_empty()
+        || !draft.parameters.is_empty()
+        || draft.black_and_white.is_some();
     // A preset that puts everything back to neutral is one too, unless it is only neutral
     // because the rest was left out.
     let changes_something = auto_tone || draft.recipe != draft.defaults;
@@ -69,6 +73,7 @@ pub(crate) fn convert(file: PresetFile) -> Result<LightroomPreset, LightroomPres
         recipe: draft.recipe,
         sections: draft.sections,
         parameters: draft.parameters,
+        black_and_white: draft.black_and_white,
         auto_tone,
         left_out,
     })
