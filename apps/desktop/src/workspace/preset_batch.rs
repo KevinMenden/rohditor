@@ -7,7 +7,7 @@ use rohditor_sidecar::PhotoId;
 use super::Workspace;
 use crate::assets::Icon;
 use crate::panels::develop::preset_list;
-use crate::panels::photo_results::{PhotoResultsDialog, ResultRow};
+use crate::panels::results::{ResultRow, ResultsDialog};
 use crate::session::{PhotoPreset, PresetProgress};
 use crate::theme::theme;
 use crate::ui::button::icon_button;
@@ -189,13 +189,7 @@ impl Workspace {
                     let rows = photos.iter().map(row).collect();
                     let headline = headline(photos);
                     let dialog = cx.new(|cx| {
-                        PhotoResultsDialog::new(
-                            "preset-summary",
-                            "Preset result",
-                            headline,
-                            rows,
-                            cx,
-                        )
+                        ResultsDialog::new("preset-summary", "Preset result", headline, rows, cx)
                     });
                     overlays.show_dialog(dialog, window, cx);
                 }

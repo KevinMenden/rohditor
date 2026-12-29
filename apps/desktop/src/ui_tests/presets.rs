@@ -145,6 +145,79 @@ fn a_preset_with_auto_tone_first_is_applied_to_the_open_and_the_selected_photos(
     assert!((second.exposure_ev - toned.exposure_ev).abs() < 0.1);
 }
 
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn lightroom_presets_are_imported_and_what_they_lost_is_listed() {
+    let Some((mut harness, first, _)) =
+        opened_in(size(px(1440.0), px(1900.0)), "lightroom-presets")
+    else {
+        return;
+    };
+    let folder = first.parent().expect("a folder").to_owned();
+    let import = |harness: &mut Harness, files: &[(&str, &str)]| {
+        let paths = files.iter().map(|(title, settings)| {
+            let path = folder.join(format!("{title}.lrtemplate"));
+            let text = format!(
+                "s = {{ title = \"{title}\", type = \"Develop\", \
+                 value = {{ settings = {{ {settings} }} }} }}"
+            );
+            std::fs::write(&path, text).expect("the preset is written");
+            path
+        });
+        let paths = paths.collect();
+        let before = harness.with_session(|session, _| session.presets().len());
+        harness.with_session(|session, cx| session.import_lightroom_presets(paths, cx));
+        harness.wait_until("the import", |session| session.presets().len() > before);
+        harness.draw();
+    };
+    harness.click("section:Presets");
+    harness.find("button:import-presets");
+
+    import(
+        &mut harness,
+        &[
+            ("Soft contrast", "Contrast2012 = -20"),
+            (
+                "Faded film",
+                "Contrast2012 = 20, RedHue = 9, Temperature = 5200, \
+                 Sharpness = 80, LuminanceSmoothing = 30, \
+                 ToneCurvePV2012 = { 0, 40, 128, 128, 255, 230 }",
+            ),
+            (
+                "Only a mask",
+                "PaintBasedCorrections = { { What = \"x\" } }",
+            ),
+        ],
+    );
+    harness.find("import-summary");
+    harness.capture("lightroom-import");
+    harness.click("button:close");
+    harness.find("preset:Soft contrast");
+
+    // Only the contrast is the preset's.
+    let light = |harness: &mut Harness| {
+        harness.with_session(|session, _| {
+            let document = session.document().expect("a photo is open");
+            document.edits.recipe().light.clone()
+        })
+    };
+    let start = harness.find(EXPOSURE).center();
+    harness.press(start, 1);
+    harness.drag_to(start + point(px(40.0), px(0.0)));
+    harness.release(start + point(px(40.0), px(0.0)));
+    let exposure = harness.exposure();
+    assert!(exposure > 0.0);
+    harness.click("preset:Soft contrast");
+    assert!((light(&mut harness).contrast + 0.1).abs() < 1.0e-6);
+    assert_eq!(harness.exposure(), exposure);
+
+    // Nothing is lost, so there is no list. The name is taken.
+    import(&mut harness, &[("Soft contrast", "Contrast2012 = -40")]);
+    assert_eq!(harness.lookup("import-summary"), None);
+    harness.find("preset:Soft contrast 2");
+    harness.capture("lightroom-import-toast");
+}
+
 /// A plugin with one preset pack of two presets, and no code.
 fn write_preset_pack(plugins: &Path) {
     use rohditor_edit::{EditRecipe, RecipeSection};

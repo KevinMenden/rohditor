@@ -1,12 +1,13 @@
-//! One preset: a name, the sections it covers and the recipe values for them.
+//! One preset: a name, what it covers and the recipe values for that.
 
 use rohditor_core::AUTO_TONE_PARAMETERS;
 use rohditor_edit::{
-    EditError, EditRecipe, RecipeSection, blend_sections, copy_parameters, copy_sections,
+    EditError, EditRecipe, Parameter, RecipeSection, blend_sections, copy_parameters,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::Covered;
 use crate::copy_paste::unsaved_photo_recipe;
 use crate::named_files::{NamedFile, NamedFileError, checked_name};
 
@@ -17,6 +18,9 @@ const PRESET_FORMAT_VERSION: u32 = 1;
 pub enum PresetError {
     #[error("a preset must cover at least one section")]
     NoSections,
+
+    #[error("there is no parameter named \"{0}\"")]
+    UnknownParameter(String),
 
     #[error("preset recipe is invalid: {0}")]
     InvalidRecipe(#[from] EditError),
@@ -49,13 +53,13 @@ impl Default for ApplyOptions {
     }
 }
 
-/// A named partial recipe. Create one with [`Preset::new`]; the values of
-/// sections it does not cover are the defaults and are never applied.
+/// A named partial recipe. Create one with [`Preset::new`]; the values it does
+/// not cover are the defaults and are never applied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preset {
     name: String,
-    /// In the Edit panel's order, without duplicates, never empty.
-    sections: Vec<RecipeSection>,
+    /// [Normalized](Covered::normalized), never empty.
+    covered: Covered,
     recipe: EditRecipe,
     auto_tone: bool,
 }
@@ -68,16 +72,30 @@ impl Preset {
         recipe: &EditRecipe,
         sections: &[RecipeSection],
     ) -> Result<Self, PresetError> {
+        let covered = Covered {
+            sections: sections.to_vec(),
+            ..Covered::default()
+        };
+        Self::covering(name, recipe, &covered)
+    }
+
+    /// As [`Self::new`], for a preset that also sets single values of sections and leaves the
+    /// rest of these sections as it is in the photo.
+    pub fn covering(
+        name: &str,
+        recipe: &EditRecipe,
+        covered: &Covered,
+    ) -> Result<Self, PresetError> {
         let name = checked_name(name)?;
         recipe.validate()?;
-        let sections = canonical_sections(sections);
-        if sections.is_empty() {
+        let covered = covered.normalized();
+        if covered == Covered::default() {
             return Err(PresetError::NoSections);
         }
         Ok(Self {
             name,
-            recipe: copy_sections(&EditRecipe::default(), recipe, &sections),
-            sections,
+            recipe: covered.copy(&EditRecipe::default(), recipe),
+            covered,
             auto_tone: false,
         })
     }
@@ -96,32 +114,24 @@ impl Preset {
     }
 
     /// What Auto tone measures for a photo with the edits `base`: the photo without the look,
-    /// which is `base` with the sections that `options` applies, and the
+    /// which is `base` with the values that `options` applies, and the
     /// [`AUTO_TONE_PARAMETERS`], at their starting values. So a look that is meant to be dark
     /// stays dark, and applying the preset again measures the same picture.
     #[must_use]
     pub fn without_look(&self, base: &EditRecipe, options: &ApplyOptions) -> EditRecipe {
         let start = unsaved_photo_recipe();
-        let without = copy_sections(base, &start, &self.applied_sections(options));
+        let without = self.covered.restricted(options).copy(base, &start);
         with_auto_tone_of(&without, &start)
-    }
-
-    /// The preset's sections that `options` lets through.
-    fn applied_sections(&self, options: &ApplyOptions) -> Vec<RecipeSection> {
-        let requested = options.sections.as_deref();
-        (self.sections.iter().copied())
-            .filter(|section| requested.is_none_or(|requested| requested.contains(section)))
-            .filter(|section| !options.unavailable.contains(section))
-            .collect()
     }
 
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The sections this preset covers.
-    pub fn sections(&self) -> &[RecipeSection] {
-        &self.sections
+    /// The sections this preset changes, as a whole or only some of their values, in the Edit
+    /// panel's order.
+    pub fn sections(&self) -> Vec<RecipeSection> {
+        self.covered.touched_sections()
     }
 
     /// `base` with the preset applied. Pure: the caller owns undo and
@@ -132,8 +142,10 @@ impl Preset {
     /// [`with_auto_tone_of`]): its [`AUTO_TONE_PARAMETERS`] are kept, whatever the amount.
     #[must_use]
     pub fn apply(&self, base: &EditRecipe, options: &ApplyOptions) -> EditRecipe {
-        let sections = self.applied_sections(options);
-        let look = blend_sections(base, &self.recipe, &sections, options.amount);
+        let covered = self.covered.restricted(options);
+        // The values it does not cover are the same on both sides, so blending keeps them.
+        let full = covered.copy(base, &self.recipe);
+        let look = blend_sections(base, &full, &covered.touched_sections(), options.amount);
         if self.auto_tone {
             with_auto_tone_of(&look, base)
         } else {
@@ -150,7 +162,8 @@ pub fn with_auto_tone_of(recipe: &EditRecipe, toned: &EditRecipe) -> EditRecipe 
 
 impl NamedFile for Preset {
     const DIRECTORY: &'static str = "presets";
-    const MAX_FILES: usize = 256;
+    /// Packs of Lightroom presets can have some hundred.
+    const MAX_FILES: usize = 1024;
     const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
     fn name(&self) -> &str {
@@ -168,7 +181,11 @@ impl NamedFile for Preset {
         serde_json::to_vec_pretty(&PresetFile {
             format_version: PRESET_FORMAT_VERSION,
             name: self.name.clone(),
-            sections: self.sections.clone(),
+            sections: self.covered.sections.clone(),
+            parameters: (self.covered.parameters.iter())
+                .map(|parameter| parameter.name().to_owned())
+                .collect(),
+            black_and_white_mode: self.covered.black_and_white_mode,
             recipe: self.recipe.clone(),
             auto_tone: self.auto_tone,
         })
@@ -182,7 +199,8 @@ impl NamedFile for Preset {
                 file.format_version
             ));
         }
-        Self::new(&file.name, &file.recipe, &file.sections)
+        file.covered()
+            .and_then(|covered| Self::covering(&file.name, &file.recipe, &covered))
             .map(|preset| preset.with_auto_tone(file.auto_tone))
             .map_err(|error| error.to_string())
     }
@@ -195,15 +213,28 @@ struct PresetFile {
     format_version: u32,
     name: String,
     sections: Vec<RecipeSection>,
+    /// The **Parameter names** of single values in other sections. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    parameters: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    black_and_white_mode: bool,
     recipe: EditRecipe,
     /// Left out when off, as in the files written before there was the option.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     auto_tone: bool,
 }
 
-fn canonical_sections(sections: &[RecipeSection]) -> Vec<RecipeSection> {
-    RecipeSection::ALL
-        .into_iter()
-        .filter(|section| sections.contains(section))
-        .collect()
+impl PresetFile {
+    fn covered(&self) -> Result<Covered, PresetError> {
+        let parameter = |name: &String| {
+            Parameter::from_name(name).ok_or_else(|| PresetError::UnknownParameter(name.clone()))
+        };
+        Ok(Covered {
+            sections: self.sections.clone(),
+            parameters: (self.parameters.iter())
+                .map(parameter)
+                .collect::<Result<_, _>>()?,
+            black_and_white_mode: self.black_and_white_mode,
+        })
+    }
 }

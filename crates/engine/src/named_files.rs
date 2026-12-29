@@ -3,6 +3,7 @@
 //! Names that differ only in case or punctuation count as the same, because
 //! the file name follows from the name.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -76,7 +77,7 @@ pub trait NamedFile: Sized {
 }
 
 /// The items of one folder.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct NamedFiles<T> {
     /// `None` when the application has no configuration directory; the store
     /// is then empty and cannot save.
@@ -92,8 +93,17 @@ impl<T: NamedFile> NamedFiles<T> {
     /// name does not match its file name, is skipped and reported in
     /// [`Self::warnings`]; it never fails the whole list.
     pub fn load(config_directory: Option<&Path>) -> Self {
+        Self::load_from(config_directory.map(|directory| directory.join(T::DIRECTORY)))
+    }
+
+    /// Read every file again, after something else has written to the folder.
+    pub fn reload(&mut self) {
+        *self = Self::load_from(self.directory.take());
+    }
+
+    fn load_from(directory: Option<PathBuf>) -> Self {
         let mut store = Self {
-            directory: config_directory.map(|directory| directory.join(T::DIRECTORY)),
+            directory,
             items: Vec::new(),
             warnings: Vec::new(),
         };
@@ -162,6 +172,20 @@ impl<T: NamedFile> NamedFiles<T> {
         self.items.push(item);
         self.sort();
         Ok(())
+    }
+
+    /// Store a new item, with a number behind its name if that is taken. Returns the name.
+    pub fn save_numbered(&mut self, item: T) -> Result<String, NamedFileError> {
+        let taken: HashSet<_> = self.items.iter().map(|item| slug(item.name())).collect();
+        let mut name = item.name().to_owned();
+        let mut number = 1;
+        while taken.contains(&slug(&name)) || self.path_for(&name)?.exists() {
+            number += 1;
+            // The number alone is a name, so there is one.
+            name = fitting_name(item.name(), &format!(" {number}")).unwrap_or_default();
+        }
+        self.save(item.renamed(name.clone()))?;
+        Ok(name)
     }
 
     /// Replace the stored item of the same name with a changed one.
@@ -302,6 +326,28 @@ fn slug(name: &str) -> String {
     }
     slug.truncate(slug.trim_end_matches('-').len());
     slug
+}
+
+/// `name` with `suffix`, made storable: control characters become spaces and what is too long is
+/// cut off before the suffix. `None` if nothing storable is left.
+pub(crate) fn fitting_name(name: &str, suffix: &str) -> Option<String> {
+    let mut name: String = (name.trim().chars())
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        // No longer name can be stored, whatever is in it.
+        .take(MAX_SLUG_BYTES)
+        .collect();
+    loop {
+        if let Ok(name) = checked_name(&format!("{}{suffix}", name.trim_end())) {
+            return Some(name);
+        }
+        name.pop()?;
+    }
 }
 
 /// The trimmed name, if it can be stored under.

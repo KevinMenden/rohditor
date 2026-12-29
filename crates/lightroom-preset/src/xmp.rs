@@ -50,7 +50,9 @@ pub(crate) fn read(xml: &str) -> Result<PresetFile, LightroomPresetError> {
     let root = parse(xml).map_err(LightroomPresetError::Damaged)?;
     let mut settings = BTreeMap::new();
     collect_settings(&root, &mut settings);
-    if settings.is_empty() {
+    // Profiles are files of the same kind.
+    let is_profile = settings.get("PresetType").and_then(Value::text) == Some("Look");
+    if settings.is_empty() || is_profile {
         return Err(LightroomPresetError::NotAPreset);
     }
     let name = (settings.get("Name"))

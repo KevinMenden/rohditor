@@ -1,8 +1,8 @@
-//! The dialog that lists what became of each photo of a paste or a batch of presets.
+//! The dialog that lists what became of each photo or file of an action on many of them.
 
 use gpui::{
     App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Role,
-    SharedString, Window, div, prelude::*, px,
+    SharedString, Window, div, prelude::*, px, relative,
 };
 use rohditor_sidecar::PhotoId;
 
@@ -11,7 +11,7 @@ use crate::ui::button::button;
 use crate::ui::keys::{Cancel, Confirm};
 use crate::ui::test_id::TestId as _;
 
-/// One photo and what became of it.
+/// One photo or file and what became of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResultRow {
     name: String,
@@ -20,20 +20,21 @@ pub struct ResultRow {
 }
 
 impl ResultRow {
-    pub fn done(photo: &PhotoId, result: impl Into<String>) -> Self {
+    /// `result` is what became of `name`, or why it `failed`.
+    pub fn new(name: impl Into<String>, result: impl Into<String>, failed: bool) -> Self {
         Self {
-            name: photo_name(photo),
+            name: name.into(),
             result: result.into(),
-            failed: false,
+            failed,
         }
     }
 
+    pub fn done(photo: &PhotoId, result: impl Into<String>) -> Self {
+        Self::new(photo_name(photo), result, false)
+    }
+
     pub fn failed(photo: &PhotoId, reason: &str) -> Self {
-        Self {
-            name: photo_name(photo),
-            result: format!("Failed: {reason}"),
-            failed: true,
-        }
+        Self::new(photo_name(photo), format!("Failed: {reason}"), true)
     }
 }
 
@@ -48,7 +49,7 @@ fn photo_name(photo: &PhotoId) -> String {
     }
 }
 
-pub struct PhotoResultsDialog {
+pub struct ResultsDialog {
     focus: FocusHandle,
     /// What the test and the element are found by.
     id: &'static str,
@@ -57,15 +58,15 @@ pub struct PhotoResultsDialog {
     rows: Vec<ResultRow>,
 }
 
-impl EventEmitter<DismissEvent> for PhotoResultsDialog {}
+impl EventEmitter<DismissEvent> for ResultsDialog {}
 
-impl Focusable for PhotoResultsDialog {
+impl Focusable for ResultsDialog {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
 }
 
-impl PhotoResultsDialog {
+impl ResultsDialog {
     /// `headline` sums the `rows` up in one line; `label` is what screen readers say.
     pub fn new(
         id: &'static str,
@@ -84,7 +85,7 @@ impl PhotoResultsDialog {
     }
 }
 
-impl Render for PhotoResultsDialog {
+impl Render for ResultsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme();
         let rows = self.rows.iter().map(|row| {
@@ -93,9 +94,17 @@ impl Render for PhotoResultsDialog {
                 .flex()
                 .justify_between()
                 .gap_3()
-                .child(div().child(SharedString::from(row.name.clone())))
                 .child(
                     div()
+                        .flex_none()
+                        .max_w(relative(0.5))
+                        .child(SharedString::from(row.name.clone())),
+                )
+                .child(
+                    // What does not fit goes on in the next line.
+                    div()
+                        .min_w_0()
+                        .text_right()
                         .text_color(color)
                         .child(SharedString::from(row.result.clone())),
                 )
@@ -121,7 +130,7 @@ impl Render for PhotoResultsDialog {
             .child(self.headline.clone())
             .child(
                 div()
-                    .id("photo-results")
+                    .id("results")
                     .flex()
                     .flex_col()
                     .gap_1()

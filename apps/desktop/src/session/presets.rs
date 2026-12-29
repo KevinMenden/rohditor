@@ -55,19 +55,30 @@ impl Presets {
         let saved = self.store.presets().iter().map(|preset| PresetEntry {
             key: preset.name().to_owned().into(),
             name: preset.name().to_owned().into(),
-            sections: preset.sections().to_vec(),
+            sections: preset.sections(),
             auto_tone: preset.auto_tone(),
             pack: None,
         });
         let packed = self.packs.presets.iter().map(|packed| PresetEntry {
             key: packed.key.clone().into(),
             name: packed.preset.name().to_owned().into(),
-            sections: packed.preset.sections().to_vec(),
+            sections: packed.preset.sections(),
             auto_tone: packed.preset.auto_tone(),
             pack: Some(packed.plugin_name.clone().into()),
         });
         self.entries = saved.chain(packed).collect();
         self.warnings = [self.store.warnings(), &self.packs.warnings].concat();
+    }
+
+    /// The user's own presets.
+    pub(super) fn saved(&self) -> &PresetStore {
+        &self.store
+    }
+
+    /// List the user's presets again after files were added to their folder.
+    pub(super) fn reload(&mut self) {
+        self.store.reload();
+        self.list();
     }
 
     /// The preset listed under `key`.

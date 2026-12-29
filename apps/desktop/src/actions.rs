@@ -60,6 +60,7 @@ actions!(
         AutoWhiteBalance,
         ImportCameraProfile,
         ImportLuts,
+        ImportLightroomPresets,
         RemoveLut,
         ChooseLens,
         ApplyPreset,

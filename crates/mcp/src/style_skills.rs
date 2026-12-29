@@ -100,7 +100,7 @@ impl StyleSkillSummary {
         Self {
             name: skill.name.clone(),
             description: skill.description.clone(),
-            sections: skill.preset.sections().to_vec(),
+            sections: skill.preset.sections(),
             plugin: skill.plugin.clone(),
             examples: (skill.examples().iter())
                 .map(|example| uri(skill, &format!("{EXAMPLES_DIRECTORY}/{example}")))

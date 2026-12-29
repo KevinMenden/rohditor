@@ -15,6 +15,7 @@ mod notifications;
 mod peek;
 mod plugin_commands;
 mod preset_batch;
+mod preset_import;
 mod retouch;
 mod smart_previews;
 mod tools;
@@ -55,8 +56,8 @@ use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{
-    BatchEnded, EditChangedOnDisk, MergeEnded, PluginCommandFailed, PresetApplied, SaveFailed,
-    Session, SettingsPasted,
+    BatchEnded, EditChangedOnDisk, MergeEnded, PluginCommandFailed, PresetApplied, PresetsImported,
+    SaveFailed, Session, SettingsPasted,
 };
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
@@ -166,6 +167,14 @@ impl Workspace {
             window,
             |this, _, PresetApplied(result), window, cx| {
                 this.preset_applied(result, window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &session,
+            window,
+            |this, _, PresetsImported(result), window, cx| {
+                this.presets_imported(result, window, cx);
             },
         )
         .detach();
