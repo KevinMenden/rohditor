@@ -6,7 +6,8 @@
 //! A press on a point selects and drags it, a press elsewhere adds a point on the curve there and
 //! drags that, Shift drags finer, and a double click on a point removes it. With the focus, the
 //! horizontal arrows move the selected point sideways, Page Up and Page Down move it up and down,
-//! and Delete removes it. The two rows below have its input and output, to type or nudge.
+//! and Delete removes it. The two end points move like the others but cannot be removed. The two
+//! rows below have the selected point's input and output, to type or nudge.
 
 use gpui::{
     App, Bounds, Context, CursorStyle, DispatchPhase, Entity, Hsla, IntoElement, MouseButton,
@@ -152,7 +153,6 @@ impl DevelopPanel {
         let selected = self.selected_curve_point(curve);
         let grabbed = self.controls.dragged();
         let handles: Vec<_> = (0..curve.points.len())
-            .filter(|&index| curve.is_movable(index))
             .map(|index| {
                 let [x, y] = curve.points[index];
                 let active = selected == Some(index) || grabbed == Some(Control::CurvePoint(index));
@@ -241,9 +241,9 @@ impl DevelopPanel {
         .collect()
     }
 
-    /// The selected point, if it is still one that can be moved.
+    /// The selected point, if the curve still has it.
     fn selected_curve_point(&self, curve: &ToneCurve) -> Option<usize> {
-        self.curve_point.filter(|&index| curve.is_movable(index))
+        self.curve_point.filter(|&index| index < curve.points.len())
     }
 
     fn current_curve(&self, cx: &App) -> Option<ToneCurve> {
@@ -319,7 +319,7 @@ impl DevelopPanel {
         let Some(curve) = self.current_curve(cx) else {
             return;
         };
-        if curve.is_movable(index) {
+        if curve.is_removable(index) {
             self.curve_point = None;
             self.set_curve(curve.with_point_removed(index), EditPhase::Finished, cx);
         }
@@ -391,7 +391,7 @@ pub(super) fn curve_point_slider(control: Control) -> Option<Slider> {
     })
 }
 
-/// The movable point within [`GRAB`] of `position`, the closest if there are several.
+/// The point within [`GRAB`] of `position`, the closest if there are several.
 fn point_at(curve: &ToneCurve, position: Point<Pixels>, bounds: Bounds<Pixels>) -> Option<usize> {
     let distance = |index: &usize| {
         let at = to_screen(bounds, curve.points[*index]);
@@ -399,7 +399,6 @@ fn point_at(curve: &ToneCurve, position: Point<Pixels>, bounds: Bounds<Pixels>) 
         dx.hypot(dy)
     };
     (0..curve.points.len())
-        .filter(|&index| curve.is_movable(index))
         .filter(|index| distance(index) <= f32::from(GRAB))
         .min_by(|a, b| distance(a).total_cmp(&distance(b)))
 }

@@ -19,6 +19,8 @@ const SEARCH_ITERATIONS: usize = 32;
 pub(super) struct ToneStages<'a> {
     base: Option<&'a BaseRenderingLut>,
     tone_curve: ToneCurveLut,
+    /// What the tone curve makes of black and white, encoded.
+    curve_ends: [f32; 2],
     light: LightToneLut,
 }
 
@@ -27,6 +29,7 @@ impl<'a> ToneStages<'a> {
         Self {
             base,
             tone_curve: ToneCurveLut::new(&recipe.light.tone_curve),
+            curve_ends: [0.0, 1.0].map(|input| recipe.light.tone_curve.evaluate(input)),
             light: LightToneLut::new(&recipe.light),
         }
     }
@@ -36,6 +39,7 @@ impl<'a> ToneStages<'a> {
         Self {
             base: self.base,
             tone_curve: self.tone_curve.clone(),
+            curve_ends: self.curve_ends,
             light: LightToneLut::new(light),
         }
     }
@@ -46,6 +50,13 @@ impl<'a> ToneStages<'a> {
         let lit = self.light.sample(based);
         let toned = self.tone_curve.sample(lit);
         linear_srgb_to_srgb(toned.clamp(0.0, 1.0)) * 255.0
+    }
+
+    /// Where a display code moves when the tone curve lifts black or lowers white: at the same
+    /// place between the two. With unmoved end points it stays as it is.
+    pub(super) fn faded(&self, code: f32) -> f32 {
+        let [black, white] = self.curve_ends;
+        255.0 * black + code * (white - black)
     }
 
     /// Lowest scene luminance reaching a display code. The stages are monotonic
@@ -81,6 +92,23 @@ mod tests {
             let roundtrip = stages.display_code(stages.scene_luminance(code));
             assert!((roundtrip - code).abs() < 0.01, "{code} became {roundtrip}");
         }
+    }
+
+    #[test]
+    fn codes_move_with_the_ends_of_the_curve() {
+        let mut recipe = EditRecipe::default();
+        let unmoved = ToneStages::new(None, &recipe);
+        assert_eq!(
+            [0.0, 24.0, 245.0].map(|code| unmoved.faded(code)),
+            [0.0, 24.0, 245.0]
+        );
+        recipe.light.tone_curve = ToneCurve::through(&[[0.0, 0.2], [1.0, 0.8]]);
+        let stages = ToneStages::new(Some(standard_base_rendering_lut()), &recipe);
+        assert!((stages.faded(0.0) - 51.0).abs() < 0.01);
+        assert!((stages.faded(255.0) - 204.0).abs() < 0.01);
+        assert!(stages.scene_luminance(30.0) < 1.0e-5);
+        let middle = stages.display_code(stages.scene_luminance(120.0));
+        assert!((middle - 120.0).abs() < 0.01, "{middle}");
     }
 
     #[test]

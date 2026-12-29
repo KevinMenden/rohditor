@@ -31,7 +31,8 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// were no plugin adjustments; up to 25 there were no retouch spots; up to 26
 /// the lens profile could not be the embedded one; up to 27
 /// Matched had a chroma fit, which is ignored; up to 29 there was no black and
-/// white mode; up to 30 there was no LUT.
+/// white mode; up to 30 there was no LUT; up to 31 the end points of the curves
+/// were fixed at (0, 0) and (1, 1).
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 /// First schema version with the current process versions of Standard (3) and Matched (2).
 const SCHEMA_RENDERING_PROCESS: u32 = 29;
@@ -308,7 +309,7 @@ mod tests {
         HIGHLIGHT_THRESHOLD_RANGE, HSL_CHANNEL_COUNT, HighlightMethod, HslAdjustments,
         HslChannelAdjustments, LensProfileSelection, LightAdjustments, NormalizedCropRect,
         ROHDITOR_STANDARD_PROCESS_VERSION, RenderingAdjustments, RenderingProfileSelection,
-        TEMPERATURE_RANGE, TINT_RANGE, ToneSliders, WhiteBalance,
+        TEMPERATURE_RANGE, TINT_RANGE, ToneCurve, ToneSliders, WhiteBalance,
     };
 
     #[test]
@@ -934,6 +935,29 @@ mod tests {
         assert!(recipe.optics.vignetting);
         assert!(recipe.optics.chromatic_aberration);
         assert_eq!(recipe.raw.highlights.method, HighlightMethod::Opposed);
+    }
+
+    #[test]
+    fn curves_of_schema_31_load_unchanged_and_moved_ends_are_saved() {
+        let json = r#"{
+            "schema_version": 31,
+            "light": {
+                "tone_curve": { "points": [[0.0, 0.0], [0.25, 0.2], [1.0, 1.0]] },
+                "channel_curves": { "blue": { "points": [[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]] } }
+            },
+            "color": {},
+            "geometry": {}
+        }"#;
+        let mut recipe = serde_json::from_str::<EditRecipe>(json).expect("v31 loads");
+        assert_eq!(recipe.schema_version, EDIT_RECIPE_SCHEMA_VERSION);
+        let light = &recipe.light;
+        assert_eq!(light.tone_curve, ToneCurve::through(&[[0.25, 0.2]]));
+        assert_eq!(light.channel_curves.blue, ToneCurve::through(&[[0.5, 0.6]]));
+
+        recipe.light.tone_curve = ToneCurve::through(&[[0.0, 0.1], [1.0, 0.9]]);
+        let saved = serde_json::to_string(&recipe).expect("save");
+        let loaded = serde_json::from_str::<EditRecipe>(&saved).expect("reload");
+        assert_eq!(loaded, recipe);
     }
 
     #[test]

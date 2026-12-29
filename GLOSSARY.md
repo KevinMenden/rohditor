@@ -220,8 +220,12 @@ _Avoid_: sidecar (alone, for this file), XMP file
 A choice among options stored in the **Recipe**, such as the rendering profile.
 _Avoid_: using it for a mask or a set of photos
 
+**Tone curve**:
+The free curve on luminance after the Light sliders, through up to 16 points on sRGB-encoded axes (`ToneCurve` in `rohditor-edit`). Its two **end points** start at (0, 0) and (1, 1); they can be moved, which lifts black or lowers white for a faded look, but not removed. The red, green and blue **channel curves** work the same way on one channel each.
+_Avoid_: point curve; base curve (that is the **Rendering profile**)
+
 **Tone targeting**:
-Dragging up or down on the photo to adjust the tone under the pointer: a point of the tone curve, or the Light slider (Blacks, Shadows, Highlights or Whites) that moves that tone most (`ToneTargetDrag` in `rohditor-engine`, `tone_slider_at` in `rohditor-edit`).
+Dragging up or down on the photo to adjust the tone under the pointer: a point of the **Tone curve** (an end point only for tones at or beyond it), or the Light slider (Blacks, Shadows, Highlights or Whites) that moves that tone most (`ToneTargetDrag` in `rohditor-engine`, `tone_slider_at` in `rohditor-edit`).
 _Avoid_: TAT
 
 ### Color and profiles

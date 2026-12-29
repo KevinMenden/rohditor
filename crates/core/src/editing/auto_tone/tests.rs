@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rohditor_edit::{
-    BLACKS_RANGE, HIGHLIGHTS_RANGE, LutLook, RenderingProfileSelection, SHADOWS_RANGE,
+    BLACKS_RANGE, HIGHLIGHTS_RANGE, LutLook, RenderingProfileSelection, SHADOWS_RANGE, ToneCurve,
 };
 use rohditor_image::{DisplayColorSpace, DisplayRgbImage};
 use rohditor_lut::CubeLut;
@@ -61,6 +61,38 @@ fn median_code(recipe: &EditRecipe, scene: &[f32]) -> u8 {
 fn black_image_has_no_usable_midtone() {
     let recipe = neutral_recipe();
     assert!(plain_auto_tone(&recipe, &rendered_histogram(&recipe, &[0.0; 16])).is_none());
+}
+
+#[test]
+fn a_faded_curve_is_a_look_that_auto_keeps() {
+    let mut recipe = neutral_recipe();
+    recipe.light.tone_curve = ToneCurve::through(&[[0.0, 0.18], [1.0, 0.9]]);
+    let black = rendered_histogram(&recipe, &[0.0; 16]);
+    assert!(plain_auto_tone(&recipe, &black).is_none());
+
+    let scene = scene(0.0, 0.05, 1.0);
+    let next = plain_auto_tone(&recipe, &rendered_histogram(&recipe, &scene)).expect("midtone");
+    assert_eq!(next.light.blacks, 0.0, "the lifted black stays");
+    // White is as bright as this curve lets it get, so there is no room for more exposure.
+    assert_eq!(next.light.exposure_ev, 0.0);
+    assert!(next.light.highlights < 0.0);
+    assert_eq!(next.light.tone_curve, recipe.light.tone_curve);
+}
+
+#[test]
+fn a_faded_curve_does_not_change_the_exposure_auto_picks() {
+    let plain = neutral_recipe();
+    let mut faded = plain.clone();
+    faded.light.tone_curve = ToneCurve::through(&[[0.0, 0.18], [1.0, 0.9]]);
+    for scene in [scene(0.01, 0.06, 0.3), scene(0.05, 0.4, 0.7)] {
+        let exposure = |recipe: &EditRecipe| {
+            let next = plain_auto_tone(recipe, &rendered_histogram(recipe, &scene));
+            next.expect("midtone").light.exposure_ev
+        };
+        let (without, with) = (exposure(&plain), exposure(&faded));
+        assert!(without.abs() > 0.2, "{without}");
+        assert!((with - without).abs() < 0.05, "{without} became {with}");
+    }
 }
 
 #[test]

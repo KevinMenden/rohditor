@@ -550,10 +550,18 @@ pub(in crate::cpu) fn apply_light_tone(
 fn apply_tone_curve(pixel: &mut [f32], lut: &ToneCurveLut) {
     let current = luminance(pixel);
     let target = lut.sample(current);
-    if !target.is_finite() || (target - current).abs() <= f32::EPSILON {
+    let black = lut.black();
+    if !target.is_finite() || (black == 0.0 && (target - current).abs() <= f32::EPSILON) {
         return;
     }
-    apply_luminance_delta(pixel, current, target);
+    // Lifted black is added as gray, and only the rest of the tone scales the pixel. Scaling a
+    // pixel near black up to the lifted tone would blow its noise up into color speckles.
+    apply_luminance_delta(pixel, current, target - black);
+    if black != 0.0 {
+        for value in pixel {
+            *value += black;
+        }
+    }
 }
 
 #[inline(always)]
