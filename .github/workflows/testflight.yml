@@ -4,8 +4,8 @@ name: TestFlight
 # hand, and only on `main`. Both apps are the same app to Apple, so each upload takes the place of the
 # one before, whichever app that was. apps/ios/README.md has the one-time setup at Apple and GitHub.
 #
-# Building and uploading are apart so that the App Store Connect key is never on a machine that ran our build,
-# with all its build scripts and plugins.
+# Building and uploading are apart so that the App Store Connect key is never on a machine that ran our
+# build, with all its build scripts and plugins.
 
 on:
   workflow_dispatch:
@@ -13,9 +13,11 @@ on:
       app:
         description: Which app to upload
         type: choice
+        required: true
+        default: Swift
         options:
-          - Flutter
           - Swift
+          - Flutter
 
 permissions:
   contents: read
@@ -98,8 +100,8 @@ jobs:
 
   upload:
     needs: [flutter, swift]
-    # One of the two was skipped.
-    if: github.ref == 'refs/heads/main' && !cancelled() && !failure()
+    # One of the two was skipped, which would skip this one too without `!cancelled()`.
+    if: ${{ !cancelled() && (needs.flutter.result == 'success' || needs.swift.result == 'success') }}
     runs-on: macos-latest
     # Holds the secrets, and gives them to `main` only.
     environment: testflight
