@@ -24,7 +24,7 @@ select_app() {
         flutter)
             manifest="$project_root/apps/mobile/rust/Cargo.toml" features=()
             out_dir="$project_root/apps/mobile/assets/licenses"
-            targets=(aarch64-linux-android x86_64-linux-android aarch64-apple-ios)
+            targets=(aarch64-linux-android x86_64-linux-android)
             ;;
         swift)
             manifest="$project_root/crates/phone/Cargo.toml" features=(--features uniffi)

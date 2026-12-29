@@ -5,7 +5,7 @@ import Testing
 
 @testable import RohditorKit
 
-/// With the real Rust library and the sample photos of the Flutter app.
+/// With the real Rust library and the sample photos.
 @MainActor
 struct FolderReaderTests {
   private let scratch: ScratchFolder

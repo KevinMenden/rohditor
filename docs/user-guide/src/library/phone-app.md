@@ -7,8 +7,8 @@ Look through your photos in the phone app, and send them to other apps with your
 ## Browse folders
 
 The library shows the subfolders of your OneDrive folder first, each with how many photos are in it,
-and below them the photos that are not in a subfolder. Tap a folder to open it. The arrow at the top,
-or going back, leads one level up.
+and below them the photos that are not in a subfolder. Tap a folder to open it. The arrow at the top
+leads one level up.
 
 The folder you open is downloaded first.
 
@@ -16,15 +16,15 @@ The folder you open is downloaded first.
 
 1. Tap a photo in the library to open it.
 2. Swipe left or right for the next one in the folder, or use the small pictures below it.
-3. Swipe down to close it. On an iPhone, a swipe from the left edge does the same.
+3. Swipe down to close it.
 
 ## Share several photos
 
-1. Hold a photo in the library to select it.
-2. Tap the others that you want to share.
-3. Tap the **Share** button at the top and choose an app.
+1. On an iPhone, tap **Select** in the library. On Android, hold a photo to select it.
+2. Tap the photos that you want to share. On an iPhone, you can also drag a finger sideways over them.
+3. Tap the **Share** button and choose an app.
 
-The cross next to it ends the selecting. To share only one photo, open it and tap **Share** there.
+The cross ends the selecting. To share only one photo, open it and tap **Share** there.
 
 ## Tips
 

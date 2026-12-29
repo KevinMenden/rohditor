@@ -74,14 +74,11 @@ class PhotoFlight extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether letting go of the photo with this [velocity] closes it. [direction] is that of the
-  /// gesture, of length 1.
-  bool closes(Offset velocity, Offset direction) {
-    double along(Offset offset) =>
-        offset.dx * direction.dx + offset.dy * direction.dy;
-    final speed = along(velocity);
+  /// Whether letting go of the photo with this [velocity] closes it.
+  bool closes(Offset velocity) {
+    final speed = velocity.dy;
     if (speed.abs() > _flickSpeed) return speed > 0;
-    return along(_way) > _closeDistance;
+    return _way.dy > _closeDistance;
   }
 
   /// Bring the photo back into the viewer. Completes when it is there, unless it is dragged again.

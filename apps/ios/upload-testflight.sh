@@ -1,6 +1,5 @@
 #!/bin/bash
 # Signs an unsigned archive and uploads it to TestFlight. Usage: upload-testflight.sh <archive>
-# For the Swift app and the Flutter app, which are the same app to Apple.
 #
 # Apple holds the certificate and makes the provisioning profile ("cloud signing"), so all this needs
 # is an App Store Connect API key, in APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_API_KEY_P8 (the

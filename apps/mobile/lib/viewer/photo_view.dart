@@ -14,8 +14,7 @@ import 'viewed_photo.dart';
 const _doubleTapScale = 2.5;
 
 /// How far a finger moves before the photo follows, halved as Flutter doubles it for movements in
-/// any direction. Its default of 36 on iOS feels stuck. It has to stay above the 18 of the swipe
-/// from the edge that goes back, which would lose to this one.
+/// any direction. Its default of 36 feels stuck.
 const _gestureSettings = DeviceGestureSettings(touchSlop: 10);
 
 /// The picture of a photo, to zoom with two fingers or a double tap and to move with one. A finger

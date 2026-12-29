@@ -317,13 +317,13 @@ class _ViewerPageState extends State<ViewerPage>
     _flight.drag(delta);
   }
 
-  /// The finger that dragged the photo in this [direction] lets go of it.
-  Future<void> _endDragAway(Offset velocity, Offset direction) async {
+  /// The finger that dragged the photo lets go of it.
+  Future<void> _endDragAway(Offset velocity) async {
     if (!_dragging) return;
     _dragging = false;
     // The page may close already, as by the back button, which also ends the gesture.
     if (!ModalRoute.of(context)!.isCurrent) return;
-    if (_flight.closes(velocity, direction)) {
+    if (_flight.closes(velocity)) {
       return Navigator.of(context).pop();
     }
     await _flight.cancelDrag(motion(context));
@@ -375,9 +375,6 @@ class _ViewerPageState extends State<ViewerPage>
         value: SystemUiOverlayStyle.light,
         child: ViewerFrame(
           flight: _flight,
-          onSwipeBack: editing ? null : _dragAway,
-          onSwipeBackEnd: (velocity) =>
-              _endDragAway(velocity, const Offset(1, 0)),
           child: Column(
             children: [
               AroundPhoto(
@@ -465,7 +462,7 @@ class _ViewerPageState extends State<ViewerPage>
         index: index,
         pager: editing ? null : pager,
         onDragAway: editing ? null : _dragAway,
-        onDragAwayEnd: (velocity) => _endDragAway(velocity, const Offset(0, 1)),
+        onDragAwayEnd: _endDragAway,
       );
     },
   );

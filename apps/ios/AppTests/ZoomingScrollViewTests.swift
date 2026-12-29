@@ -54,6 +54,11 @@ struct ZoomingScrollViewTests {
     view.layoutIfNeeded()
     #expect(view.photo.frame == whole)
     #expect(view.contentOffset == .zero)
+
+    // In the bar below the photo, whose edge stays at that of the screen.
+    view.toggleZoom(at: CGPoint(x: 100, y: 550))
+    view.layoutIfNeeded()
+    #expect(view.contentOffset == CGPoint(x: 200, y: 0))
   }
 
   @Test func aDoubleTapAtAnEdgeShowsNothingBesideThePhoto() {

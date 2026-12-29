@@ -67,8 +67,7 @@ targets:
     platform: iOS
     sources:
       - path: UITests
-      # The sample photos of the Flutter app.
-      - path: ../mobile/integration_test/photos
+      - path: photos
         type: folder
         buildPhase: resources
     dependencies:

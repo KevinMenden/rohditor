@@ -9,14 +9,11 @@ import 'onedrive_account.dart';
 import 'photo_sync.dart';
 
 /// Has the phone sync the photos also while the app is not open, as long as a cloud folder is
-/// chosen: Android with WorkManager, iOS with a background refresh task.
+/// chosen, with WorkManager.
 ///
 /// That work runs in an isolate of its own ([SyncWorker]), and in the same process if the app still
 /// has one. Only one of them should sync at a time and renew the sign-in, so the worker leaves the
 /// sync to this isolate when there is one, and stops when the app is opened.
-///
-/// iOS decides by itself when the regular sync runs, if at all, and ignores the constraints. It
-/// starts the sync after leaving at once, and only once.
 class BackgroundSync {
   BackgroundSync({
     required this._account,
@@ -26,7 +23,6 @@ class BackgroundSync {
 
   static const leavingName = 'sync-after-leaving';
 
-  /// `AppDelegate.swift` has it too.
   static const interval = Duration(hours: 4);
 
   final OneDriveAccount _account;
@@ -90,7 +86,7 @@ class BackgroundSync {
       networkType: NetworkType.unmetered,
       requiresBatteryNotLow: true,
     ),
-    // Leaves the time of the next one as it is. On iOS the interval starts again.
+    // Leaves the time of the next one as it is.
     existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
   );
 

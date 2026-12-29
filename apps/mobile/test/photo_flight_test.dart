@@ -178,7 +178,7 @@ void main() {
 
   testWidgets('it fades where motion is reduced', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
-        const FakeAccessibilityFeatures(reduceMotion: true);
+        const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await library(tester);
     await tester.tap(tile(1));
@@ -299,22 +299,4 @@ void main() {
     final steps = await close(tester);
     expectClose(steps.last, place, within: 4);
   });
-
-  testWidgets('on iOS, a swipe from the left edge goes back', (tester) async {
-    await library(tester);
-    await open(tester, 3);
-    Future<void> swipe(double from) async {
-      await tester.timedDragFrom(
-        Offset(from, 400),
-        const Offset(200, 0),
-        const Duration(milliseconds: 200),
-      );
-      await settle(tester);
-    }
-
-    await swipe(100);
-    expect(find.text('3 of 100'), findsOneWidget);
-    await swipe(5);
-    expect(find.byType(ViewerPage), findsNothing);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

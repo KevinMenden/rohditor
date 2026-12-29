@@ -165,10 +165,10 @@ final class ScratchFolder: Sendable {
     try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
   }
 
-  /// Copy a sample photo of the Flutter app to `path` in here.
+  /// Copy a sample photo to `path` in here.
   func addPhoto(_ path: String) throws {
     let samples = URL(filePath: #filePath)
-      .appending(path: "../../../../../mobile/integration_test/photos").standardizedFileURL
+      .appending(path: "../../../../photos").standardizedFileURL
     let sample = try #require(
       FileManager.default.contentsOfDirectory(at: samples, includingPropertiesForKeys: nil)
         .first { $0.lastPathComponent.hasSuffix(".rohsmart") }

@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-/// When the phone ran the regular background sync during the last day. Android and iOS decide that
-/// themselves, iOS above all, so this is how to find out.
+/// When the phone ran the regular background sync during the last day. Android decides that
+/// itself, so this is how to find out.
 class BackgroundLog {
   /// For the sync that keeps its files in [syncRoot].
   BackgroundLog(String syncRoot)

@@ -234,23 +234,6 @@ void main() {
     expect(rust.syncs, hasLength(2));
   });
 
-  test('the worker stops at its time limit', () async {
-    await chooseFolder();
-    final done = Completer<SyncOutcome>();
-    rust.onSync = (_) => done.future;
-    final limited = SyncWorker(
-      open: () async => open(),
-      timeLimit: const Duration(milliseconds: 100),
-    );
-    final result = limited.run();
-    await pumpEventQueue();
-    expect(rust.syncs.single.cancelled, isFalse);
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-    expect(rust.syncs.single.cancelled, isTrue);
-    done.complete(syncOutcome(end: SyncEnd.cancelled));
-    expect(await result, isTrue, reason: 'the next one does the rest');
-  });
-
   test('Android can stop the worker', () async {
     await chooseFolder();
     final done = Completer<SyncOutcome>();
