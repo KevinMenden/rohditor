@@ -206,7 +206,10 @@ impl BatchPlanner {
     }
 }
 
+/// The same for every way to write a path. Windows takes both `/` and `\`, and putting the
+/// components together again leaves only one of them.
 fn claim_key(path: &Path) -> String {
+    let path: PathBuf = path.components().collect();
     path.to_string_lossy().to_lowercase()
 }
 
