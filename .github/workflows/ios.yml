@@ -81,3 +81,18 @@ jobs:
         with:
           name: iphone-app-screenshots
           path: ${{ runner.temp }}/screenshots
+
+      # TEMPORARY, to try once what testflight.yml does.
+      - uses: ./.github/actions/ios-project
+        if: always()
+        with:
+          platform: device
+      - name: Archive for a device
+        if: always()
+        run: |
+          xcodebuild archive -project Rohditor.xcodeproj -scheme Rohditor \
+            -destination "generic/platform=iOS" -archivePath build/Rohditor.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="7.1" \
+            | xcbeautify --renderer github-actions
+          ./check-archive.sh build/Rohditor.xcarchive
+          du -sh build/Rohditor.xcarchive/Products/Applications/Rohditor.app
