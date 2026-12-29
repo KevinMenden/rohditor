@@ -8,7 +8,7 @@ A virtual copy lets you keep several independent versions of the same photo with
 2. The new copy appears next to its original with a **Copy 2** badge (then **Copy 3**, and so on) and is selected for editing.
 3. Edit, rate, label, flag, add metadata, or place the copy in an album independently of its original.
 4. Select the original and a copy together to compare them side by side or export both in one batch. Exported copies include `-copy-N` in `{name}` so files do not collide.
-5. To remove a copy, choose **Delete Virtual Copy…** from the context menu, **Photo** menu, or command palette. Rohditor asks first and keeps the RAW file untouched.
+5. To remove a copy, choose **Delete Virtual Copy…** from the context menu, **Photo** menu, or command palette. Rohditor asks first and keeps the RAW file untouched. Other versions of the copy's edit, from [editing in two places](edited-in-two-places.md), are deleted with it.
 
 ## Tips
 

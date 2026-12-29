@@ -16,13 +16,7 @@ impl Session {
     pub fn use_other_version(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let automatic = self.renderer.settings.auto_noise_reduction();
         self.change_versions(
-            |document, tool, masks| {
-                document.use_other_version(tool, DEVICE, automatic)?;
-                // Their answers are meant for the version shown so far.
-                document.cancel_ai_mask(masks);
-                document.cancel_command();
-                Ok(())
-            },
+            |document, tool, masks| document.use_other_version(tool, masks, DEVICE, automatic),
             cx,
         )?;
         // The keywords belong to the version.
