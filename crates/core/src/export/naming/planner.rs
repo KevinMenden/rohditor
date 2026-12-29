@@ -59,6 +59,9 @@ pub enum PlannedExport {
     Write(PathBuf),
     /// The name is taken and the policy is [`CollisionPolicy::Skip`].
     Skip(PathBuf),
+    /// Export to this path in place of the file there, whatever the policy. The planner never
+    /// says so; it is for a caller that knows the file is its own.
+    Replace(PathBuf),
 }
 
 /// Plans the output paths of a batch, in the order the photos are given.
@@ -101,7 +104,16 @@ impl BatchPlanner {
     pub fn plan(&mut self, photo: &PhotoNameInfo) -> Result<PlannedExport, NamingError> {
         let sequence = self.next_sequence;
         self.next_sequence = sequence.saturating_add(1);
+        self.plan_numbered(photo, sequence)
+    }
 
+    /// Plan one photo with a sequence number of the caller's, which does not advance that of
+    /// [`Self::plan`]. For planning only some photos of a longer list.
+    pub fn plan_numbered(
+        &mut self,
+        photo: &PhotoNameInfo,
+        sequence: u64,
+    ) -> Result<PlannedExport, NamingError> {
         let folder = self.folder_for(photo);
         let stem = self.naming.template.render(photo, sequence);
         let first_choice = self.path_for(&folder, &stem, None);
@@ -118,6 +130,11 @@ impl BatchPlanner {
             CollisionPolicy::Overwrite => self.first_free(&folder, &stem, false),
             CollisionPolicy::AutoRename => self.first_free(&folder, &stem, true),
         }
+    }
+
+    /// Never plan `path`, even if there is no such file.
+    pub fn reserve(&mut self, path: &Path) {
+        self.claimed.insert(claim_key(path));
     }
 
     fn folder_for(&self, photo: &PhotoNameInfo) -> PathBuf {
@@ -336,6 +353,22 @@ mod tests {
                 skip("/out/IMG.png"),
                 write("/out/OTHER.png")
             ]
+        );
+    }
+
+    #[test]
+    fn some_photos_of_a_list_keep_their_numbers_and_avoid_reserved_names() {
+        let mut planner = BatchPlanner::new(naming("{seq:2}", CollisionPolicy::AutoRename), &PNG)
+            .expect("planner");
+        planner.reserve(Path::new("/out/07.PNG"));
+        let mut plan = |sequence| {
+            planner
+                .plan_numbered(&photo("/a/x.ARW"), sequence)
+                .expect("plan")
+        };
+        assert_eq!(
+            [plan(7), plan(3)],
+            [write("/out/07-1.png"), write("/out/03.png")]
         );
     }
 

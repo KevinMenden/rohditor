@@ -22,7 +22,7 @@ const APPLICATION: &str = "rohditor";
 pub struct AppDirs {
     /// Settings, sessions, presets and camera profiles.
     pub config: Option<PathBuf>,
-    /// Installed neural models and plugins.
+    /// Installed neural models and plugins, the search index and publish records.
     pub data: Option<PathBuf>,
     /// Regenerable files such as thumbnails and compiled plugins.
     pub cache: Option<PathBuf>,
@@ -89,6 +89,13 @@ impl AppDirs {
     #[must_use]
     pub fn catalog_index(&self) -> Option<PathBuf> {
         self.data.as_ref().map(|data| data.join("catalog.sqlite"))
+    }
+
+    /// Where it is recorded what each published album has at its destination: `publish` inside the
+    /// data directory.
+    #[must_use]
+    pub fn publish_records(&self) -> Option<PathBuf> {
+        self.data.as_ref().map(|data| data.join("publish"))
     }
 
     /// The local socket (Unix domain socket or Windows named pipe) where a running desktop
@@ -209,6 +216,10 @@ mod tests {
         assert_eq!(
             directories.catalog_index(),
             Some(join(expected[1]).join("catalog.sqlite"))
+        );
+        assert_eq!(
+            directories.publish_records(),
+            Some(join(expected[1]).join("publish"))
         );
         assert_eq!(
             directories.mcp_socket(),

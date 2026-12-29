@@ -46,6 +46,7 @@ pub mod plugins;
 pub mod presets;
 pub mod preview;
 pub mod preview_cache;
+pub mod publish;
 pub mod settings;
 pub mod sidecar_watcher;
 pub mod smart_collections;

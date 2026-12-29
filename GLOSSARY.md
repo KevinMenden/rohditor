@@ -327,6 +327,18 @@ A full-resolution **Render** written to a file transactionally.
 **Export preset**:
 A named set of **Export** choices: the format, quality, bit depth, size, color space, sharpening and metadata of the export dialog plus the file naming of a batch (`ExportChoices`, `ExportPreset` in `rohditor-engine`), one JSON file each in `<config directory>/export_presets/`. Not a **Preset**: it holds no edits. The export dialogs (single and batch) list them as chips, fill the dialog from the chosen one, and save, replace, rename and delete them inline. The choices of the user's last export are remembered the same way (`export.json`), and every way of exporting starts from them: `rohditor-cli export --preset <name>`, and the **MCP server**'s `export` tool (its `preset` argument, else the last export; what the agent passes wins, and it never upscales or replaces files).
 
+**Publish**:
+To **Export** the photos of an **Album** that are new or changed since the last time to the folder the album is linked to (`Publisher` in `rohditor-engine`). It goes one way and never reads edits back, unlike **Sync**. A photo keeps the file name it was first published under, only files that a publish wrote are replaced, and nothing is deleted. Whether a photo changed is decided by a fingerprint of its **Recipe** with its LUT, the metadata and options it is exported with, and the size and time of the RAW file.
+_Avoid_: sync, upload, share
+
+**Publish target**:
+The link from an **Album** to where it is published: the folder, an **Export preset** by name, a file name template of its own, and an id that never changes (`PublishTarget` in `rohditor-engine`). It is stored in the album's file, so it survives a rename. The preset gives the format, size, color and metadata; its folder and file naming are not used.
+_Avoid_: destination (alone), published folder (that is only its folder)
+
+**Publish record**:
+What was published through one **Publish target**: for each file its photo, its path and the fingerprint of what went into it, in `<data directory>/publish/<id>.json`. It is saved after every photo, so a publish that was stopped goes on from there.
+_Avoid_: publish history, publish log
+
 **Gain-map JPEG**:
 An HDR **Export**: an 8-bit SDR base JPEG (the normal export of the recipe) with a second, grayscale JPEG appended that stores per pixel how many stops brighter the **Extended linear RGB** rendition is, up to a headroom chosen at export time. HDR displays apply it; every other viewer shows the base. It carries ISO 21496-1 and Ultra HDR metadata and an MPF index (`ExportFormat::GainMapJpeg`, `render_gain_map_export`, `export_gain_map_image` in `rohditor-core`; the map itself in `rohditor-gainmap`). The **GPU path** renders both renditions from one developed source, reads the HDR one back as f32 and computes the map on the CPU with the same code, `gain_map_export_image` (`GpuExportProcessor::render_gain_map`, with **Fallback** through `FallbackExporter::render_gain_map`, in `rohditor-gpu`).
 _Avoid_: HDR JPEG, Ultra HDR (that is one of its two metadata forms)
@@ -462,7 +474,7 @@ The rebuildable SQLite cache (`catalog.sqlite` in the app data directory, `AppDi
 _Avoid_: catalog database (as a separate concept from the sidecars), metadata store
 
 **Album**:
-A named list of photos from any folder that only refers to them. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).
+A named list of photos from any folder that only refers to them. It can be linked to a folder by a **Publish target**. The Albums tab lists each album with its photos below it, as a tree (`AlbumTree` in `rohditor-engine`).
 
 **Smart collection**:
 A named search query (`IndexQuery`) saved in `<config>/smart_collections/` (`SmartCollection`, `SmartCollectionStore` in `rohditor-engine`), listed beside **Albums**. It runs against the **Index** and refreshes automatically whenever the index changes, showing its matching photos in the **Gallery** like a folder or album.

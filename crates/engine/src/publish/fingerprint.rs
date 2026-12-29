@@ -1,0 +1,154 @@
+//! Tells whether exporting a photo again would give another file.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+use std::time::UNIX_EPOCH;
+
+use rohditor_core::{DescriptiveMetadata, ExportSettings};
+use rohditor_edit::EditRecipe;
+use rohditor_sidecar::PhotoId;
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::export_metadata::{ExportCredits, descriptive_metadata};
+use crate::export_options::ExportOptions;
+use crate::luts::LutStore;
+
+/// Makes the fingerprints of photos that are exported with the same choices.
+///
+/// Values at their default are left out, so a new version of Rohditor that only adds an
+/// adjustment or an option does not change the fingerprint of every photo.
+pub(super) struct Fingerprinter {
+    options: Value,
+    settings: ExportSettings,
+    credits: ExportCredits,
+    luts: LutStore,
+    /// Whether the LUT with this content hash can be used, which takes reading its file.
+    usable_luts: Mutex<HashMap<String, bool>>,
+}
+
+impl Fingerprinter {
+    pub(super) fn new(
+        options: &ExportOptions,
+        credits: ExportCredits,
+        luts: LutStore,
+    ) -> serde_json::Result<Self> {
+        Ok(Self {
+            options: chosen(options, &ExportOptions::default())?,
+            settings: options.core(),
+            credits,
+            luts,
+            usable_luts: Mutex::default(),
+        })
+    }
+
+    /// What an export of `photo` would be made from now. Fails when its files cannot be read.
+    pub(super) fn of(&self, photo: &PhotoId) -> Result<String, String> {
+        let raw = std::fs::metadata(photo.path()).map_err(|error| error.to_string())?;
+        // Nanoseconds, before or after 1970.
+        let modified = (raw.modified().ok()).map(|time| match time.duration_since(UNIX_EPOCH) {
+            Ok(after) => after.as_nanos().to_string(),
+            Err(before) => format!("-{}", before.duration().as_nanos()),
+        });
+        let recipe = rohditor_sidecar::load_recipe(photo).map_err(|error| error.to_string())?;
+        let edit = (recipe.as_ref())
+            .map(|recipe| chosen(recipe, &EditRecipe::default()))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let metadata = descriptive_metadata(photo, &self.credits, &self.settings)
+            .map_err(|error| error.to_string())?
+            .map(|metadata| metadata_json(&metadata));
+        let content = json!({
+            "raw": { "bytes": raw.len(), "modified": modified },
+            "recipe": edit,
+            // The recipe names the content of its LUT; without the LUT it gives another picture.
+            "lut": recipe.as_ref().is_some_and(|recipe| self.has_lut(recipe)),
+            "metadata": metadata,
+            "options": self.options,
+        });
+        Ok(format!("{:x}", Sha256::digest(content.to_string())))
+    }
+
+    fn has_lut(&self, recipe: &EditRecipe) -> bool {
+        let Some(look) = &recipe.lut else {
+            return false;
+        };
+        let mut usable = (self.usable_luts.lock()).unwrap_or_else(PoisonError::into_inner);
+        if let Some(usable) = usable.get(&look.content_hash) {
+            return *usable;
+        }
+        // One that is switched off is not read, so it says nothing about the next photo.
+        let has_lut = self.luts.load_for(recipe).0.active(recipe).is_some();
+        if look.is_active() {
+            usable.insert(look.content_hash.clone(), has_lut);
+        }
+        has_lut
+    }
+}
+
+fn metadata_json(metadata: &DescriptiveMetadata) -> Value {
+    let DescriptiveMetadata {
+        title,
+        caption,
+        keywords,
+        creator,
+        copyright,
+    } = metadata;
+    json!([title, caption, keywords, creator, copyright])
+}
+
+/// What `value` sets that `default` does not.
+fn chosen<T: Serialize>(value: &T, default: &T) -> serde_json::Result<Value> {
+    let difference = difference(
+        serde_json::to_value(value)?,
+        &serde_json::to_value(default)?,
+    );
+    // Not null, which stands for no edit at all.
+    Ok(difference.unwrap_or_else(|| json!({})))
+}
+
+/// The parts of `value` that are not as in `default`, or `None` if there are none.
+fn difference(value: Value, default: &Value) -> Option<Value> {
+    match (value, default) {
+        (value, default) if value == *default => None,
+        (Value::Object(fields), Value::Object(defaults)) => {
+            // Left out of the file, but not by default.
+            let gone = (defaults.keys())
+                .filter(|name| !fields.contains_key(*name))
+                .map(|name| (name.clone(), Value::Null))
+                .collect::<Vec<_>>();
+            let changed = fields.into_iter().filter_map(|(name, value)| {
+                let value = match defaults.get(&name) {
+                    Some(default) => difference(value, default)?,
+                    None => value,
+                };
+                Some((name, value))
+            });
+            Some(changed.chain(gone).collect())
+        }
+        (value, _) => Some(value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_differs_from_the_default_counts() {
+        let default = json!({ "a": 1, "b": { "c": 2, "d": 3 }, "e": [1, 2], "g": 5 });
+        let value = json!({ "a": 1, "b": { "c": 2, "d": 4 }, "e": [1], "f": 6 });
+        assert_eq!(
+            difference(value, &default),
+            Some(json!({ "b": { "d": 4 }, "e": [1], "f": 6, "g": null }))
+        );
+        assert_eq!(difference(default.clone(), &default), None);
+    }
+
+    #[test]
+    fn an_edit_at_its_defaults_is_told_apart_from_no_edit() {
+        let edit = EditRecipe::default();
+        assert_ne!(chosen(&edit, &edit).expect("json"), Value::Null);
+    }
+}
