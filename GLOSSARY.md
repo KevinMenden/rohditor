@@ -178,7 +178,7 @@ The stable name of one number of a **Recipe** that a slider sets, for agents and
 _Avoid_: parameter id, path
 
 **Preset**:
-A named partial **Recipe** covering some **Sections**, applied at a strength. Saved by the user, or read-only from a **Preset pack**.
+A named partial **Recipe** covering some **Sections**, applied at a strength. Saved by the user, or read-only from a **Preset pack**. With **Auto tone first** on, Auto tone runs on the photo before: it decides exposure, highlights, shadows and blacks, whatever the strength, and the preset adds everything else. Auto tone then measures the photo without the look, that is with its own four values and the applied sections at their starting values, so a dark look stays dark and applying the preset again finds the same tone (`Preset::auto_tone`, `Preset::without_look`). That takes a small render, which `presets::batch` in `rohditor-engine` does in the background, for the open photo or for many.
 
 **Snapshot**:
 A named version of one photo's edit to go back to: a complete **Recipe**, crop and masks included, stored in the photo's **Sidecar** beside its current recipe and never in it. Unlike the undo history it stays when the photo is closed. Applying one is an undo step; copying, presets and exports ignore them. A photo has at most 20, and beyond that only one kept because the edit **Changed on disk** (`Snapshot`, `MAX_SNAPSHOTS` in `rohditor-engine`).
@@ -220,8 +220,12 @@ _Avoid_: sidecar (alone, for this file), XMP file
 A choice among options stored in the **Recipe**, such as the rendering profile.
 _Avoid_: using it for a mask or a set of photos
 
+**Tone curve**:
+The free curve on luminance after the Light sliders, through up to 16 points on sRGB-encoded axes (`ToneCurve` in `rohditor-edit`). Its two **end points** start at (0, 0) and (1, 1); they can be moved, which lifts black or lowers white for a faded look, but not removed. The red, green and blue **channel curves** work the same way on one channel each.
+_Avoid_: point curve; base curve (that is the **Rendering profile**)
+
 **Tone targeting**:
-Dragging up or down on the photo to adjust the tone under the pointer: a point of the tone curve, or the Light slider (Blacks, Shadows, Highlights or Whites) that moves that tone most (`ToneTargetDrag` in `rohditor-engine`, `tone_slider_at` in `rohditor-edit`).
+Dragging up or down on the photo to adjust the tone under the pointer: a point of the **Tone curve** (an end point only for tones at or beyond it), or the Light slider (Blacks, Shadows, Highlights or Whites) that moves that tone most (`ToneTargetDrag` in `rohditor-engine`, `tone_slider_at` in `rohditor-edit`).
 _Avoid_: TAT
 
 ### Color and profiles

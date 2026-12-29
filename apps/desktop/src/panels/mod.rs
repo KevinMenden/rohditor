@@ -17,6 +17,7 @@ pub mod masks;
 pub mod merge_photos;
 pub mod metadata;
 mod photo_menu;
+pub mod photo_results;
 pub mod retouch;
 mod section_toggles;
 pub mod settings;

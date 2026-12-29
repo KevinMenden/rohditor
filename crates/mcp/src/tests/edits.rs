@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rmcp::model::ReadResourceRequestParams;
 use rohditor_camera_profile::{CalibrationIlluminant, MatrixCalibration, MatrixCameraProfile};
-use rohditor_core::{CancellationToken, LutSet};
+use rohditor_core::CancellationToken;
 use rohditor_edit::{CameraProfileSelection, EditRecipe, RecipeSection, WhiteBalance};
 use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::presets::Preset;
@@ -410,7 +410,7 @@ fn a_white_balance_left_as_shot_follows_the_camera_profile() {
     assert_eq!(result.edits.recipe().color.white_balance, chosen);
 }
 
-/// The headless host, except that the photo's exposure changes while it renders, as when the
+/// The headless host, except that the photo's exposure changes while its tone is measured, as when the
 /// editor saves the photo during an auto tone.
 struct ChangingHost(HeadlessHost);
 
@@ -423,8 +423,20 @@ impl PhotoHost for ChangingHost {
         self.0.photo(photo)
     }
 
-    fn luts(&self, recipe: &EditRecipe) -> LutSet {
-        self.0.luts(recipe)
+    fn auto_tone(
+        &self,
+        photo: &Path,
+        recipe: &EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EditRecipe>, HostError> {
+        let toned = self.0.auto_tone(photo, recipe, cancel)?;
+        let mut brighten = |edits: &PhotoEdits| {
+            let mut recipe = edits.recipe().clone();
+            recipe.light.exposure_ev += 0.5;
+            recipe
+        };
+        self.0.change_recipe(photo, "test", &mut brighten, cancel)?;
+        Ok(toned)
     }
 
     fn render(
@@ -434,14 +446,7 @@ impl PhotoHost for ChangingHost {
         max_long_edge: usize,
         cancel: &CancellationToken,
     ) -> Result<RenderedPhoto, HostError> {
-        let rendered = self.0.render(photo, variant, max_long_edge, cancel)?;
-        let mut brighten = |edits: &PhotoEdits| {
-            let mut recipe = edits.recipe().clone();
-            recipe.light.exposure_ev += 0.5;
-            recipe
-        };
-        self.0.change_recipe(photo, "test", &mut brighten, cancel)?;
-        Ok(rendered)
+        self.0.render(photo, variant, max_long_edge, cancel)
     }
 
     fn edits(&self, photo: &Path, cancel: &CancellationToken) -> Result<PhotoEdits, HostError> {

@@ -9,6 +9,7 @@
 # Editing
 
 - [Develop panel](editing/develop-panel.md)
+- [Tone curve](editing/tone-curve.md)
 - [Demosaic](editing/demosaic.md)
 - [Black and white](editing/black-and-white.md)
 - [LUTs](editing/luts.md)
@@ -16,6 +17,7 @@
 - [Retouch](editing/retouch.md)
 - [Local adjustments](editing/local-adjustments.md)
 - [Presets and copy/paste](editing/presets-and-copy-paste.md)
+- [Presets for many photos](editing/presets-for-many-photos.md)
 - [Snapshots](editing/snapshots.md)
 - [Virtual copies](editing/virtual-copies.md)
 - [Undo and compare](editing/undo-and-compare.md)

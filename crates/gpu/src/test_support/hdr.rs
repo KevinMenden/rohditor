@@ -2,7 +2,7 @@
 
 use rohditor_edit::{
     EditRecipe, LocalDetail, LocalSettings, LuminanceRange, MaskMode, MaskShape,
-    RenderingProfileSelection,
+    RenderingProfileSelection, ToneCurve,
 };
 use rohditor_image::Orientation;
 use rohditor_raw::RawFrame;
@@ -46,6 +46,12 @@ pub(crate) fn hdr_recipes() -> Vec<(&'static str, EditRecipe)> {
     let mut neutral = standard.clone();
     neutral.rendering.profile = RenderingProfileSelection::NEUTRAL;
     neutral.color.saturation = 1.4;
+    // Lowered white, which highlights above 1.0 go on from, and lifted black.
+    let mut faded = neutral.clone();
+    faded.light.tone_curve = ToneCurve::through(&[[0.0, 0.15], [0.5, 0.55], [1.0, 0.85]]);
+    faded.light.channel_curves.blue = ToneCurve {
+        points: vec![[0.05, 0.1], [0.9, 0.95]],
+    };
     let mut black_and_white = standard.clone();
     black_and_white.color.black_and_white.enabled = true;
     black_and_white.color.black_and_white.mixer = [0.4, -0.7, 0.5, -0.2, 0.6, -0.5, 0.1, 0.8];
@@ -66,6 +72,7 @@ pub(crate) fn hdr_recipes() -> Vec<(&'static str, EditRecipe)> {
         ("light", light),
         ("masked", masked),
         ("neutral", neutral),
+        ("faded", faded),
         ("black_and_white", black_and_white),
         ("effects", effects),
     ]

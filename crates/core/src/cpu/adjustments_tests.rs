@@ -473,6 +473,72 @@ fn tone_curve_moves_luminance_and_leaves_hdr_samples_alone() {
 }
 
 #[test]
+fn a_faded_curve_maps_luminance_without_jumps_beyond_white() {
+    let mut recipe = neutral_recipe();
+    recipe.light.tone_curve = ToneCurve {
+        points: vec![[0.05, 0.15], [0.5, 0.5], [1.0, 0.85]],
+    };
+    let lut = ToneCurveLut::new(&recipe.light.tone_curve);
+    // An asymmetric color at rising brightness, from below black to far above white.
+    let source: Vec<f32> = (-20..600)
+        .map(|step| step as f32 / 200.0)
+        .flat_map(|scale| [1.2 * scale, 0.9 * scale, 0.7 * scale])
+        .collect();
+    let pixels = source.len() / 3;
+    let mut image = LinearRgbImage::new(
+        pixels,
+        1,
+        source.len(),
+        LinearRgbSpace::Rec2020D65,
+        source.clone(),
+    )
+    .expect("valid image");
+    apply_adjustments(&mut image, &recipe).expect("valid recipe");
+    let mut previous = f32::MIN;
+    for (pixel, before) in image.data().chunks(3).zip(source.chunks(3)) {
+        let (output, input) = (luminance(pixel), luminance(before));
+        assert!((output - lut.sample(input)).abs() < 2.0e-6, "at {input}");
+        assert!(output >= previous - 1.0e-6, "darker at {input}");
+        previous = output;
+    }
+}
+
+#[test]
+fn lifted_black_is_a_clean_gray_even_with_noise() {
+    // A dark patch whose channels have independent noise around black, some of it negative.
+    let noise = |index: usize| ((index * 7_919 + 13) % 101) as f32 / 101.0 - 0.5;
+    let source: Vec<f32> = (0..300).map(|index| 0.004 * noise(index)).collect();
+    let mut image = LinearRgbImage::new(100, 1, 300, LinearRgbSpace::Rec2020D65, source.clone())
+        .expect("valid image");
+    let mut recipe = neutral_recipe();
+    recipe.light.tone_curve = ToneCurve::through(&[[0.0, 0.25]]);
+    let lut = ToneCurveLut::new(&recipe.light.tone_curve);
+    let black = lut.black();
+    assert!(black > 0.05, "a strong lift: {black}");
+    // How much steeper than the straight line the curve is at black.
+    let slope = (lut.sample(0.002) - black) / 0.002;
+    assert!(slope < 5.0, "{slope}");
+    apply_adjustments(&mut image, &recipe).expect("valid recipe");
+
+    let spread = |pixel: &[f32]| {
+        let brightest = pixel.iter().copied().fold(f32::MIN, f32::max);
+        brightest - pixel.iter().copied().fold(f32::MAX, f32::min)
+    };
+    for (pixel, before) in image.data().chunks(3).zip(source.chunks(3)) {
+        assert!((luminance(pixel) - black).abs() < 0.01, "{pixel:?}");
+        assert!(
+            spread(pixel) <= spread(before) * slope,
+            "{before:?} became {pixel:?}"
+        );
+    }
+
+    let mut black_image =
+        LinearRgbImage::new(1, 1, 3, LinearRgbSpace::Rec2020D65, vec![0.0; 3]).expect("valid");
+    apply_adjustments(&mut black_image, &recipe).expect("valid recipe");
+    assert_eq!(black_image.data(), [black; 3]);
+}
+
+#[test]
 fn channel_curves_move_only_their_channel_and_follow_the_luminance_curve() {
     // Asymmetric channels, with an HDR sample that must stay untouched.
     let source = vec![0.05, 0.1, 0.2, 0.4, 0.2, 0.1, 1.6, 1.4, 1.2];

@@ -192,6 +192,36 @@ async fn apply_preset_applies_at_an_amount() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_preset_with_auto_tone_first_takes_the_tone_from_the_photo() {
+    let shoot = Shoot::new();
+    let mut look = EditRecipe::default();
+    look.light.exposure_ev = 3.0;
+    look.light.contrast = 0.2;
+    let look = (Preset::new("Look", &look, &[RecipeSection::Tone]).unwrap()).with_auto_tone(true);
+    let mut store = PresetStore::load(Some(&shoot.config()));
+    store.save(look).unwrap();
+    let client = connect(Arc::new(shoot.host_with_presets())).await;
+    let listing = structured(call(&client, "list_presets", json!({})).await);
+    assert_eq!(listing["presets"][0]["auto_tone_first"], true, "{listing}");
+
+    // The two photos hold the same picture, so auto tone alone finds the same for them.
+    let apply = |amount: f32| json!({"paths": ["b.ARW"], "preset": "Look", "amount": amount});
+    let tone = json!({"paths": ["day2/c.ARW"]});
+    structured(call(&client, "auto_adjust", tone).await);
+    let expected = shoot.saved("day2/c.ARW").light;
+    for amount in [0.5, 1.0] {
+        let results = structured(call(&client, "apply_preset", apply(amount)).await);
+        assert_eq!(changed(&results), [true], "{results}");
+        let light = shoot.saved("b.ARW").light;
+        assert_eq!(light.exposure_ev, expected.exposure_ev);
+        assert_eq!(light.shadows, expected.shadows);
+    }
+    assert_eq!(shoot.saved("b.ARW").light.contrast, 0.2);
+    let again = structured(call(&client, "apply_preset", apply(1.0)).await);
+    assert_eq!(changed(&again), [false], "{again}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn apply_preset_refuses_bad_requests() {
     let shoot = Shoot::new();
     shoot.save_bright_preset();

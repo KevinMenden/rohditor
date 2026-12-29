@@ -63,7 +63,7 @@ pub use noise_reduction::*;
 pub use optics::{LensCorrection, LensProfileSelection, OpticsAdjustments};
 pub use parameter::{
     LocalParameter, PARAMETER_API_VERSION, Parameter, ParameterUnit, PatchRejection, PatchedRecipe,
-    RejectedPatchEntry, apply_local_parameter_patch, apply_parameter_patch,
+    RejectedPatchEntry, apply_local_parameter_patch, apply_parameter_patch, copy_parameters,
 };
 pub use plugin_edit::{PluginEdit, PluginParamValue};
 pub use plugin_editing::{

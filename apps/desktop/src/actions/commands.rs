@@ -173,6 +173,11 @@ fn develop_commands() -> Vec<Command> {
         command("develop: import LUTs (.cube)", None, ImportLuts),
         command("develop: remove LUT", None, RemoveLut),
         command("develop: apply preset", Some("shift-p"), ApplyPreset),
+        command(
+            "develop: apply preset to selected photos",
+            None,
+            ApplyPresetToSelection,
+        ),
         command("develop: save as preset", None, SavePreset),
         command("develop: new snapshot", None, NewSnapshot),
         command("develop: choose lens profile", None, ChooseLens),

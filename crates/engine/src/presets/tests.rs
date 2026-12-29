@@ -469,3 +469,76 @@ fn the_store_holds_a_bounded_number_of_presets() {
         Err(NamedFileError::TooMany(256))
     ));
 }
+
+#[test]
+fn auto_tone_decides_four_values_and_the_amount_leaves_them_alone() {
+    let mut look = edited();
+    look.light.whites = 0.3;
+    let sections = [RecipeSection::Tone, RecipeSection::Presence];
+    let preset = (Preset::new("Look", &look, &sections).unwrap()).with_auto_tone(true);
+    // What Auto tone made of the photo.
+    let mut toned = EditRecipe::default();
+    toned.light.exposure_ev = -0.4;
+    toned.light.shadows = 0.2;
+    toned.light.highlights = -0.3;
+    toned.light.blacks = -0.1;
+
+    for amount in [0.0, 0.5, 1.0] {
+        let options = ApplyOptions {
+            amount,
+            ..ApplyOptions::default()
+        };
+        let mut expected = toned.clone();
+        expected.light.contrast = 0.2 * amount;
+        expected.light.whites = 0.3 * amount;
+        expected.presence.clarity = 0.4 * amount;
+        assert_eq!(preset.apply(&toned, &options), expected, "{amount}");
+    }
+}
+
+#[test]
+fn auto_tone_measures_the_photo_without_the_look() {
+    let preset = warm_look().with_auto_tone(true);
+    let mut base = edited();
+    base.color.vibrance = 0.3;
+    let options = ApplyOptions::default();
+    let measured = preset.without_look(&base, &options);
+    assert_eq!(measured.light, EditRecipe::default().light);
+    assert_eq!(measured.presence, EditRecipe::default().presence);
+    // What the preset does not cover is part of the photo.
+    assert_eq!(measured.color, base.color);
+    let applied = preset.apply(&base, &options);
+    assert_eq!(preset.without_look(&applied, &options), measured);
+}
+
+#[test]
+fn auto_tone_measures_sections_that_are_not_applied_but_never_its_own_values() {
+    let preset = warm_look().with_auto_tone(true);
+    let mut base = edited();
+    base.light.exposure_ev = 3.0;
+    let options = ApplyOptions {
+        sections: Some(vec![RecipeSection::Presence]),
+        ..ApplyOptions::default()
+    };
+    let measured = preset.without_look(&base, &options);
+    // The photo keeps its own contrast, so it is part of what is measured.
+    assert_eq!(measured.light.contrast, base.light.contrast);
+    assert_eq!(measured.light.exposure_ev, 0.0);
+    assert_eq!(measured.presence, EditRecipe::default().presence);
+}
+
+#[test]
+fn the_auto_tone_option_is_stored_and_old_files_load_without_it() {
+    use crate::named_files::NamedFile as _;
+
+    let on = warm_look().with_auto_tone(true);
+    assert_eq!(Preset::from_json(&on.to_json().unwrap()).unwrap(), on);
+
+    let old = warm_look().to_json().unwrap();
+    assert!(
+        !String::from_utf8(old.clone())
+            .unwrap()
+            .contains("auto_tone")
+    );
+    assert!(!Preset::from_json(&old).unwrap().auto_tone());
+}

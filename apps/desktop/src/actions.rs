@@ -63,6 +63,7 @@ actions!(
         RemoveLut,
         ChooseLens,
         ApplyPreset,
+        ApplyPresetToSelection,
         SavePreset,
         NewSnapshot,
         PickWhiteBalance,

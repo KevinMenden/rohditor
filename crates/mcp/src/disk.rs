@@ -13,6 +13,7 @@ use rohditor_core::{
     estimate_noise_profile, noise_estimate_options, resolve_as_shot_camera_color, starting_recipe,
 };
 use rohditor_edit::{AiMaskKind, CameraProfileSelection, EditRecipe, RasterMask, WhiteBalance};
+use rohditor_engine::auto_tone::ToneMeter;
 use rohditor_engine::camera_look::fit_missing_look;
 use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::luts::LutStore;
@@ -302,7 +303,6 @@ impl DiskStore {
         );
         checkpoint(cancel)?;
         let recipe = &recipe;
-        let camera_tone = recipe.rendering.camera_tone.clone();
         let options = PreviewOptions {
             render: self.options_for(recipe),
             max_long_edge,
@@ -314,7 +314,6 @@ impl DiskStore {
                 (pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
             return Ok(RenderedPhoto {
                 image: rendered.image,
-                camera_tone,
             });
         };
         let image = render_with_mask(&pipeline, frame, recipe, options, layer, cancel)
@@ -323,12 +322,12 @@ impl DiskStore {
                 path: photo_path(id),
                 layer,
             })?;
-        Ok(RenderedPhoto { image, camera_tone })
+        Ok(RenderedPhoto { image })
     }
 
     /// The LUT of `recipe`, if it is installed now: the editor may have installed or removed
     /// LUTs since the last call.
-    pub(crate) fn luts(&self, recipe: &EditRecipe) -> LutSet {
+    fn luts(&self, recipe: &EditRecipe) -> LutSet {
         if recipe.lut.is_none() {
             return LutSet::default();
         }
@@ -407,6 +406,28 @@ impl DiskStore {
             ))
         };
         self.with_frame(id, frame, recipe_override, cancel, estimate)
+    }
+
+    /// Auto tone of `recipe` (see [`crate::PhotoHost::auto_tone`]), with the photo decoded from
+    /// disk unless `frame` is given.
+    pub(crate) fn auto_tone(
+        &self,
+        id: &PhotoId,
+        frame: Option<&RawFrame>,
+        recipe: &EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EditRecipe>, HostError> {
+        let meter = ToneMeter {
+            decoder: Arc::clone(&self.decoder),
+            pipeline: self.pipeline.clone(),
+            render_options: self.render_options(),
+            camera_look_cache: self.camera_look_cache.clone(),
+        };
+        self.with_frame(id, frame, Some(recipe.clone()), cancel, |frame, recipe| {
+            meter
+                .auto_tone(id.path(), frame, recipe, &self.luts(recipe), cancel)
+                .map_err(pipeline_error("could not develop", id.path()))
+        })
     }
 
     /// What the photo's default recipe is made from, developing it the first time.

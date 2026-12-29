@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use rohditor_core::{CancellationToken, CpuPipeline, LutSet, RenderOptions};
+use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{
     BatchEvent, BatchExport, BatchRequest, BatchSummary, RecipeSource, photo_info_for,
@@ -112,8 +112,14 @@ impl PhotoHost for HeadlessHost {
         self.disk.photo_record(&id)
     }
 
-    fn luts(&self, recipe: &EditRecipe) -> LutSet {
-        self.disk.luts(recipe)
+    fn auto_tone(
+        &self,
+        photo: &Path,
+        recipe: &EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EditRecipe>, HostError> {
+        let id = self.roots.resolve_photo(photo)?;
+        self.disk.auto_tone(&id, None, recipe, cancel)
     }
 
     fn render(
@@ -127,7 +133,6 @@ impl PhotoHost for HeadlessHost {
         let mut rendered = match variant {
             PreviewVariant::Camera => RenderedPhoto {
                 image: self.disk.camera_preview(id.path())?,
-                camera_tone: None,
             },
             PreviewVariant::Edited | PreviewVariant::Unedited | PreviewVariant::Mask { .. } => self
                 .disk

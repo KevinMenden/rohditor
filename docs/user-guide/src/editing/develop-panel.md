@@ -18,7 +18,7 @@ camera and lens.
 
 | Group | Use it for |
 | --- | --- |
-| **Light** | Brightness, contrast, tone curve, texture, clarity and dehaze |
+| **Light** | Brightness, contrast, [tone curve](tone-curve.md), texture, clarity and dehaze |
 | **Color** | White balance, saturation, single colors (Color mixer), color grading, [LUTs](luts.md) and [black and white](black-and-white.md) |
 | **Detail** | [Demosaic](demosaic.md), noise reduction, sharpening and false color |
 | **Effects** | Vignette and film grain |

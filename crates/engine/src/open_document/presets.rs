@@ -3,6 +3,8 @@
 use rohditor_edit::{EditRecipe, LensProfileSelection, RecipeSection, changed_sections};
 
 use super::OpenDocument;
+use crate::auto_tone::MeasuredTone;
+use crate::presets::batch::{EDITS_CHANGED, PresetOutcome};
 use crate::presets::{ApplyOptions, Preset};
 
 /// The preset applied last, whose amount can be changed until the recipe is.
@@ -10,17 +12,38 @@ use crate::presets::{ApplyOptions, Preset};
 pub(super) struct AppliedPreset {
     preset: Preset,
     amount: f32,
-    /// The recipe it was applied to and the one that made.
+    /// The recipe it was applied to, with Auto tone's values if the preset asks for them, and the
+    /// one that made.
     base: EditRecipe,
     result: EditRecipe,
 }
 
 impl OpenDocument {
     /// Apply a preset as one undo step. Returns whether the recipe changed, and
-    /// says so if not.
+    /// says so if not. One with Auto tone first goes through
+    /// [`Self::apply_toned_preset`] instead.
     pub fn apply_preset(&mut self, preset: &Preset, amount: f32) -> bool {
+        self.apply_preset_onto(self.edits.recipe().clone(), preset, amount)
+    }
+
+    /// Apply a preset with Auto tone first, whose tone was `measured` for this photo (see
+    /// [`crate::presets::batch`]), as one undo step.
+    pub fn apply_toned_preset(
+        &mut self,
+        preset: &Preset,
+        measured: &MeasuredTone,
+    ) -> PresetOutcome {
+        let Some(base) = measured.join(self.edits.recipe()) else {
+            return PresetOutcome::Failed(EDITS_CHANGED.to_owned());
+        };
+        let changed = self.apply_preset_onto(base, preset, 1.0);
+        PresetOutcome::of(changed, measured)
+    }
+
+    /// Make `base` with the preset the photo's edit. The amount can then be changed relative to
+    /// `base`.
+    fn apply_preset_onto(&mut self, base: EditRecipe, preset: &Preset, amount: f32) -> bool {
         let amount = amount.clamp(0.0, 1.0);
-        let base = self.edits.recipe().clone();
         let (result, lens_left_out) = self.with_preset(preset, &base, amount);
         let problem = lens_left_out.then(|| {
             let problem = self.lens_profiles.problem();
@@ -212,6 +235,53 @@ mod tests {
             document.edits.recipe().optics.profile,
             LensProfileSelection::Off
         );
+    }
+
+    #[test]
+    fn auto_tone_and_the_look_are_one_step_and_the_amount_leaves_the_tone() {
+        let mut document = document();
+        let mut look = EditRecipe::default();
+        look.light.exposure_ev = 2.0;
+        look.light.contrast = 0.4;
+        let preset = (Preset::new("Look", &look, &[Section::Tone]).expect("valid preset"))
+            .with_auto_tone(true);
+        let before = document.edits.recipe().clone();
+        let mut toned = before.clone();
+        toned.light.exposure_ev = -0.5;
+        toned.light.shadows = 0.2;
+        let measured = MeasuredTone::new(before.clone(), Some(toned));
+
+        let outcome = document.apply_toned_preset(&preset, &measured);
+        assert_eq!(outcome, PresetOutcome::Applied);
+        let light = document.edits.recipe().light.clone();
+        assert_eq!((light.exposure_ev, light.shadows), (-0.5, 0.2));
+        assert_eq!(light.contrast, 0.4);
+
+        document.edits.begin_gesture();
+        assert!(document.set_preset_amount(0.5));
+        document.edits.finish_gesture();
+        let light = document.edits.recipe().light.clone();
+        assert_eq!((light.exposure_ev, light.shadows), (-0.5, 0.2));
+        assert_eq!(light.contrast, 0.2);
+
+        assert!(document.edits.undo() && document.edits.undo());
+        assert_eq!(*document.edits.recipe(), before);
+        assert!(!document.edits.undo());
+    }
+
+    #[test]
+    fn a_tone_measured_for_other_edits_is_refused() {
+        let mut document = document();
+        let measured = MeasuredTone::new(document.edits.recipe().clone(), None);
+        let mut next = document.edits.recipe().clone();
+        next.light.contrast = 0.1;
+        assert!(document.edits.set_discrete(next.clone()));
+        let preset = brighter().with_auto_tone(true);
+        assert!(matches!(
+            document.apply_toned_preset(&preset, &measured),
+            PresetOutcome::Failed(_)
+        ));
+        assert_eq!(*document.edits.recipe(), next);
     }
 
     #[test]

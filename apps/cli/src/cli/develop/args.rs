@@ -91,8 +91,9 @@ pub(in crate::cli) struct DevelopArguments {
     #[arg(long, default_value_t = BLACKS_RANGE.neutral, allow_hyphen_values = true)]
     pub(in crate::cli) blacks: f32,
 
-    /// A tone curve point as sRGB-encoded `INPUT,OUTPUT` (0 to 1), between the
-    /// fixed ends (0,0) and (1,1). Repeat for more points, in input order.
+    /// A tone curve point as sRGB-encoded `INPUT,OUTPUT` (0 to 1). The curve runs
+    /// from (0,0) to (1,1); a point at input 0 or 1 replaces that end, so `0,0.1`
+    /// lifts black. Repeat for more points, in input order.
     #[arg(long = "tone-point", value_name = "INPUT,OUTPUT", value_parser = parse_tone_point)]
     pub(in crate::cli) tone_points: Vec<[f32; 2]>,
 

@@ -13,6 +13,7 @@ mod merge;
 mod notifications;
 mod peek;
 mod plugin_commands;
+mod preset_batch;
 mod retouch;
 mod smart_previews;
 mod tools;
@@ -53,8 +54,8 @@ use crate::panels::masks::MasksPanel;
 use crate::panels::retouch::RetouchPanel;
 use crate::panels::settings::SettingsDialog;
 use crate::session::{
-    BatchEnded, EditChangedOnDisk, MergeEnded, PluginCommandFailed, SaveFailed, Session,
-    SettingsPasted,
+    BatchEnded, EditChangedOnDisk, MergeEnded, PluginCommandFailed, PresetApplied, SaveFailed,
+    Session, SettingsPasted,
 };
 use crate::theme::{
     AGENT_MAX_WIDTH, AGENT_MIN_WIDTH, AGENT_WIDTH, FILMSTRIP_HEIGHT, UI_FONT_SIZE, theme,
@@ -156,6 +157,14 @@ impl Workspace {
             window,
             |this, _, SettingsPasted(photos), window, cx| {
                 this.settings_pasted(photos, window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &session,
+            window,
+            |this, _, PresetApplied(result), window, cx| {
+                this.preset_applied(result, window, cx);
             },
         )
         .detach();
@@ -537,6 +546,7 @@ impl Workspace {
                 .document()
                 .is_some_and(|document| document.export_status.is_some());
         let merging = session.merge().is_some();
+        let applying_preset = session.preset_batch().is_some();
         let question = if exporting {
             Some((
                 "Quit while exporting?",
@@ -546,6 +556,11 @@ impl Workspace {
             Some((
                 "Quit while merging?",
                 "The merge is not finished and would be lost.",
+            ))
+        } else if applying_preset {
+            Some((
+                "Quit while applying a preset?",
+                "The photos it has not reached yet would not get it.",
             ))
         } else {
             None

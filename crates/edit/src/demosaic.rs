@@ -57,7 +57,7 @@ mod tests {
                 recipe
             );
         }
-        let older = r#"{"schema_version": 31, "light": {}, "color": {}, "geometry": {}}"#;
+        let older = r#"{"schema_version": 32, "light": {}, "color": {}, "geometry": {}}"#;
         let older: EditRecipe = serde_json::from_str(older).expect("previous schema");
         assert_eq!(older.schema_version, EDIT_RECIPE_SCHEMA_VERSION);
         assert_eq!(older.demosaic, None);

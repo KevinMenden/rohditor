@@ -20,11 +20,19 @@
 mod tone_stages;
 mod tones;
 
-use rohditor_edit::{EXPOSURE_EV_RANGE, EditRecipe, LightAdjustments};
+use rohditor_edit::{EXPOSURE_EV_RANGE, EditRecipe, LightAdjustments, Parameter};
 
 use crate::{Histogram, LutSet, base_rendering_lut};
 use tone_stages::ToneStages;
 use tones::Tones;
+
+/// The values Auto tone decides. It keeps every other one.
+pub const AUTO_TONE_PARAMETERS: [Parameter; 4] = [
+    Parameter::Exposure,
+    Parameter::Shadows,
+    Parameter::Highlights,
+    Parameter::Blacks,
+];
 
 /// Display code the median is drawn towards, near the middle of the camera
 /// JPEG medians in the private corpus. Below 18% gray (code 118) on purpose.
@@ -65,11 +73,11 @@ const SLIDER_EPSILON: f32 = 0.05;
 pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram, luts: &LutSet) -> Option<EditRecipe> {
     let tones = Tones::new(recipe, histogram, luts);
     let median = tones.luminance_percentile(0.5);
-    if median == 0 {
-        return None;
-    }
     let base_lut = base_rendering_lut(&recipe.rendering);
     let current = ToneStages::new(base_lut.as_deref(), recipe);
+    if f32::from(median) <= current.faded(0.0).round() {
+        return None;
+    }
     let neutral_light = LightAdjustments {
         shadows: 0.0,
         highlights: 0.0,
@@ -83,9 +91,11 @@ pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram, luts: &LutSet) -> O
     let scene_of = |code: u8| current.scene_luminance(f32::from(code).max(0.5)) / current_gain;
     let scene_median = scene_of(median);
 
-    let wanted_ev = (MEDIAN_CORRECTION_STRENGTH
-        * stops_between(scene_median, neutral.scene_luminance(TARGET_MEDIAN_CODE)))
-    .clamp(-MAX_EXPOSURE_CHANGE_EV, MAX_EXPOSURE_CHANGE_EV);
+    // A black lifted or white lowered by the tone curve is a look, as in `Tones`: Auto must not
+    // work against it, so every code it aims at or compares with is `faded`.
+    let target = neutral.scene_luminance(neutral.faded(TARGET_MEDIAN_CODE));
+    let wanted_ev = (MEDIAN_CORRECTION_STRENGTH * stops_between(scene_median, target))
+        .clamp(-MAX_EXPOSURE_CHANGE_EV, MAX_EXPOSURE_CHANGE_EV);
     let wanted_median_code = neutral.display_code(scene_median * wanted_ev.exp2());
 
     let exposure_ev = if wanted_ev > 0.0 {
@@ -113,6 +123,7 @@ pub fn auto_tone(recipe: &EditRecipe, histogram: &Histogram, luts: &LutSet) -> O
     let toned = neutral.with_light(&toned_light);
     let code_after =
         |fraction: f32| toned.display_code(scene_of(tones.luminance_percentile(fraction)) * gain);
+    let ramp = |(start, full), code| ramp((toned.faded(start), toned.faded(full)), code);
     let highlights = -MAX_HIGHLIGHTS_PULL * ramp(HIGHLIGHTS_PULL_CODES, code_after(0.99));
     let blacks = -MAX_BLACKS_PULL * ramp(BLACKS_PULL_CODES, code_after(0.01));
 
@@ -146,17 +157,18 @@ fn highlight_room_ev(
     scene_of: &impl Fn(u8) -> f32,
     neutral: &ToneStages<'_>,
 ) -> f32 {
+    let ceiling = neutral.faded(HIGHLIGHT_CEILING_CODE);
     let bright = tones.brightest_channel_percentile(BRIGHT_FRACTION);
-    if f32::from(bright) >= HIGHLIGHT_CEILING_CODE {
+    if f32::from(bright) >= ceiling {
         return current_exposure_ev.max(0.0);
     }
     // On a flat shoulder one display code spans many hundredths of a stop, so a highlight
     // within a code of the ceiling has no room that could be told from rounding.
     let bright = scene_of(bright);
-    if neutral.display_code(bright) > HIGHLIGHT_CEILING_CODE - 1.0 {
+    if neutral.display_code(bright) > ceiling - 1.0 {
         return 0.0;
     }
-    stops_between(bright, neutral.scene_luminance(HIGHLIGHT_CEILING_CODE)).max(0.0)
+    stops_between(bright, neutral.scene_luminance(ceiling)).max(0.0)
 }
 
 /// Smallest Shadows value bringing the median to the wanted code, up to

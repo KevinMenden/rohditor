@@ -89,6 +89,8 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
     assert_eq!(f32::from_bits(parameters[7]), -0.1);
     assert_eq!(parameters[8], 1, "the tone curve is active");
 
+    recipe.light.tone_curve = ToneCurve::through(&[[0.0, 0.1]]);
+    recipe.light.channel_curves.green = ToneCurve::through(&[[0.0, 0.1]]);
     recipe.rendering.profile = RenderingProfileSelection::NEUTRAL;
     let neutral_geometry =
         OutputGeometry::new(7, 5, Orientation::Rotate90, None).expect("full-frame geometry");
@@ -102,6 +104,8 @@ fn shader_parameters_match_the_cpu_orientation_and_transform_contract() {
         None,
     );
     assert_eq!(neutral_parameters[1], 0);
+    assert_eq!(neutral_parameters[8], 0b1001, "the first point was moved");
+    assert_eq!(neutral_parameters[9], 0b010_111, "only that of green was");
     assert_eq!(neutral_parameters[20], 0);
     assert_eq!(neutral_parameters[21], 0);
 }

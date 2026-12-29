@@ -5,17 +5,17 @@ use rohditor_engine::copy_paste::{PasteOutcome, PhotoPaste};
 use rohditor_sidecar::PhotoId;
 
 use super::Workspace;
-use crate::panels::copy_paste::{CopyForm, PasteSummaryDialog, Purpose};
+use crate::panels::copy_paste::{CopyForm, Purpose, paste_summary};
 use crate::session::without_photo;
 use crate::ui::overlays::ToastKind;
 
 impl Workspace {
-    fn open_photo_id(&self, cx: &Context<Self>) -> Option<PhotoId> {
+    pub(super) fn open_photo_id(&self, cx: &Context<Self>) -> Option<PhotoId> {
         let session = self.session.read(cx);
         session.document().map(|document| document.photo_id())
     }
 
-    fn toast_error(&mut self, text: &str, cx: &mut Context<Self>) {
+    pub(super) fn toast_error(&mut self, text: &str, cx: &mut Context<Self>) {
         self.overlays.update(cx, |overlays, cx| {
             overlays.toast(ToastKind::Error, text.to_owned(), cx);
         });
@@ -104,7 +104,7 @@ impl Workspace {
                 }
             },
             _ => {
-                let dialog = cx.new(|cx| PasteSummaryDialog::new(photos.to_vec(), cx));
+                let dialog = cx.new(|cx| paste_summary(photos, cx));
                 overlays.show_dialog(dialog, window, cx);
             }
         });

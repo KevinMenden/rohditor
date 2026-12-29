@@ -141,6 +141,13 @@ mod tests {
         assert_eq!(recipe.raw.highlights.opposed.detection_threshold, 0.8);
     }
 
+    #[test]
+    fn tone_points_at_the_edges_move_the_ends() {
+        let faded = ["--tone-point", "0,0.1", "--tone-point", "1,0.9"];
+        let recipe = recipe_from_arguments(&parse(&faded)).expect("valid recipe");
+        assert_eq!(recipe.light.tone_curve.points, [[0.0, 0.1], [1.0, 0.9]]);
+    }
+
     /// Relative multipliers and an absolute temperature are two different white balances.
     #[test]
     fn relative_and_absolute_white_balance_conflict() {

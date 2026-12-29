@@ -126,6 +126,21 @@ pub(crate) fn gpu_control_matrix() -> Vec<(&'static str, EditRecipe)> {
     controls.push(("channel_curves", recipe));
 
     let mut recipe = neutral_recipe();
+    // Lifted black and lowered white, asymmetric and moved along both axes.
+    recipe.light.tone_curve = ToneCurve {
+        points: vec![[0.04, 0.15], [0.5, 0.52], [0.93, 0.85]],
+    };
+    controls.push(("faded_tone_curve", recipe));
+
+    let mut recipe = neutral_recipe();
+    recipe.light.channel_curves.red = ToneCurve::through(&[[0.0, 0.12]]);
+    recipe.light.channel_curves.green = ToneCurve {
+        points: vec![[0.1, 0.0], [1.0, 1.0]],
+    };
+    recipe.light.channel_curves.blue = ToneCurve::through(&[[0.0, 0.2], [1.0, 0.8]]);
+    controls.push(("faded_channel_curves", recipe));
+
+    let mut recipe = neutral_recipe();
     // The luminance curve and a single channel curve together.
     recipe.light.tone_curve = ToneCurve::through(&[[0.3, 0.4], [0.75, 0.7]]);
     recipe.light.channel_curves.blue = ToneCurve::through(&[[0.4, 0.5]]);

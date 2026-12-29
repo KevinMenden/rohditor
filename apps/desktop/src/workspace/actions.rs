@@ -9,9 +9,9 @@ use super::Workspace;
 use super::left_dock::LeftTab;
 use super::views::MainView;
 use crate::actions::{
-    ActualPixels, AddToAlbum, ApplyPreset, ApplyTool, AutoNoiseReduction, AutoTone,
-    AutoWhiteBalance, CancelTool, ChooseLens, CloseFile, ComparePhotos, CompareWith, CopySettings,
-    CreateVirtualCopy, CropTool, DeleteVirtualCopy, EditTool, Export, ExportPhotos,
+    ActualPixels, AddToAlbum, ApplyPreset, ApplyPresetToSelection, ApplyTool, AutoNoiseReduction,
+    AutoTone, AutoWhiteBalance, CancelTool, ChooseLens, CloseFile, ComparePhotos, CompareWith,
+    CopySettings, CreateVirtualCopy, CropTool, DeleteVirtualCopy, EditTool, Export, ExportPhotos,
     ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
     ImportCameraProfile, ImportLuts, KeystoneGuides, LockCrop, MergePhotos, MoveCursor,
     NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder, OpenSettings,
@@ -185,6 +185,9 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &ApplyPreset, window, cx| {
             this.develop
                 .update(cx, |panel, cx| panel.choose_preset(window, cx));
+        }))
+        .on_action(cx.listener(|this, _: &ApplyPresetToSelection, window, cx| {
+            this.choose_preset_for_selection(window, cx);
         }))
         .on_action(cx.listener(|this, _: &SavePreset, window, cx| {
             this.develop

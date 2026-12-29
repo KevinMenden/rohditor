@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use rohditor_core::{CancellationToken, CpuPipeline, LutSet, RenderOptions};
+use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::mask_inference::MaskModelProvider;
@@ -285,8 +285,16 @@ impl PhotoHost for LiveHost {
         self.disk.photo_record(&id)
     }
 
-    fn luts(&self, recipe: &EditRecipe) -> LutSet {
-        self.disk.luts(recipe)
+    fn auto_tone(
+        &self,
+        photo: &Path,
+        recipe: &EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EditRecipe>, HostError> {
+        let id = self.resolve_photo(photo)?;
+        let doc = self.active_matching(&id)?;
+        let frame = doc.as_ref().and_then(|doc| doc.frame.as_deref());
+        self.disk.auto_tone(&id, frame, recipe, cancel)
     }
 
     fn render(
@@ -300,7 +308,6 @@ impl PhotoHost for LiveHost {
         let mut rendered = match variant {
             PreviewVariant::Camera => RenderedPhoto {
                 image: self.disk.camera_preview(id.path())?,
-                camera_tone: None,
             },
             PreviewVariant::Edited | PreviewVariant::Unedited | PreviewVariant::Mask { .. } => {
                 if let Some(doc) = self.active_matching(&id)? {

@@ -18,6 +18,8 @@ pub struct PresetEntry {
     pub key: SharedString,
     pub name: SharedString,
     pub sections: Vec<RecipeSection>,
+    /// Whether Auto tone runs on the photo first.
+    pub auto_tone: bool,
     /// The plugin whose pack it is from. Such a preset is read-only.
     pub pack: Option<SharedString>,
 }
@@ -54,12 +56,14 @@ impl Presets {
             key: preset.name().to_owned().into(),
             name: preset.name().to_owned().into(),
             sections: preset.sections().to_vec(),
+            auto_tone: preset.auto_tone(),
             pack: None,
         });
         let packed = self.packs.presets.iter().map(|packed| PresetEntry {
             key: packed.key.clone().into(),
             name: packed.preset.name().to_owned().into(),
             sections: packed.preset.sections().to_vec(),
+            auto_tone: packed.preset.auto_tone(),
             pack: Some(packed.plugin_name.clone().into()),
         });
         self.entries = saved.chain(packed).collect();
@@ -67,7 +71,7 @@ impl Presets {
     }
 
     /// The preset listed under `key`.
-    fn find(&self, key: &str) -> Option<&Preset> {
+    pub(super) fn find(&self, key: &str) -> Option<&Preset> {
         self.store.get(key).or_else(|| {
             let packed = self.packs.presets.iter().find(|packed| packed.key == key);
             packed.map(|packed| &packed.preset)
@@ -85,13 +89,19 @@ impl Session {
         &self.presets.warnings
     }
 
-    /// Apply the preset listed under `key` ([`PresetEntry::key`]).
+    /// Apply the preset listed under `key` ([`PresetEntry::key`]) to the open photo: at once, or
+    /// in the background when Auto tone has to measure the photo first.
     pub fn apply_preset(&mut self, key: &str, cx: &mut Context<Self>) {
         if let Some(preset) = self.presets.find(key)
             && let Some(document) = self.document.as_mut()
-            && document.apply_preset(preset, 1.0)
         {
-            self.queue_preview();
+            if preset.auto_tone() {
+                let (preset, photo) = (preset.clone(), document.photo_id());
+                return self.start_preset_batch(preset, vec![photo], cx);
+            }
+            if document.apply_preset(preset, 1.0) {
+                self.queue_preview();
+            }
         }
         self.tick(cx);
     }
@@ -108,11 +118,12 @@ impl Session {
         }
     }
 
-    /// Save these sections of the open photo's recipe.
+    /// Save these sections of the open photo's recipe, with **Auto tone first** on or off.
     pub fn save_preset(
         &mut self,
         name: &str,
         sections: &[RecipeSection],
+        auto_tone: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let Some(document) = self.document.as_ref() else {
@@ -120,7 +131,7 @@ impl Session {
         };
         document.check_whole_edit()?;
         let result = Preset::new(name, document.edits.recipe(), sections)
-            .and_then(|preset| Ok(self.presets.store.save(preset)?));
+            .and_then(|preset| Ok(self.presets.store.save(preset.with_auto_tone(auto_tone))?));
         self.presets_changed(result, cx)
     }
 

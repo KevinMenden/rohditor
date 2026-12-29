@@ -6,7 +6,9 @@ use rohditor_core::{
     ResolvedCameraColor, XYZ_D65_TO_LINEAR_SRGB,
 };
 use rohditor_detail::PresenceSizes;
-use rohditor_edit::{CurveChannel, EditRecipe, EffectsAdjustments, RenderingProfileSelection};
+use rohditor_edit::{
+    CurveChannel, EditRecipe, EffectsAdjustments, RenderingProfileSelection, ToneCurve,
+};
 use rohditor_image::{DisplayColorSpace, Homography, RgbPrimaries, WhiteBalanceGains};
 use rohditor_lut::CubeLut;
 
@@ -29,6 +31,9 @@ use crate::presence::PresenceSliders;
 // 208..228 are the LUT's (`write_lut`), and 228..235 the presence words (`write_presence`),
 // padded to word 236.
 pub(crate) const PARAMETER_WORDS: usize = 236;
+/// Shift from the bit of an active curve to the one for a moved first point; the same in
+/// `preview.wgsl`.
+const CURVE_START_MOVED_SHIFT: u32 = 3;
 const RENDITION_WORD: usize = 10;
 const EFFECTS_WORD: usize = 149;
 const OUTPUT_GAMUT_WORD: usize = 157;
@@ -129,12 +134,14 @@ pub(crate) fn build_parameters(
     words[6] = recipe.light.whites.to_bits();
     words[7] = recipe.light.blacks.to_bits();
     // The curves themselves are LUTs in adjustment_tables.
-    words[8] = u32::from(!recipe.light.tone_curve.is_identity());
-    // One bit for each channel with a curve; words 10 and 11 stay 0 for the SDR rendition.
-    words[9] = CurveChannel::ALL
-        .iter()
-        .filter(|&&channel| !recipe.light.channel_curves.curve(channel).is_identity())
-        .fold(0, |bits, channel| bits | (1 << channel.index()));
+    let curve_bits = |curve: &ToneCurve| {
+        u32::from(!curve.is_identity()) | u32::from(curve.start_moved()) << CURVE_START_MOVED_SHIFT
+    };
+    words[8] = curve_bits(&recipe.light.tone_curve);
+    // The same bits for each channel, one apart; words 10 and 11 stay 0 for the SDR rendition.
+    words[9] = CurveChannel::ALL.iter().fold(0, |bits, &channel| {
+        bits | curve_bits(recipe.light.channel_curves.curve(channel)) << channel.index()
+    });
     words[13] = source_dimensions.0;
     words[14] = source_dimensions.1;
     let output_dimensions = output_geometry.output_dimensions();

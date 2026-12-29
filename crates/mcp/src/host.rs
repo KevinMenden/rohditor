@@ -21,8 +21,8 @@
 
 use std::path::{Path, PathBuf};
 
-use rohditor_core::{CancellationToken, ExportSettings, LutSet};
-use rohditor_edit::{AiMaskKind, CameraTone, EditRecipe, RasterMask, WhiteBalance};
+use rohditor_core::{CancellationToken, ExportSettings};
+use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::batch_export::{BatchNaming, BatchSummary};
 use rohditor_engine::export_choices::ExportChoices;
 use rohditor_engine::presets::Preset;
@@ -71,8 +71,15 @@ pub trait PhotoHost: Send + Sync {
         cancel: &CancellationToken,
     ) -> Result<RenderedPhoto, HostError>;
 
-    /// The LUTs that [`Self::render`] applies for `recipe`.
-    fn luts(&self, recipe: &EditRecipe) -> LutSet;
+    /// `recipe` with Auto tone run on it, measured on a render of the photo with `recipe`,
+    /// which need not be its edits. `None` when the photo has nothing to measure. Changes
+    /// nothing: set it with [`Self::change_recipe`]. Cancelled like [`Self::render`].
+    fn auto_tone(
+        &self,
+        photo: &Path,
+        recipe: &EditRecipe,
+        cancel: &CancellationToken,
+    ) -> Result<Option<EditRecipe>, HostError>;
 
     /// The photo's recipe and the default recipe it is edited against. Working out the defaults
     /// may develop the photo; that stops with [`HostError::Cancelled`] once `cancel` is
@@ -236,9 +243,6 @@ pub struct ListedPreset {
 #[derive(Debug, Clone)]
 pub struct RenderedPhoto {
     pub image: DisplayRgbImage<u8>,
-    /// The **Camera look** in the recipe of the render: the photo's own, or else the one fitted
-    /// for this picture. `None` when there is neither, and for the camera's own JPEG.
-    pub camera_tone: Option<CameraTone>,
 }
 
 /// A photo's recipe, with the defaults that "changed" and a reset are measured against.
