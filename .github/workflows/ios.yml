@@ -6,7 +6,6 @@ on:
     branches: [main]
     paths: &paths
       - "apps/ios/**"
-      - "apps/mobile/integration_test/photos/**"
       - "crates/phone/**"
       - "scripts/phone-app-licenses.sh"
       - ".github/actions/ios-project/**"

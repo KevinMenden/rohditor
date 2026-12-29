@@ -12,7 +12,7 @@ import 'onedrive_account.dart';
 import 'phone_storage.dart';
 
 /// This phone in the names of the conflict copies it makes.
-final deviceName = Platform.isIOS ? 'iPhone' : 'Android phone';
+const deviceName = 'Android phone';
 
 /// Where the synced photos of all cloud folders are.
 Future<String> syncRoot() async =>

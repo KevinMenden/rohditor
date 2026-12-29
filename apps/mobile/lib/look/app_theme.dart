@@ -7,7 +7,7 @@ abstract final class AppColors {
   /// Behind an open photo.
   static const photo = Colors.black;
 
-  /// Behind the library and all other pages. The start screens of iOS and Android have it too.
+  /// Behind the library and all other pages. The start screen of Android has it too.
   static const page = Color(0xFF161618);
 
   /// Buttons, tiles and groups on [page].
@@ -25,7 +25,7 @@ abstract final class AppColors {
 Duration motion(BuildContext context) =>
     reducesMotion(context) ? Duration.zero : const Duration(milliseconds: 240);
 
-/// Whether the phone is set to reduce motion. iOS and Android have a flag of their own for it.
+/// Whether the phone is set to reduce motion. There are two flags for it.
 bool reducesMotion(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context) ||
     MediaQuery.reduceMotionOf(context);

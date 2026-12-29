@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
 
@@ -11,16 +10,8 @@ import 'background_log.dart';
 import 'onedrive_account.dart';
 import 'photo_sync.dart';
 
-/// The name of the sync every few hours. iOS knows it from `ios/Runner/Info.plist` and
-/// `ios/Runner/AppDelegate.swift`, and wants it to look like this.
+/// The name of the sync every few hours.
 const regularSyncName = 'io.github.kevinmenden.rohditor.regular-sync';
-
-/// iOS ends background work after about 30 seconds, and may then end the app. This leaves the rest
-/// to finish the current file. The next sync goes on from there.
-///
-/// A sync that the app does for the worker is not cancelled, only no longer waited for: iOS suspends
-/// it with the app, which syncs again as soon as it is opened.
-const _iosTimeLimit = Duration(seconds: 20);
 
 /// The names under which the isolates of one process find each other. The app's takes ports, to
 /// which it sends null every [appSignal] while it syncs, and then whether that worked. The worker's
@@ -29,8 +20,7 @@ const appPortName = 'rohditor-app-sync';
 const workerPortName = 'rohditor-background-sync';
 const appSignal = Duration(seconds: 1);
 
-/// Where Android and iOS start the background work: in an isolate that lives only for it, but iOS
-/// does what follows leaving the app in the app's own isolate, each time again.
+/// Where Android starts the background work: in an isolate that lives only for it.
 @pragma('vm:entry-point')
 void backgroundSyncMain() {
   DartPluginRegistrant.ensureInitialized();
@@ -39,10 +29,7 @@ void backgroundSyncMain() {
     if (task == regularSyncName) {
       BackgroundLog(await syncRoot()).add(DateTime.now());
     }
-    final current = worker = SyncWorker(
-      open: _openSync,
-      timeLimit: Platform.isIOS ? _iosTimeLimit : null,
-    );
+    final current = worker = SyncWorker(open: _openSync);
     return current.run();
   }, onTaskStopped: (_, _) async => worker?.stop());
 }
@@ -64,7 +51,6 @@ class SyncWorker {
   SyncWorker({
     required this._open,
     this._appTimeout = const Duration(seconds: 5),
-    this._timeLimit,
   });
 
   /// Prepares the account, not loaded yet, and its sync.
@@ -72,9 +58,6 @@ class SyncWorker {
 
   /// How long the app may be silent before it counts as gone.
   final Duration _appTimeout;
-
-  /// After this it stops by itself, if there is a limit.
-  final Duration? _timeLimit;
   final _stops = ReceivePort();
   PhotoSync? _sync;
 
@@ -82,21 +65,18 @@ class SyncWorker {
   ReceivePort? _answers;
   bool _stopped = false;
 
-  /// Returns whether it is done; if not, Android tries again later. iOS does not.
+  /// Returns whether it is done; if not, Android tries again later.
   Future<bool> run() async {
     // There may be one of the other kind. This one does the rest of its work.
     stopWorker();
     replacePort(workerPortName, _stops.sendPort);
     _stops.listen((_) => unawaited(stop()));
-    final limit = _timeLimit;
-    final timer = limit == null ? null : Timer(limit, () => unawaited(stop()));
     try {
       return await _askApp() ?? await _syncHere();
     } catch (error) {
       debugPrint('background sync: $error');
       return false;
     } finally {
-      timer?.cancel();
       removePort(workerPortName, _stops.sendPort);
       _stops.close();
     }
