@@ -122,7 +122,8 @@ fn write_conflict_copy(
     })
 }
 
-fn remove(path: &Path) -> Result<(), SidecarError> {
+/// Delete `path`, or do nothing if it is gone already.
+pub(super) fn remove(path: &Path) -> Result<(), SidecarError> {
     match fs::remove_file(path) {
         Err(source) if source.kind() != io::ErrorKind::NotFound => Err(SidecarError::Write {
             path: path.to_owned(),
