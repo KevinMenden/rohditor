@@ -75,6 +75,76 @@ fn presets_are_saved_applied_and_managed() {
     assert_eq!(harness.exposure(), brighter);
 }
 
+fn saved_recipe(photo: &Path) -> Option<rohditor_edit::EditRecipe> {
+    rohditor_sidecar::load_recipe(&rohditor_sidecar::PhotoId::original(photo))
+        .ok()
+        .flatten()
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn a_preset_with_auto_tone_first_is_applied_to_the_open_and_the_selected_photos() {
+    let Some((mut harness, first, second)) =
+        opened_in(size(px(1440.0), px(1900.0)), "preset-auto-tone")
+    else {
+        return;
+    };
+    // The look: more contrast, and an exposure that no photo should get.
+    harness.with_session(|session, cx| {
+        session.change_recipe(
+            |recipe, _| {
+                let mut look = recipe.clone();
+                look.light.exposure_ev = 3.0;
+                look.light.contrast = 0.25;
+                look
+            },
+            cx,
+        );
+    });
+    harness.click("button:save-preset");
+    type_text(&mut harness, "look");
+    harness.click("toggle:auto-tone-first");
+    harness.capture("preset-form-auto-tone");
+    harness.keys("enter");
+    harness.draw();
+    harness.keys("secondary-z");
+    harness.click("section:Presets");
+
+    let done = |session: &Session| session.preset_batch().is_none();
+    harness.click("preset:look");
+    harness.wait_until("the preset on the open photo", done);
+    let light = |harness: &mut Harness| {
+        harness.with_session(|session, _| {
+            let document = session.document().expect("a photo is open");
+            document.edits.recipe().light.clone()
+        })
+    };
+    let toned = light(&mut harness);
+    assert_eq!(toned.contrast, 0.25);
+    assert!(toned.exposure_ev < 3.0, "{}", toned.exposure_ev);
+    harness.keys("secondary-z");
+    assert_eq!(light(&mut harness).contrast, 0.0, "one undo step");
+
+    // Onto the selection: the open photo and one that is not open.
+    harness.open_folder(first.parent().expect("a folder"));
+    harness.click_secondary("file:B.ARW");
+    harness.right_click("file:B.ARW");
+    harness.capture("photo-menu-apply-preset");
+    harness.click("menu:Apply Preset…");
+    harness.capture("choose-preset-for-selection");
+    harness.keys("enter");
+    harness.wait_until("the preset on the selection", done);
+    harness.draw();
+    harness.find("preset-summary");
+    harness.capture("preset-summary");
+    harness.click("button:close");
+    assert_eq!(light(&mut harness), toned);
+    // The same picture, so the same tone.
+    let second = saved_recipe(&second).expect("a sidecar").light;
+    assert_eq!(second.contrast, 0.25);
+    assert!((second.exposure_ev - toned.exposure_ev).abs() < 0.1);
+}
+
 /// A plugin with one preset pack of two presets, and no code.
 fn write_preset_pack(plugins: &Path) {
     use rohditor_edit::{EditRecipe, RecipeSection};

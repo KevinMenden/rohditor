@@ -1,8 +1,10 @@
 //! The presets, saved ones and those of preset packs: click one to apply it, then set how much
 //! of it. A pack's presets are read-only, so they have no rename or delete.
 
+use std::rc::Rc;
+
 use gpui::{
-    App, ClickEvent, Context, IntoElement, KeyBinding, MouseButton, MouseDownEvent, Role,
+    App, ClickEvent, Context, Entity, IntoElement, KeyBinding, MouseButton, MouseDownEvent, Role,
     SharedString, Window, actions, div, prelude::*, px,
 };
 
@@ -39,6 +41,40 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
 }
 
+/// A list to choose one of `presets` from, whose key `choose` gets, and `last` after them.
+pub fn preset_list(
+    title: &'static str,
+    presets: &[PresetEntry],
+    last: Option<SearchEntry>,
+    cx: &mut App,
+    choose: impl Fn(&str, &mut App) + 'static,
+) -> Entity<SearchList> {
+    let choose = Rc::new(choose);
+    let entries = presets.iter().map(|preset| {
+        let (choose, key) = (Rc::clone(&choose), preset.key.clone());
+        SearchEntry::new(preset.name.clone(), Some(note(preset)), move |_, cx| {
+            choose(&key, cx);
+        })
+    });
+    let entries = entries.chain(last).collect();
+    cx.new(|cx| SearchList::new(title, "Search presets…", entries, matching::words, cx))
+}
+
+/// What the preset does and where it is from, beside its name in a list.
+fn note(preset: &PresetEntry) -> SharedString {
+    let sections = match preset.sections.as_slice() {
+        [section] => section.label().to_owned(),
+        sections => format!("{} sections", sections.len()),
+    };
+    let auto_tone = preset.auto_tone.then(|| "Auto tone first".to_owned());
+    let pack = preset.pack.as_ref().map(ToString::to_string);
+    let parts: Vec<_> = (auto_tone.into_iter())
+        .chain([sections])
+        .chain(pack)
+        .collect();
+    parts.join(" · ").into()
+}
+
 impl DevelopPanel {
     /// Every listed preset has a focus, which it keeps.
     pub(super) fn list_preset_focus(&mut self, cx: &mut Context<Self>) {
@@ -67,32 +103,12 @@ impl DevelopPanel {
             return;
         }
         let panel = cx.entity();
-        let presets = self.model.presets.iter().map(|preset| {
-            let (panel, key) = (panel.clone(), preset.key.clone());
-            let sections = match preset.sections.as_slice() {
-                [section] => section.label().to_owned(),
-                sections => format!("{} sections", sections.len()),
-            };
-            let note = match &preset.pack {
-                Some(pack) => format!("{sections} · {pack}"),
-                None => sections,
-            };
-            SearchEntry::new(preset.name.clone(), Some(note.into()), move |_, cx| {
-                panel.update(cx, |panel, cx| panel.apply_preset(&key, cx));
-            })
-        });
         let save = SearchEntry::new("Save as Preset…", None, |window, cx| {
             window.dispatch_action(Box::new(SavePreset), cx);
         });
-        let entries = presets.chain([save]).collect();
-        let list = cx.new(|cx| {
-            SearchList::new(
-                "Apply preset",
-                "Search presets…",
-                entries,
-                matching::words,
-                cx,
-            )
+        let presets = &self.model.presets;
+        let list = preset_list("Apply preset", presets, Some(save), cx, move |key, cx| {
+            panel.update(cx, |panel, cx| panel.apply_preset(key, cx));
         });
         self.overlays.update(cx, |overlays, cx| {
             overlays.show_dialog(list, window, cx);
@@ -237,6 +253,9 @@ impl DevelopPanel {
         let read_only = preset.pack.is_some();
         let sections = preset.sections.iter().map(|section| section.label());
         let mut sections = sections.collect::<Vec<_>>().join(", ");
+        if preset.auto_tone {
+            sections = format!("Auto tone first, then {sections}");
+        }
         if let Some(pack) = &preset.pack {
             sections = format!("{sections} · from {pack}");
         }

@@ -18,11 +18,7 @@ impl OpenDocument {
     /// [`DiskEdit`]: crate::disk_edit::DiskEdit
     #[must_use = "the caller must queue a preview"]
     pub fn load_disk_change(&mut self, tool: &mut ActiveTool) -> bool {
-        let unsaved_work = self.is_dirty()
-            || self.edits.gesture_active()
-            || tool.is_modified()
-            || self.spots_being_placed().next().is_some();
-        if unsaved_work {
+        if self.has_unsaved_work(tool) {
             self.follow_read_only();
             return false;
         }
@@ -43,6 +39,15 @@ impl OpenDocument {
         tool.sync(self.edits.recipe());
         self.load_snapshots();
         changed
+    }
+
+    /// Whether there is work, also what `tool` drafted, that the next save would write over an
+    /// edit that somebody else puts on disk now.
+    pub fn has_unsaved_work(&self, tool: &ActiveTool) -> bool {
+        self.is_dirty()
+            || self.edits.gesture_active()
+            || tool.is_modified()
+            || self.spots_being_placed().next().is_some()
     }
 
     /// The document was opened with an edit that could not be saved. It counts as unsaved work, so
@@ -147,6 +152,22 @@ mod tests {
         assert!(document.edits.undo());
         assert_eq!(document.edits.recipe(), &exposed(0.1));
         assert!(!save(&mut document), "the loaded edit is a known one");
+    }
+
+    #[test]
+    fn work_in_progress_is_unsaved_until_it_is_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut document, _) = open(folder.path());
+        let tool = ActiveTool::default();
+        assert!(!document.has_unsaved_work(&tool));
+        document.edits.begin_gesture();
+        assert!(document.has_unsaved_work(&tool), "nothing moved yet");
+        document.edits.finish_gesture();
+        assert!(!document.has_unsaved_work(&tool));
+        document.edits.set_discrete(exposed(0.1));
+        assert!(document.has_unsaved_work(&tool));
+        save(&mut document);
+        assert!(!document.has_unsaved_work(&tool));
     }
 
     #[test]

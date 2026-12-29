@@ -10,7 +10,8 @@ use rohditor_sidecar::PhotoId;
 use super::AlbumsPanel;
 use crate::assets::Icon;
 use crate::panels::photo_menu::{
-    add_to_album, export_selection, merge_photos, paste_settings, path_entries, sync_settings,
+    add_to_album, apply_preset, export_selection, merge_photos, paste_settings, path_entries,
+    sync_settings,
 };
 use crate::theme::{RADIUS, SMALL_FONT_SIZE, theme};
 use crate::ui::button::icon;
@@ -160,6 +161,7 @@ impl AlbumsPanel {
             export_selection(),
             paste_settings(),
             sync_settings(),
+            apply_preset(),
             remove,
         ];
         if self.commands.library.read(cx).selected_count() >= 2 {

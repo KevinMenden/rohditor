@@ -82,10 +82,10 @@ pub use cpu::{
 pub use cpu::{normalize_raw, normalize_raw_preview, raw_crop_dimensions, white_balance_gains};
 pub use cpu_only::{coverage_plane_components, cpu_only_stage_reason};
 pub use editing::{
-    MaskProxy, WhiteBalanceMode, WhiteBalanceModeMemory, auto_tone, before_recipe,
-    color_sample_srgb, default_recipe, developed_patch, is_effectively_empty, render_mask_proxy,
-    render_scene_proxy, sample_color_range, sample_curve_input, sample_light_input,
-    sample_mixer_channel, white_balance_from_camera_sample,
+    AUTO_TONE_PARAMETERS, MaskProxy, WhiteBalanceMode, WhiteBalanceModeMemory, auto_tone,
+    before_recipe, color_sample_srgb, default_recipe, developed_patch, is_effectively_empty,
+    render_mask_proxy, render_scene_proxy, sample_color_range, sample_curve_input,
+    sample_light_input, sample_mixer_channel, white_balance_from_camera_sample,
 };
 #[cfg(feature = "raw")]
 pub use editing::{

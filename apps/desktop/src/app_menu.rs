@@ -5,11 +5,11 @@ use gpui::{Action, App, Menu, MenuItem, OsAction};
 use rohditor_sidecar::marks::{ColorLabel, MAX_RATING, PickFlag};
 
 use crate::actions::{
-    ActualPixels, CloseFile, Command, CopySettings, CreateVirtualCopy, DeleteVirtualCopy, Export,
-    ExportSelection, FlagPhotos, Hide, LabelPhotos, MergePhotos, OpenFile, OpenFolder,
-    OpenSettings, PasteSettings, Quit, RatePhotos, Redo, RefreshFolders, Save, SyncSettings,
-    ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleFiles, ToggleFilmstrip,
-    ToggleHdrHeadroom, Undo, ZoomToFit,
+    ActualPixels, ApplyPresetToSelection, CloseFile, Command, CopySettings, CreateVirtualCopy,
+    DeleteVirtualCopy, Export, ExportSelection, FlagPhotos, Hide, LabelPhotos, MergePhotos,
+    OpenFile, OpenFolder, OpenSettings, PasteSettings, Quit, RatePhotos, Redo, RefreshFolders,
+    Save, SyncSettings, ToggleClipping, ToggleCommandPalette, ToggleDevelop, ToggleFiles,
+    ToggleFilmstrip, ToggleHdrHeadroom, Undo, ZoomToFit,
 };
 
 /// Sets the menu bar on macOS. Its entries show the keys bound to their commands, so call it
@@ -50,6 +50,7 @@ fn menus() -> Vec<Menu> {
             item(CopySettings),
             item(PasteSettings),
             item(SyncSettings),
+            item(ApplyPresetToSelection),
         ]),
         Menu::new("Photo").items(photo_entries()),
         Menu::new("View").items([

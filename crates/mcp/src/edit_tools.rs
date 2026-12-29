@@ -11,28 +11,21 @@ use std::sync::Arc;
 
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::{tool, tool_router};
-use rohditor_core::{CancellationToken, Histogram, auto_tone};
+use rohditor_core::{AUTO_TONE_PARAMETERS, CancellationToken};
 use rohditor_edit::{
     EditRecipe, Parameter, PatchRejection, RecipeSection, apply_parameter_patch, changed_sections,
     copy_sections,
 };
+use rohditor_engine::auto_tone::MeasuredTone;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::host::{AGENT_LABEL_PREFIX, HostError, PhotoEdits, PhotoHost, PreviewVariant};
+use crate::host::{AGENT_LABEL_PREFIX, HostError, PhotoEdits, PhotoHost};
 use crate::parameters::{ParameterCatalogue, rounded};
 use crate::report::{EditsReport, in_effect};
-use crate::server::{PhotoRequest, PhotoServer, STATS_LONG_EDGE, blocking};
+use crate::server::{PhotoRequest, PhotoServer, blocking};
 
-/// The parameters auto tone sets.
-const AUTO_TONE_PARAMETERS: [Parameter; 4] = [
-    Parameter::Exposure,
-    Parameter::Shadows,
-    Parameter::Highlights,
-    Parameter::Blacks,
-];
-
-const EDITS_CHANGED_NOTE: &str =
+pub(crate) const EDITS_CHANGED_NOTE: &str =
     "the edits changed while auto tone measured the photo, so it was left as it was; run it again";
 const WHITE_BALANCE_EDITS_CHANGED_NOTE: &str = "the edits changed while auto white balance measured the photo, so its white balance was left as it was; run it again";
 const NO_MIDTONES_NOTE: &str = "the photo has no midtones to measure, so it was left as it was";
@@ -489,34 +482,35 @@ fn auto_white_balance_photo(
     ))
 }
 
+/// Auto tone for the photo's edits, measured on what `to_measure` makes of them.
+pub(crate) fn measure_tone(
+    host: &dyn PhotoHost,
+    path: &Path,
+    to_measure: impl FnOnce(&EditRecipe) -> EditRecipe,
+    cancel: &CancellationToken,
+) -> Result<MeasuredTone, HostError> {
+    let edits = host.edits(path, cancel)?;
+    let toned = host.auto_tone(path, &to_measure(edits.recipe()), cancel)?;
+    Ok(MeasuredTone::new(edits.recipe().clone(), toned))
+}
+
 fn auto_tone_photo(
     host: &dyn PhotoHost,
     path: &Path,
     cancel: &CancellationToken,
 ) -> Result<(String, AutoAdjustOutcome), HostError> {
-    // Auto tone is worked out from the histogram of the recipe it is applied to. The render
-    // and the change are separate steps, so a recipe changed in between (by another call, or
-    // by the editor) is left as it is rather than given values for a histogram it no longer has.
-    let measured = host.edits(path, cancel)?;
-    let rendered = host.render(path, PreviewVariant::Edited, STATS_LONG_EDGE, cancel)?;
-    let histogram = Histogram::from_display_rgb8(&rendered.image);
-    let luts = host.luts(measured.recipe());
-    let mut note = None;
+    // The render and the change are separate steps, so a recipe changed in between (by another
+    // call, or by the editor) is left as it is rather than given values for a histogram it no
+    // longer has.
+    let measured = measure_tone(host, path, Clone::clone, cancel)?;
+    let mut note = measured
+        .found_nothing()
+        .then(|| NO_MIDTONES_NOTE.to_owned());
     let mut change = |edits: &PhotoEdits| {
-        if edits.recipe() != measured.recipe() {
+        measured.join(edits.recipe()).unwrap_or_else(|| {
             note = Some(EDITS_CHANGED_NOTE.to_owned());
-            return edits.recipe().clone();
-        }
-        // Worked out with the camera look of the render, which the edit itself may not hold and
-        // does not get here.
-        let mut shown = edits.recipe().clone();
-        (shown.rendering.camera_tone).clone_from(&rendered.camera_tone);
-        let Some(mut next) = auto_tone(&shown, &histogram, &luts) else {
-            note = Some(NO_MIDTONES_NOTE.to_owned());
-            return edits.recipe().clone();
-        };
-        (next.rendering.camera_tone).clone_from(&edits.recipe().rendering.camera_tone);
-        next
+            edits.recipe().clone()
+        })
     };
     let label = format!("{AGENT_LABEL_PREFIX}auto tone");
     let result = host.change_recipe(path, &label, &mut change, cancel)?;

@@ -11,14 +11,22 @@ use std::sync::Arc;
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::{tool, tool_router};
 use rohditor_edit::{RecipeSection, changed_sections};
+use rohditor_engine::auto_tone::MeasuredTone;
 use rohditor_engine::copy_paste::CopiedSettings;
 use rohditor_engine::presets::{ApplyOptions, Preset};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::edit_tools::{PhotoResult, check_paths, display, each_photo};
-use crate::host::{AGENT_LABEL_PREFIX, HostError, ListedPreset, PhotoHost, PresetListing};
+use crate::edit_tools::{
+    EDITS_CHANGED_NOTE, PhotoResult, check_paths, display, each_photo, measure_tone,
+};
+use crate::host::{
+    AGENT_LABEL_PREFIX, HostError, ListedPreset, PhotoEdits, PhotoHost, PresetListing,
+};
 use crate::server::{PhotoServer, blocking};
+
+const NO_TONE_NOTE: &str =
+    "the photo has no midtones to measure, so it got the look and kept its own tone";
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CopySettingsRequest {
@@ -82,6 +90,10 @@ pub struct PresetSummary {
     /// The sections the preset sets; it leaves the others alone.
     #[schemars(with = "Vec<String>")]
     pub sections: Vec<RecipeSection>,
+    /// Whether auto tone runs on each photo first: it then decides exposure, shadows,
+    /// highlights and blacks, and the preset adds the rest.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_tone_first: bool,
     /// The plugin whose preset pack it is from. Such a preset is read-only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugin: Option<String>,
@@ -93,6 +105,7 @@ impl PresetSummary {
             id: listed.id.clone(),
             name: listed.preset.name().to_owned(),
             sections: listed.preset.sections().to_vec(),
+            auto_tone_first: listed.preset.auto_tone(),
             plugin: listed.plugin.clone(),
         }
     }
@@ -113,6 +126,10 @@ pub struct Applied {
     /// Whether the edits changed and were saved; `false` when the photo already had these
     /// settings.
     pub changed: bool,
+    /// Why the photo, or its tone, was left as it was: its edits changed while auto tone
+    /// measured it, or it had nothing to measure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[tool_router(router = preset_tools, vis = "pub(crate)")]
@@ -149,7 +166,11 @@ impl PhotoServer {
                     cancel,
                 )?;
                 let changed = result.changed;
-                Ok((display(&result.edits), Applied { changed }))
+                let applied = Applied {
+                    changed,
+                    note: None,
+                };
+                Ok((display(&result.edits), applied))
             })?;
             Ok(SettingsApplied {
                 sections: copied.sections().to_vec(),
@@ -175,7 +196,9 @@ impl PhotoServer {
     /// Apply a preset (see `list_presets`) to one or more photos at an amount from 0 to 1, and
     /// save the edits. Only the preset's sections change. The amount blends from the photo's
     /// current values, so applying at 0.5 twice goes three quarters of the way; at 1 a second
-    /// application changes nothing.
+    /// application changes nothing. A preset with `auto_tone_first` develops each photo, a few
+    /// seconds each, and sets its exposure, shadows, highlights and blacks from the photo itself,
+    /// whatever the amount, and also when `sections` leaves out Tone.
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
     async fn apply_preset(
         &self,
@@ -240,6 +263,7 @@ impl PhotoServer {
             id: preset.name().to_owned(),
             name: preset.name().to_owned(),
             sections: preset.sections().to_vec(),
+            auto_tone_first: preset.auto_tone(),
             plugin: None,
         }))
     }
@@ -276,14 +300,32 @@ pub(crate) async fn apply_to_photos(
             ..ApplyOptions::default()
         };
         let photos = each_photo(&paths, cancel, |path| {
-            let result = host.change_recipe(
-                path,
-                &label,
-                &mut |edits| preset.apply(edits.recipe(), &options),
-                cancel,
-            )?;
+            let measured = (preset.auto_tone())
+                .then(|| {
+                    measure_tone(
+                        host.as_ref(),
+                        path,
+                        |edits| preset.without_look(edits, &options),
+                        cancel,
+                    )
+                })
+                .transpose()?;
+            let mut note = (measured.as_ref().is_some_and(MeasuredTone::found_nothing))
+                .then(|| NO_TONE_NOTE.to_owned());
+            let mut change = |edits: &PhotoEdits| {
+                let base = match &measured {
+                    Some(measured) => measured.join(edits.recipe()),
+                    None => Some(edits.recipe().clone()),
+                };
+                let Some(base) = base else {
+                    note = Some(EDITS_CHANGED_NOTE.to_owned());
+                    return edits.recipe().clone();
+                };
+                preset.apply(&base, &options)
+            };
+            let result = host.change_recipe(path, &label, &mut change, cancel)?;
             let changed = result.changed;
-            Ok((display(&result.edits), Applied { changed }))
+            Ok((display(&result.edits), Applied { changed, note }))
         })?;
         Ok(SettingsApplied {
             sections,

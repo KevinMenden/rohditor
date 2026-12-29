@@ -249,6 +249,7 @@ impl Workspace {
                         )
                     })
                     .children(self.batch_status(cx))
+                    .children(self.preset_status(cx))
                     .children(self.merge_status(cx))
                     .children(self.smart_previews_status(cx))
                     .children(self.plugin_command_status(cx))

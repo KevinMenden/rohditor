@@ -26,6 +26,22 @@ pub struct PatchedRecipe {
     pub rejected: Vec<RejectedPatchEntry>,
 }
 
+/// `base` with the values that `source` has for `parameters`; every other value, also in the same
+/// **Section**, is kept. `defaults` are the coordinates of a white balance that has none.
+#[must_use]
+pub fn copy_parameters(
+    base: &EditRecipe,
+    source: &EditRecipe,
+    defaults: &EditRecipe,
+    parameters: &[Parameter],
+) -> EditRecipe {
+    let mut next = base.clone();
+    for parameter in parameters {
+        parameter.write(&mut next, defaults, parameter.get(source, defaults));
+    }
+    next
+}
+
 /// `recipe` with each named parameter set to its absolute value, clamped to
 /// the parameter's range. Entries apply in order, so a later entry for the
 /// same parameter wins, and moving one end of a defringe hue range can pull

@@ -141,7 +141,9 @@ impl PhotoServer {
     /// Apply a style skill (see `list_style_skills`) to one or more photos and save the edits.
     /// Only the style's sections change, and what the style leaves to each photo (usually
     /// white balance and exposure) still needs correcting afterwards: read its instructions
-    /// with `get_style_skill` first.
+    /// with `get_style_skill` first. A style whose preset has Auto tone first also sets
+    /// exposure, shadows, highlights and blacks from the photo itself, even when `sections` leaves
+    /// out Tone.
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
     async fn apply_style(
         &self,

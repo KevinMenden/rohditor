@@ -185,7 +185,7 @@ impl Session {
     }
 
     /// One undo step, made from the recipe and its defaults.
-    pub(super) fn change_recipe(
+    pub fn change_recipe(
         &mut self,
         change: impl FnOnce(&EditRecipe, &EditRecipe) -> EditRecipe,
         cx: &mut Context<Self>,
