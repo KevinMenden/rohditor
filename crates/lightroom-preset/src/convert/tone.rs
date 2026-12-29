@@ -3,7 +3,7 @@
 use rohditor_edit::Parameter;
 
 use super::Draft;
-use crate::strengths;
+use crate::factors;
 use crate::value::Settings;
 
 /// Where the contrast slider of the process versions before 2012 did nothing.
@@ -20,23 +20,19 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
         let contrast = settings.number("Contrast")?;
         Some(contrast - OLD_NEUTRAL_CONTRAST)
     });
-    draft.slide(Parameter::Contrast, contrast, strengths::CONTRAST);
-    for (parameter, key, strength) in [
-        (
-            Parameter::Highlights,
-            "Highlights2012",
-            strengths::HIGHLIGHTS,
-        ),
-        (Parameter::Shadows, "Shadows2012", strengths::SHADOWS),
-        (Parameter::Whites, "Whites2012", strengths::WHITES),
-        (Parameter::Blacks, "Blacks2012", strengths::BLACKS),
-        (Parameter::Texture, "Texture", strengths::TEXTURE),
-        (Parameter::Dehaze, "Dehaze", strengths::DEHAZE),
+    draft.slide(Parameter::Contrast, contrast, factors::CONTRAST);
+    for (parameter, key, factor) in [
+        (Parameter::Highlights, "Highlights2012", factors::HIGHLIGHTS),
+        (Parameter::Shadows, "Shadows2012", factors::SHADOWS),
+        (Parameter::Whites, "Whites2012", factors::WHITES),
+        (Parameter::Blacks, "Blacks2012", factors::BLACKS),
+        (Parameter::Texture, "Texture", factors::TEXTURE),
+        (Parameter::Dehaze, "Dehaze", factors::DEHAZE),
     ] {
-        draft.slide(parameter, settings.number(key), strength);
+        draft.slide(parameter, settings.number(key), factor);
     }
     let clarity = settings.first_number(&["Clarity2012", "Clarity"]);
-    draft.slide(Parameter::Clarity, clarity, strengths::CLARITY);
+    draft.slide(Parameter::Clarity, clarity, factors::CLARITY);
 }
 
 /// Older presets have one switch per slider; the one for exposure stands for all.

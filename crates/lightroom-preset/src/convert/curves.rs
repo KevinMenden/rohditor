@@ -27,9 +27,9 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
     let point_curve = ["ToneCurvePV2012", "ToneCurve"]
         .iter()
         .find_map(|key| settings.points(key));
-    if let Some(points) = point_curve {
+    if let Some(curve) = point_curve.and_then(|points| curve(&points, draft)) {
         found = true;
-        draft.recipe.light.tone_curve = curve(&points, draft);
+        draft.recipe.light.tone_curve = curve;
     }
     if let Some(parametric) = ParametricCurve::from_settings(settings) {
         found = true;
@@ -40,9 +40,9 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
         });
     }
     for (channel, key) in CHANNEL_CURVES {
-        if let Some(points) = settings.points(key) {
+        let points = settings.points(key);
+        if let Some(curve) = points.and_then(|points| curve(&points, draft)) {
             found = true;
-            let curve = curve(&points, draft);
             let curves = &mut draft.recipe.light.channel_curves;
             *curves = curves.with_curve(channel, curve);
         }
@@ -52,8 +52,9 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
     }
 }
 
-/// The curve through `points` (0 to 255), or the straight one if they do not make one.
-fn curve(points: &[[f32; 2]], draft: &mut Draft) -> ToneCurve {
+/// The curve through `points` (0 to 255), or `None` if they do not make one we can
+/// have. The photo then keeps its own.
+fn curve(points: &[[f32; 2]], draft: &mut Draft) -> Option<ToneCurve> {
     let mut kept: Vec<[f32; 2]> = Vec::with_capacity(points.len());
     let mut deepest_dip = 0.0_f32;
     for point in points {
@@ -70,18 +71,18 @@ fn curve(points: &[[f32; 2]], draft: &mut Draft) -> ToneCurve {
         draft.left_out.push(LeftOut::FallingCurve);
     }
     let [first, .., last] = kept.as_slice() else {
-        return ToneCurve::default();
+        return None;
     };
     if deepest_dip > DEEPEST_FLATTENED_DIP {
-        return ToneCurve::default();
+        return None;
     }
     let (start, end) = (first[0], last[0]);
     let curve = ToneCurve { points: kept };
-    if curve.points.len() <= TONE_CURVE_MAX_POINTS {
+    Some(if curve.points.len() <= TONE_CURVE_MAX_POINTS {
         curve
     } else {
         sampled(start, end, |input| curve.evaluate(input))
-    }
+    })
 }
 
 /// `shape` between `start` and `end`, through as many points as a curve may have.

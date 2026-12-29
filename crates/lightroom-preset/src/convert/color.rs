@@ -3,7 +3,7 @@
 use rohditor_edit::{GradingTint, GradingTones, HSL_CHANNEL_COUNT, Parameter, RecipeSection};
 
 use super::Draft;
-use crate::strengths;
+use crate::factors;
 use crate::value::Settings;
 
 /// Lightroom's names of our color mixer channels, in the same order.
@@ -15,12 +15,12 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
     draft.slide(
         Parameter::Saturation,
         settings.number("Saturation"),
-        strengths::SATURATION,
+        factors::SATURATION,
     );
     draft.slide(
         Parameter::Vibrance,
         settings.number("Vibrance"),
-        strengths::VIBRANCE,
+        factors::VIBRANCE,
     );
     if settings.group_on("EnableColorAdjustments") {
         color_mixer(settings, draft);
@@ -33,21 +33,21 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
 
 fn color_mixer(settings: &Settings, draft: &mut Draft) {
     for (channel, color) in COLORS.into_iter().enumerate() {
-        for (parameter, slider, strength) in [
-            (Parameter::HslHue(channel), "Hue", strengths::MIXER_HUE),
+        for (parameter, slider, factor) in [
+            (Parameter::HslHue(channel), "Hue", factors::MIXER_HUE),
             (
                 Parameter::HslSaturation(channel),
                 "Saturation",
-                strengths::MIXER_SATURATION,
+                factors::MIXER_SATURATION,
             ),
             (
                 Parameter::HslLuminance(channel),
                 "Luminance",
-                strengths::MIXER_LUMINANCE,
+                factors::MIXER_LUMINANCE,
             ),
         ] {
             let amount = settings.number(&format!("{slider}Adjustment{color}"));
-            draft.slide(parameter, amount, strength);
+            draft.slide(parameter, amount, factor);
         }
     }
 }
@@ -69,7 +69,7 @@ fn black_and_white(settings: &Settings, draft: &mut Draft) {
             draft.slide(
                 Parameter::BlackAndWhiteMix(channel),
                 settings.number(&format!("GrayMixer{color}")),
-                strengths::BLACK_AND_WHITE_MIX,
+                factors::BLACK_AND_WHITE_MIX,
             );
         }
     }
@@ -121,6 +121,6 @@ fn color_grading(settings: &Settings, draft: &mut Draft) {
 /// `hue` is in degrees, with the primaries where our wheel has them.
 fn tint(hue: Option<f32>, saturation: Option<f32>) -> GradingTint {
     let hue = hue.unwrap_or(0.0).to_radians();
-    let strength = saturation.unwrap_or(0.0).max(0.0) * strengths::GRADING;
+    let strength = saturation.unwrap_or(0.0).max(0.0) * factors::GRADING;
     GradingTint::new(strength * hue.cos(), strength * hue.sin())
 }

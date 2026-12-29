@@ -2,16 +2,16 @@
 //!
 //! [`read_preset`] takes the bytes of one file and returns a [`LightroomPreset`]: the recipe
 //! values, which of them the preset sets, and what it holds that Rohditor has no counterpart
-//! for. The strengths are estimates (`strengths.rs`), so the result is similar to the picture in
+//! for. The conversion factors are estimates (`factors.rs`), so the result is similar to the picture in
 //! Lightroom, not the same.
 //!
 //! The crate knows neither files nor Rohditor's own preset format.
 
 mod convert;
+mod factors;
 mod left_out;
 mod lrtemplate;
 mod lua;
-mod strengths;
 #[cfg(test)]
 mod tests;
 mod value;

@@ -166,6 +166,16 @@ fn small_dips_are_flattened_and_a_negative_is_left_out() {
 }
 
 #[test]
+fn a_curve_that_is_left_out_keeps_the_photos_curves() {
+    for key in ["ToneCurvePV2012", "ToneCurvePV2012Red"] {
+        let settings = format!("{key} = {{ 0, 255, 255, 0 }}, Vibrance = 10");
+        let preset = read(&lrtemplate(&settings));
+        assert_eq!(preset.sections, [], "{key}");
+        assert_eq!(preset.left_out, [LeftOut::FallingCurve]);
+    }
+}
+
+#[test]
 fn the_four_curve_sliders_bend_their_own_part_of_the_curve() {
     let curve = |sliders: &str| read(&lrtemplate(sliders)).recipe.light.tone_curve;
     let shadows = curve("ParametricShadows = 60");
@@ -229,7 +239,7 @@ fn grading_keeps_the_hue_and_split_toning_leaves_the_midtones() {
 }
 
 #[test]
-fn effects_have_their_own_strengths() {
+fn effects_have_their_own_factors() {
     let preset = read(&lrtemplate(
         "GrainAmount = 50, GrainFrequency = 80, PostCropVignetteAmount = -20,
          PostCropVignetteFeather = 70",

@@ -30,11 +30,11 @@ impl Draft {
         self.parameters.push(parameter);
     }
 
-    /// Set `parameter` to the slider's value times `strength`, from its neutral value on. Does
+    /// Set `parameter` to the slider's value times `factor`, from its neutral value on. Does
     /// nothing when the preset has no such slider.
-    fn slide(&mut self, parameter: Parameter, slider: Option<f32>, strength: f32) {
+    fn slide(&mut self, parameter: Parameter, slider: Option<f32>, factor: f32) {
         if let Some(slider) = slider {
-            self.set(parameter, parameter.range().neutral + slider * strength);
+            self.set(parameter, parameter.range().neutral + slider * factor);
         }
     }
 }

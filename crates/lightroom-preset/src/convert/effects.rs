@@ -3,7 +3,7 @@
 use rohditor_edit::{Parameter, VIGNETTE_STOPS};
 
 use super::Draft;
-use crate::strengths;
+use crate::factors;
 use crate::value::Settings;
 
 pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
@@ -13,43 +13,43 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
     if let Some(slider) = settings.number("PostCropVignetteAmount") {
         draft.set(Parameter::VignetteAmount, vignette_amount(slider));
     }
-    for (parameter, keys, strength) in [
+    for (parameter, keys, factor) in [
         (
             Parameter::VignetteMidpoint,
             &["PostCropVignetteMidpoint"][..],
-            strengths::VIGNETTE_SHAPE,
+            factors::VIGNETTE_SHAPE,
         ),
         (
             Parameter::VignetteRoundness,
             &["PostCropVignetteRoundness"],
-            strengths::VIGNETTE_SHAPE,
+            factors::VIGNETTE_SHAPE,
         ),
         (
             Parameter::VignetteFeather,
             &["PostCropVignetteFeather"],
-            strengths::VIGNETTE_SHAPE,
+            factors::VIGNETTE_SHAPE,
         ),
         (
             Parameter::VignetteHighlights,
             &["PostCropVignetteHighlightContrast"],
-            strengths::VIGNETTE_SHAPE,
+            factors::VIGNETTE_SHAPE,
         ),
         (
             Parameter::GrainAmount,
             &["GrainAmount"],
-            strengths::GRAIN_AMOUNT,
+            factors::GRAIN_AMOUNT,
         ),
-        (Parameter::GrainSize, &["GrainSize"], strengths::GRAIN_SIZE),
+        (Parameter::GrainSize, &["GrainSize"], factors::GRAIN_SIZE),
         (
             Parameter::GrainRoughness,
             // `.lrtemplate` files have the second name.
             &["GrainRoughness", "GrainFrequency"],
-            strengths::GRAIN_ROUGHNESS,
+            factors::GRAIN_ROUGHNESS,
         ),
     ] {
         // Their scales start at 0, not at our neutral value.
         if let Some(slider) = settings.first_number(keys) {
-            draft.set(parameter, slider * strength);
+            draft.set(parameter, slider * factor);
         }
     }
 }
@@ -60,7 +60,7 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
 /// License, version 3 or later).
 fn vignette_amount(slider: f32) -> f32 {
     if slider >= 0.0 {
-        return slider * strengths::VIGNETTE_BRIGHTEN;
+        return slider * factors::VIGNETTE_BRIGHTEN;
     }
     let left = (1.0 + slider / 100.0).max(1.0e-3);
     2.5 * left.log2() / VIGNETTE_STOPS
