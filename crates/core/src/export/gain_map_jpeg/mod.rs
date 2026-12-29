@@ -17,13 +17,12 @@ mod mpf;
 
 use std::path::Path;
 
-use jpeg_encoder::ColorType;
 use rohditor_gainmap::{GainMapImage, GainMapMetadata, iso21496, xmp};
 use rohditor_image::DisplayRgbImage;
 
 use super::descriptive::DC_NAMESPACE;
 use super::exif::EmbeddedMetadata;
-use super::jpeg::encode_jpeg;
+use super::jpeg::{JpegColor, encode_jpeg};
 use super::jpeg_segments::{
     self as segments, APP1, APP2, ISO_SIGNATURE, XMP_SIGNATURE, app_segment, xmp_segment,
 };
@@ -96,7 +95,7 @@ pub fn export_gain_map_image<'a>(
         base.data(),
         width,
         height,
-        ColorType::Rgb,
+        JpegColor::Rgb,
         quality,
         Some(&icc_profile(base.color_space())),
         exif.as_deref(),
@@ -146,7 +145,7 @@ fn gain_map_jpeg(
         map.data(),
         output_dimension("gain-map width", map.width())?,
         output_dimension("gain-map height", map.height())?,
-        ColorType::Luma,
+        JpegColor::Gray,
         quality,
         None,
         None,

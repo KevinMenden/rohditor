@@ -30,7 +30,6 @@ bytemuck = { workspace = true, optional = true }
 crc32fast = { workspace = true, optional = true }
 half = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
-jpeg-encoder = { workspace = true, optional = true }
 rayon.workspace = true
 rohditor-camera-profile = { path = "../camera-profile" }
 rohditor-color = { path = "../color" }
@@ -56,6 +55,10 @@ sha2.workspace = true
 thiserror.workspace = true
 tiff = { workspace = true, optional = true }
 tracing.workspace = true
+
+# Only faster than the `image` crate where it has SIMD code (see src/export/jpeg.rs).
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+jpeg-encoder = { workspace = true, optional = true }
 
 # Without inode numbers, hard links are recognised by the file IDs Windows keeps.
 [target.'cfg(not(unix))'.dependencies]

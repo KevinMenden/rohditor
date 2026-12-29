@@ -82,7 +82,7 @@ pub enum ExportError {
     #[error("could not encode JPEG output: {source}")]
     JpegEncoding {
         #[source]
-        source: jpeg_encoder::EncodingError,
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
 
     #[error("could not encode TIFF output {path}: {source}")]
@@ -261,7 +261,7 @@ fn encode(
                 image.data(),
                 width,
                 height,
-                jpeg_encoder::ColorType::Rgb,
+                jpeg::JpegColor::Rgb,
                 *quality,
                 Some(&icc_profile),
                 exif.as_deref(),

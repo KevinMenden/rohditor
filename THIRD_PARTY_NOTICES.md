@@ -63,11 +63,11 @@ libjxl is linked statically, together with these libraries that its source conta
 
 ## JPEG (jpeg-encoder)
 
-Rohditor writes the JPEG files of an export with the `jpeg-encoder` crate, copyright (c) Volker
-Ströbel, licensed under MIT OR Apache-2.0 (<https://github.com/vstroebel/jpeg-encoder>). Its
-forward DCT is ported from mozjpeg and falls under the license of the Independent JPEG Group
-(IJG), copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding: this software is based in part
-on the work of the Independent JPEG Group.
+On x86-64 (Linux and Windows), Rohditor writes the JPEG files of an export up to quality 95 with
+the `jpeg-encoder` crate, copyright (c) Volker Ströbel, licensed under MIT OR Apache-2.0
+(<https://github.com/vstroebel/jpeg-encoder>). Its forward DCT is ported from mozjpeg and falls
+under the license of the Independent JPEG Group (IJG), copyright (C) 1991-2020, Thomas G. Lane,
+Guido Vollbeding: this software is based in part on the work of the Independent JPEG Group.
 
 ## lensfun-rs 0.7.0
 

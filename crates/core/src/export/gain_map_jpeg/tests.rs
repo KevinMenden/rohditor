@@ -67,7 +67,7 @@ fn encode_described(
         base.data(),
         13,
         9,
-        ColorType::Rgb,
+        JpegColor::Rgb,
         90,
         Some(&icc_profile(base.color_space())),
         None,
