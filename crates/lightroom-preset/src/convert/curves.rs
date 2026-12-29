@@ -47,7 +47,11 @@ pub(super) fn convert(settings: &Settings, draft: &mut Draft) {
             *curves = curves.with_curve(channel, curve);
         }
     }
-    if found {
+    // Straight curves beside one that is left out must not reset the photo's.
+    let light = &draft.recipe.light;
+    let straight = light.tone_curve.is_identity() && light.channel_curves.is_identity();
+    let only_straight_left = straight && draft.left_out.contains(&LeftOut::FallingCurve);
+    if found && !only_straight_left {
         draft.sections.push(RecipeSection::ToneCurve);
     }
 }

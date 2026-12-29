@@ -168,11 +168,17 @@ fn small_dips_are_flattened_and_a_negative_is_left_out() {
 #[test]
 fn a_curve_that_is_left_out_keeps_the_photos_curves() {
     for key in ["ToneCurvePV2012", "ToneCurvePV2012Red"] {
-        let settings = format!("{key} = {{ 0, 255, 255, 0 }}, Vibrance = 10");
-        let preset = read(&lrtemplate(&settings));
-        assert_eq!(preset.sections, [], "{key}");
-        assert_eq!(preset.left_out, [LeftOut::FallingCurve]);
+        // Lightroom writes all curves, also the straight ones.
+        for straight in ["", "ToneCurvePV2012Green = { 0, 0, 128, 128, 255, 255 },"] {
+            let settings = format!("{key} = {{ 0, 255, 255, 0 }}, {straight} Vibrance = 10");
+            let preset = read(&lrtemplate(&settings));
+            assert_eq!(preset.sections, [], "{settings}");
+            assert_eq!(preset.left_out, [LeftOut::FallingCurve]);
+        }
     }
+    // Without a left out one, straight curves are what the preset sets.
+    let straight = read(&lrtemplate("ToneCurvePV2012 = { 0, 0, 255, 255 }"));
+    assert_eq!(straight.sections, [RecipeSection::ToneCurve]);
 }
 
 #[test]
