@@ -61,7 +61,7 @@ impl OpenPhoto {
         let path = smart_preview_path(id.path()).ok_or(PhotoError::NoFileName)?;
         let preview = read_smart_preview(&path)?;
         let StoredEdit { recipe, lock } = stored_edit(id, preview.metadata());
-        // Not when the user changes the crop.
+        // Fail to open, not at every render, if the geometry is invalid.
         smart_preview_dimensions(&preview, &recipe)?;
         let metadata = preview.metadata();
         let orientation = recipe.geometry.orientation(metadata.source_orientation);

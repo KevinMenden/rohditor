@@ -197,6 +197,18 @@ struct CropToolTests {
     expectClose(turned, CGRect(x: 0, y: 0, width: shape.1, height: shape.0), 1e-3)
   }
 
+  @Test func aShapeAfterAResetStartsFromAllOfThePhoto() async throws {
+    let photo = await open()
+    let tool = CropTool(photo: photo)
+    photo.setCrop(CropRect(left: 0, top: 0, right: 0.3, bottom: 1))
+    tool.choose(.original)
+    #expect(photo.crop?.isChanged == false)
+    tool.reset()
+    tool.choose(.square)
+    let square = try #require(photo.crop?.rect)
+    #expect(isClose(square.left + square.right, 1) && isClose(square.top + square.bottom, 1))
+  }
+
   @Test func aDragIsOneStepAndSavedAndKeepsTheShape() async throws {
     let photo = await open()
     let tool = CropTool(photo: photo)

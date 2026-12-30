@@ -68,6 +68,7 @@ public final class CropTool {
 
   public func reset() {
     chosen = .freeform
+    lastChoice = nil
     photo.resetCrop()
   }
 
