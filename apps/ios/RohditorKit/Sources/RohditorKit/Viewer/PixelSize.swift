@@ -14,6 +14,15 @@ public struct PixelSize: Equatable, Sendable {
     self.init(width: Double(photo.width()), height: Double(photo.height()))
   }
 
+  /// The size of all of the photo, whatever its crop is.
+  init(ofUncropped photo: any OpenPhotoProtocol) {
+    let crop = photo.cropState()
+    self.init(width: Double(crop.canvasWidth), height: Double(crop.canvasHeight))
+  }
+
+  /// Width by height.
+  var aspectRatio: Double { width / height }
+
   var longEdge: Double { max(width, height) }
 
   /// The long edge of this when it is fitted into `screen`, but never enlarged.

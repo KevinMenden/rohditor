@@ -14,10 +14,13 @@ public final class ViewedPhoto: Identifiable {
   /// What can be changed. `nil` until the photo is loaded, and when its edit is locked.
   public private(set) var edit: EditState?
 
+  /// The crop, `nil` when ``edit`` is.
+  public private(set) var crop: CropState?
+
   /// What the user should know about the photo.
   public private(set) var notices: [ViewerNotice] = []
 
-  /// Whether an adjustment is being dragged.
+  /// Whether an adjustment or the crop is being dragged.
   public private(set) var isDragging = false
 
   public let renderer: PhotoRenderer
@@ -163,6 +166,7 @@ public final class ViewedPhoto: Identifiable {
 
   private func updateEdit() {
     edit = source.flatMap { $0.editLock() == nil ? $0.editState() : nil }
+    crop = edit == nil ? nil : source?.cropState()
   }
 
   private func updateNotices() {
@@ -193,6 +197,21 @@ public final class ViewedPhoto: Identifiable {
     change { $0.resetAdjustments() }
   }
 
+  /// Crop the photo to `rect`, as far as it goes, while a finger drags the frame. ``finishDrag()`` follows.
+  /// With `moveTogether` all edges stop once one of them has to.
+  func dragCrop(to rect: CropRect, moveTogether: Bool) {
+    change(isDragging: true) { $0.dragCrop(rect: rect, moveTogether: moveTogether) }
+  }
+
+  /// Crop the photo to `rect`, or to less with the same aspect if that is not all inside the photo.
+  func setCrop(_ rect: CropRect) {
+    change { $0.setCrop(rect: rect) }
+  }
+
+  func resetCrop() {
+    change { $0.resetCrop() }
+  }
+
   public func undo() {
     change { $0.undo() }
   }
@@ -203,12 +222,15 @@ public final class ViewedPhoto: Identifiable {
 
   /// Make a change and show it. It is saved unless more follows.
   private func change(isDragging: Bool = false, _ change: (any OpenPhotoProtocol) -> Void) {
-    guard let source, edit != nil else { return }
+    guard let source, let before = edit else { return }
     change(source)
     revision += 1
     self.isDragging = isDragging
     updateEdit()
-    renderer.editChanged(isDragging: isDragging)
+    // All of the photo looks the same whatever its crop is.
+    if !renderer.showsUncropped || edit?.adjustments != before.adjustments {
+      renderer.editChanged(isDragging: isDragging)
+    }
     if !isDragging { writer.write { try source.save() } }
   }
 

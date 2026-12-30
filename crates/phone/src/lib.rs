@@ -10,6 +10,7 @@ pub mod api;
 mod backup;
 mod cloud_folders;
 mod cloud_sync;
+mod crop;
 mod edit_history;
 mod folder;
 mod jpeg;

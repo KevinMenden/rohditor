@@ -35,7 +35,7 @@ struct PhotoView: View {
         ZoomablePhoto(
           name: photo.name,
           image: isCovered ? nil : image,
-          aspectRatio: viewed?.aspectRatio ?? photo.aspectRatio,
+          aspectRatio: rendered?.aspectRatio ?? viewed?.aspectRatio ?? photo.aspectRatio,
           isOpen: isOpen && !isCovered,
           onTap: onTap,
           onHold: { isHeld in
@@ -61,8 +61,10 @@ struct PhotoView: View {
     .task { await loadThumbnail() }
   }
 
+  private var rendered: PhotoRenderer.Picture? { renderer?.before ?? renderer?.picture }
+
   private var image: PhotoImage? {
-    if let picture = renderer?.before ?? renderer?.picture { return .rendered(picture) }
+    if let rendered { return .rendered(rendered) }
     let kept = thumbnail ?? ThumbnailImages.kept(at: thumbnails.lastPath(of: photo))
     return kept.map { .thumbnail($0) }
   }

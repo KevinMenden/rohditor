@@ -31,9 +31,13 @@ Swift's `async` functions share.
 An adjustment is made in Rust, with its range and order. Swift only adds its name, symbol and number format,
 in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not compile without them.
 
-A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/`. All tools change the same
-`ViewedPhoto`, which has the undo steps and saves. There is only one so far: with the second one, `EditPage`
-needs a bar to choose between them.
+A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/` and `Crop/`, and a case of
+`EditTool`, which the bar at the bottom of `EditPage` chooses from. All tools change the same `ViewedPhoto`,
+which has the undo steps and saves.
+
+The crop frame is moved in Swift (`RohditorKit/Sources/RohditorKit/Edit/Crop/`): what the finger holds, the
+aspect and the smallest size. Rust keeps the frame inside the photo, also when the desktop straightened it.
+While the crop tool is open, `PhotoRenderer` renders all of the photo, without the vignette.
 
 ## How fast the dial is
 

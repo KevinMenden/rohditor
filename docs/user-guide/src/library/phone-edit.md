@@ -21,11 +21,12 @@ They do the same as in the [Develop panel](../editing/develop-panel.md).
 
 ## Tips
 
+- On an iPhone you can also [crop the photo](phone-crop.md).
 - The ring around a button shows how far you moved it from its starting value.
 - Double-tap the dial to reset one of them. **Reset All** resets everything in the table. It is under
   the round arrow on an iPhone, and under the three dots on Android.
 - The arrows at the top undo and redo.
-- Everything else you did on the computer stays as it is, such as the crop, masks and the shape of
-  the vignette.
+- Everything else you did on the computer stays as it is, such as masks and the shape of the
+  vignette.
 - A photo that was changed on both sides is explained in
   [When a photo was edited in two places](../editing/edited-in-two-places.md).

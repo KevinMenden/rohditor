@@ -7,7 +7,7 @@ use rohditor_core::{
     CancellationToken, OutputPolicy, PipelineError, before_recipe, render_from_smart_preview,
     smart_preview_dimensions, unedited_recipe,
 };
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{EditRecipe, GeometryAdjustments};
 use rohditor_image::{DisplayRgbImage, ImageError, allocate_zeroed_u8};
 use rohditor_sidecar::{PhotoId, SidecarError, delete_conflict_copies, save_recipe_over};
 use rohditor_smartpreview::{
@@ -16,7 +16,8 @@ use rohditor_smartpreview::{
 };
 
 use crate::adjustments;
-use crate::api::{Adjustment, EditLock, EditState, RenderedPhoto};
+use crate::api::{Adjustment, CropState, EditLock, EditState, RenderedPhoto};
+use crate::crop::CropCanvas;
 use crate::edit_history::EditHistory;
 use crate::library::{StoredEdit, stored_edit};
 use crate::lut::PhotoLut;
@@ -51,8 +52,8 @@ pub struct OpenPhoto {
     /// The edit in the sidecar, as this photo last read or wrote it. Held while writing, so that a later save never ends up below an
     /// earlier one.
     saved: Mutex<EditRecipe>,
-    /// The phone cannot change the crop, so these stay.
-    dimensions: (u32, u32),
+    /// Width and height of the upright, uncropped photo on the desktop, for which the crop is.
+    canvas: (usize, usize),
 }
 
 impl OpenPhoto {
@@ -60,7 +61,16 @@ impl OpenPhoto {
         let path = smart_preview_path(id.path()).ok_or(PhotoError::NoFileName)?;
         let preview = read_smart_preview(&path)?;
         let StoredEdit { recipe, lock } = stored_edit(id, preview.metadata());
-        let (width, height) = smart_preview_dimensions(&preview, &recipe)?;
+        // Not when the user changes the crop.
+        smart_preview_dimensions(&preview, &recipe)?;
+        let metadata = preview.metadata();
+        let orientation = recipe.geometry.orientation(metadata.source_orientation);
+        let (width, height) = (metadata.source_width, metadata.source_height);
+        let canvas = if orientation.swaps_axes() {
+            (height, width)
+        } else {
+            (width, height)
+        };
         Ok(Self {
             id: id.clone(),
             defaults: adjustments::defaults(&preview.metadata().camera, &recipe),
@@ -69,8 +79,7 @@ impl OpenPhoto {
             lut: PhotoLut::load(id, &recipe),
             saved: Mutex::new(recipe.clone()),
             history: Mutex::new(EditHistory::new(recipe)),
-            // A smart preview is at most 2560 pixels long.
-            dimensions: (width as u32, height as u32),
+            canvas,
         })
     }
 
@@ -104,12 +113,16 @@ impl OpenPhoto {
         &self.id
     }
 
-    pub(crate) const fn dimensions(&self) -> (u32, u32) {
-        self.dimensions
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        smart_preview_dimensions(&self.preview, locked(&self.history).recipe())
+            // A smart preview is at most 2560 pixels long.
+            .map(|(width, height)| (width as u32, height as u32))
+            // Only for a crop of less than a pixel, which cannot be rendered either.
+            .unwrap_or((1, 1))
     }
 
-    /// The **Before** of the photo, against its default recipe as on the desktop. Nothing that the
-    /// phone can change is in it, so it stays the same while the photo is open.
+    /// The **Before** of the photo, against its default recipe as on the desktop. The crop is the only
+    /// thing in it that the phone can change.
     fn before_recipe(&self) -> EditRecipe {
         before_recipe(locked(&self.history).recipe(), self.defaults.clone())
     }
@@ -142,6 +155,16 @@ impl OpenPhoto {
         timed_rgba(|| self.render_recipe(&self.before_recipe(), long_edge))
     }
 
+    pub(crate) fn render_uncropped_rgba(
+        &self,
+        long_edge: u32,
+    ) -> Result<RenderedPhoto, PhotoError> {
+        let mut recipe = locked(&self.history).recipe().clone();
+        recipe.geometry.crop = None;
+        recipe.effects.vignette.amount = 0.0;
+        timed_rgba(|| self.render_recipe(&recipe, long_edge))
+    }
+
     pub(crate) const fn lock_reason(&self) -> Option<EditLock> {
         self.edit_lock
     }
@@ -157,6 +180,23 @@ impl OpenPhoto {
             can_undo: history.can_undo(),
             can_redo: history.can_redo(),
         }
+    }
+
+    pub(crate) fn current_crop_state(&self) -> CropState {
+        CropCanvas::new(&locked(&self.history).recipe().geometry, self.canvas).state()
+    }
+
+    /// Give the geometry that `change` makes of the current one to `apply`, unless the edit is locked.
+    pub(crate) fn change_crop(
+        &self,
+        apply: impl FnOnce(&mut EditHistory, EditRecipe),
+        change: impl FnOnce(CropCanvas<'_>) -> GeometryAdjustments,
+    ) {
+        self.change(|history, _| {
+            let mut recipe = history.recipe().clone();
+            recipe.geometry = change(CropCanvas::new(&recipe.geometry, self.canvas));
+            apply(history, recipe);
+        });
     }
 
     /// Change the edit, unless it is locked.
@@ -241,7 +281,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::api::{AdjustmentState, SmartPreviewStatus};
+    use crate::api::{AdjustmentState, CropRect, SmartPreviewStatus};
     use crate::library;
     use crate::test_support::{HEIGHT, WIDTH, write_smart_preview, write_unedited_smart_preview};
 
@@ -515,6 +555,77 @@ mod tests {
     }
 
     #[test]
+    fn a_crop_changes_the_size_of_the_photo_and_its_before_also_when_it_is_undone() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let mut edit = default_recipe(None);
+        edit.effects.vignette.amount = -1.0;
+        save_recipe(&id, &edit).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+        let (width, height) = (HEIGHT as u32, WIDTH as u32);
+        let sizes = || {
+            let shown = photo.render_rgba(4000).expect("render");
+            let before = photo.render_before_rgba(4000).expect("render");
+            assert_eq!((shown.width, shown.height), photo.dimensions());
+            assert_eq!((before.width, before.height), photo.dimensions());
+            photo.dimensions()
+        };
+        let uncropped = || photo.render_uncropped_rgba(4000).expect("render").rgba;
+        let whole = uncropped();
+        assert!(
+            whole != photo.render_rgba(4000).expect("render").rgba,
+            "no vignette"
+        );
+        let state = photo.current_crop_state();
+        // The desktop has it twice as large.
+        assert_eq!(
+            (state.canvas_width, state.canvas_height),
+            (width * 2, height * 2)
+        );
+
+        let rect = CropRect {
+            left: 0.25,
+            top: 0.0,
+            right: 0.75,
+            bottom: 0.25,
+        };
+        photo.drag_crop(rect, false);
+        photo.drag_crop(
+            CropRect {
+                bottom: 0.5,
+                ..rect
+            },
+            false,
+        );
+        photo.finish_drag();
+        assert_eq!(sizes(), (width / 2, height / 2));
+        assert!(uncropped() == whole);
+        assert_eq!(
+            library::read(&id).smart_preview,
+            SmartPreviewStatus::Current
+        );
+        photo.write_sidecar().expect("save");
+        let saved = load_recipe(&id).expect("load").expect("an edit");
+        edit.geometry.crop = Some(
+            CropRect {
+                bottom: 0.5,
+                ..rect
+            }
+            .into(),
+        );
+        assert_eq!(saved, edit);
+
+        photo.reset_crop();
+        assert_eq!(sizes(), (width, height));
+        photo.undo();
+        assert_eq!(sizes(), (width / 2, height / 2));
+        photo.undo();
+        assert_eq!(sizes(), (width, height));
+        assert!(!photo.current_edit_state().can_undo, "one drag is one step");
+    }
+
+    #[test]
     fn a_virtual_copy_has_a_before_with_its_own_crop() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
@@ -706,6 +817,7 @@ mod tests {
             assert_eq!(state(&photo, Adjustment::Exposure).value, exposure);
             photo.drag(Adjustment::Exposure, 2.0);
             photo.reset(&Adjustment::ALL);
+            photo.reset_crop();
             assert_eq!(state(&photo, Adjustment::Exposure).value, exposure);
             photo.write_sidecar().expect("nothing to save");
             assert_eq!(std::fs::read_to_string(&path).expect("read"), content);

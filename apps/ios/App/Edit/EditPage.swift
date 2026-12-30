@@ -1,4 +1,5 @@
 import RohditorKit
+import RohditorPhone
 import SwiftUI
 
 /// Edits the open photo. The photo stays as large as the controls around it allow, and shows every
@@ -15,18 +16,23 @@ struct EditPage: View {
   @Environment(SpeedMeter.self) private var speed
   @AppStorage(SpeedMeter.isShownKey) private var showsSpeed = false
   @State private var showsControls = false
+  @State private var tool = EditTool.adjust
+
+  /// Of its own for each time that the user crops. `nil` before the first.
+  @State private var cropTool: CropTool?
 
   /// The places of everything on the screen, to know where there is room for the photo.
   @State private var screen = CGRect.zero
   @State private var topBar = CGRect.zero
-  @State private var panel = CGRect.zero
+  @State private var panelFrame = CGRect.zero
 
   /// Whether the phone is on its side, with the controls beside the photo.
   private var isSideways: Bool { height == .compact }
 
   var body: some View {
     ZStack {
-      PhotoView(photo: photo.photo, viewed: photo, isOpen: true)
+      shownPhoto
+        .animation(Animation.look(reducesMotion: reducesMotion), value: isUncropped)
         .padding(showsControls ? room : EdgeInsets())
         .onGeometryChange(for: CGRect.self) {
           $0.frame(in: .global)
@@ -46,12 +52,12 @@ struct EditPage: View {
             }
           if showsSpeed { SpeedLabel().padding(.top, 4) }
           Spacer(minLength: 0)
-          AdjustPanel(photo: photo, adjustments: edit.adjustments)
+          panel(edit)
             .frame(maxWidth: isSideways ? 340 : .infinity)
             .onGeometryChange(for: CGRect.self) {
               $0.frame(in: .global)
             } action: {
-              panel = $0
+              panelFrame = $0
             }
         }
         .opacity(showsControls ? 1 : 0)
@@ -62,6 +68,12 @@ struct EditPage: View {
     .onChange(of: photo.isDragging && showsSpeed) { _, isMeasuring in
       isMeasuring ? speed.start() : speed.stop()
     }
+    .onChange(of: tool) {
+      if tool == .crop { cropTool = CropTool(photo: photo) }
+      photo.renderer.isZoomed = false
+      photo.renderer.showsUncropped = tool == .crop
+    }
+    .onDisappear { photo.renderer.showsUncropped = false }
     .onAppear {
       withAnimation(Animation.look(reducesMotion: reducesMotion)) { showsControls = true }
     }
@@ -69,17 +81,47 @@ struct EditPage: View {
     .onChange(of: photo.edit == nil) { if photo.edit == nil { close() } }
   }
 
+  private var isUncropped: Bool { photo.renderer.picture?.isUncropped == true }
+
+  /// All of the photo with the crop frame as soon as it is rendered, and until the cropped one is.
+  @ViewBuilder private var shownPhoto: some View {
+    if isUncropped, let picture = photo.renderer.picture, let cropTool, let crop = photo.crop {
+      CropView(picture: picture, crop: crop, tool: cropTool, isDragging: photo.isDragging)
+        .allowsHitTesting(tool == .crop)
+        .transition(.opacity)
+    } else {
+      PhotoView(photo: photo.photo, viewed: photo, isOpen: true)
+        .transition(.opacity)
+    }
+  }
+
+  private func panel(_ edit: EditState) -> some View {
+    VStack(spacing: 10) {
+      switch tool {
+      case .adjust:
+        AdjustPanel(photo: photo, adjustments: edit.adjustments)
+      case .crop:
+        if let cropTool, let crop = photo.crop { CropPanel(tool: cropTool, crop: crop) }
+      }
+      EditToolPicker(tool: $tool)
+        .opacity(photo.isDragging ? 0 : 1)
+        .padding(.bottom, isSideways ? 0 : 8)
+    }
+  }
+
   /// What the controls take of the screen.
   private var room: EdgeInsets {
     EdgeInsets(
       top: max(topBar.maxY + 8, 0),
       leading: 0,
-      bottom: isSideways ? 0 : max(screen.maxY - panel.minY + 8, 0),
-      trailing: isSideways ? max(screen.maxX - panel.minX, 0) : 0
+      bottom: isSideways ? 0 : max(screen.maxY - panelFrame.minY + 8, 0),
+      trailing: isSideways ? max(screen.maxX - panelFrame.minX, 0) : 0
     )
   }
 
   private func finish() {
+    // The viewer shows the cropped photo.
+    photo.renderer.showsUncropped = false
     withAnimation(Animation.look(reducesMotion: reducesMotion)) {
       showsControls = false
     } completion: {
