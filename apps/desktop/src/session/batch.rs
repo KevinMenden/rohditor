@@ -123,7 +123,7 @@ impl Session {
         });
 
         // Reading the photos' metadata, lens database, and optional upscaler takes a while.
-        let neural = self.neural.clone();
+        let neural = self.demosaic_model().current();
         let plugins = self.renderer.plugins().clone();
         let config = self.config_directory().map(Path::to_path_buf);
         let prepared = cx.background_spawn(async move {
@@ -142,7 +142,9 @@ impl Session {
             let luts = LutStore::open(config.as_deref());
             (
                 infos,
-                session_pipeline(neural).with_plugins(plugins),
+                session_pipeline(None)
+                    .with_neural_model(neural)
+                    .with_plugins(plugins),
                 decoder,
                 upscaler,
                 luts,

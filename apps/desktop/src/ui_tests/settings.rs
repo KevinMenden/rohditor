@@ -1,6 +1,7 @@
 //! The settings dialog and the diagnostics panel.
 
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::DemosaicMethod;
 
 use super::*;
 use rohditor_engine::models::ModelRole;
@@ -355,7 +356,7 @@ pub(super) fn tiny_model() -> std::path::PathBuf {
 
 #[test]
 #[ignore = "requires a wgpu adapter"]
-fn a_neural_model_is_installed_for_the_next_start() {
+fn a_neural_model_is_installed_and_used_at_once() {
     let mut harness = Harness::new();
     harness.keys("secondary-,");
     harness.click("settings-section:Neural Models");
@@ -407,10 +408,64 @@ fn a_neural_model_is_installed_for_the_next_start() {
     harness.find("model-card:rohditor-neural-demosaic");
     harness.capture("settings-model-installed");
 
-    // Until the restart, the render worker has no model.
     harness.click("settings-section:Processing");
     harness.click("choice:demosaic:Neural");
-    assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Amaze);
+    assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Neural);
+
+    // The setting stays when the model goes, for the next one.
+    harness.with_session(|session, cx| {
+        session.remove_model("rohditor-neural-demosaic".to_owned(), cx);
+    });
+    harness.wait_until("the removed model", |session| {
+        session.neural_unavailable().is_some()
+    });
+    assert_eq!(demosaic(&mut harness), DemosaicAlgorithm::Neural);
+    harness.capture("settings-model-removed");
+}
+
+/// An open photo is developed with the model from its install on, and without it once it is
+/// removed.
+#[test]
+#[ignore = "requires a RAW file"]
+fn an_open_photo_follows_the_installed_neural_model() {
+    let Some((mut harness, ..)) = opened("neural-model-photo") else {
+        return;
+    };
+    let edit = |session: &Session| {
+        let document = session.document().expect("a photo");
+        document.edits.recipe().demosaic
+    };
+    let ran = |session: &Session| {
+        let shown = session.document()?.preview.diagnostics?;
+        Some(shown.worker.algorithm)
+    };
+    harness.with_session(|session, cx| {
+        session.set_photo_demosaic(Some(DemosaicMethod::Neural), cx);
+    });
+    harness.wait_until("the fallback", |session| {
+        session.preview_settled() && ran(session) == Some(DemosaicAlgorithm::Amaze)
+    });
+    harness.find("demosaic-problem");
+
+    harness.with_session(|session, cx| session.install_neural_model(tiny_model(), cx));
+    harness.wait_until("the neural demosaic", |session| {
+        ran(session) == Some(DemosaicAlgorithm::Neural)
+    });
+    assert_eq!(harness.lookup("demosaic-problem"), None);
+    harness.capture("neural-model-photo-installed");
+
+    harness.with_session(|session, cx| {
+        session.remove_model("rohditor-neural-demosaic".to_owned(), cx);
+    });
+    harness.wait_until("the fallback again", |session| {
+        ran(session) == Some(DemosaicAlgorithm::Amaze)
+    });
+    harness.find("demosaic-problem");
+    assert_eq!(
+        harness.with_session(|session, _| edit(session)),
+        Some(DemosaicMethod::Neural)
+    );
+    harness.capture("neural-model-photo-removed");
 }
 
 pub(super) fn write_dtmodel(path: &std::path::Path, entries: &[(&str, &[u8])]) {

@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 use rohditor_core::{ExportSettings, PluginSet, PreviewOptions, RenderOptions};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{DemosaicMethod, EditRecipe, LutLook};
+use rohditor_neural::LazyDemosaicer;
 use rohditor_raw::RawFrame;
 
 use super::*;
-use crate::coordinator::test_support::detailed_frame;
+use crate::coordinator::test_support::{detailed_frame, flat_neural_of};
 use crate::document::PreviewTicket;
 use crate::export_metadata::ExportCredits;
 
@@ -30,8 +31,9 @@ fn options(demosaic: DemosaicAlgorithm) -> RenderOptions {
     }
 }
 
-/// A frontend without a neural model.
+/// A frontend without a neural model until a test chooses one.
 struct Frontend {
+    demosaic_model: ActiveDemosaicModel,
     coordinator: RenderCoordinator,
     frame: Arc<RawFrame>,
     sequence: u64,
@@ -39,8 +41,15 @@ struct Frontend {
 
 impl Frontend {
     fn new() -> Self {
+        let demosaic_model = ActiveDemosaicModel::new(true);
         Self {
-            coordinator: RenderCoordinator::new(crate::wake::noop()).unwrap(),
+            coordinator: RenderCoordinator::with_demosaic_model(
+                crate::wake::noop(),
+                demosaic_model.clone(),
+                LutLibrary::default(),
+            )
+            .unwrap(),
+            demosaic_model,
             frame: Arc::new(detailed_frame()),
             sequence: 0,
         }
@@ -183,4 +192,97 @@ fn a_missing_model_and_a_missing_lut_are_one_warning() {
     let warning = warning.expect("a warning");
     assert!(warning.contains("no model loaded"), "{warning}");
     assert!(warning.contains("without its LUT"), "{warning}");
+}
+
+/// Previews of `recipe` until the neural pass shows, as the open photo asks for them.
+fn neural_preview(frontend: &mut Frontend, recipe: &EditRecipe) -> Vec<u8> {
+    let (_, ran) = frontend.preview(recipe, DemosaicAlgorithm::Rcd, false);
+    assert_eq!(ran, rohditor_core::NEURAL_FALLBACK_DEMOSAIC, "the stand-in");
+    frontend.wait_for(|event| match event {
+        WorkerEvent::NeuralDemosaicReady { .. } => Some(()),
+        WorkerEvent::Warning { message, .. } => panic!("{message}"),
+        _ => None,
+    });
+    let (pixels, ran) = frontend.preview(recipe, DemosaicAlgorithm::Rcd, false);
+    assert_eq!(ran, DemosaicAlgorithm::Neural);
+    pixels
+}
+
+#[test]
+fn a_model_that_is_installed_changed_or_removed_counts_from_the_next_preview_and_export() {
+    let mut frontend = Frontend::new();
+    let neural = recipe(Some(DemosaicMethod::Neural));
+    let (without, _) = frontend.preview(&neural, DemosaicAlgorithm::Rcd, false);
+
+    // The first model of the session, then another one.
+    let mut shown = Vec::new();
+    for value in [0.25, 0.5] {
+        (frontend.demosaic_model).set(Some(flat_neural_of(value).into()));
+        // An export needs no preview to have loaded the model.
+        let (export, warning) = frontend.export(&neural, DemosaicAlgorithm::Rcd);
+        assert_eq!(warning, None);
+        assert_eq!(neural_preview(&mut frontend, &neural), export);
+        shown.push(export);
+    }
+    assert_ne!(shown[0], shown[1]);
+    assert_ne!(shown[0], without);
+
+    frontend.demosaic_model.set(None);
+    let (preview, ran) = frontend.preview(&neural, DemosaicAlgorithm::Rcd, false);
+    assert_eq!(ran, rohditor_core::NEURAL_FALLBACK_DEMOSAIC);
+    assert_eq!(preview, without);
+    let (export, warning) = frontend.export(&neural, DemosaicAlgorithm::Rcd);
+    assert_eq!(export, without);
+    assert!(warning.is_some_and(|warning| warning.contains("no model loaded")));
+}
+
+/// Loading takes as long as the test lets it, and previews come all the same.
+#[test]
+fn previews_do_not_wait_for_a_model_that_is_loading() {
+    let mut frontend = Frontend::new();
+    let neural = recipe(Some(DemosaicMethod::Neural));
+    let (finish, finished) = mpsc::channel::<()>();
+    let finished = std::sync::Mutex::new(finished);
+    let slow = LazyDemosaicer::new(move || {
+        finished.lock().unwrap().recv().unwrap();
+        Ok(flat_neural_of(0.25))
+    });
+    frontend.demosaic_model.set(Some(slow.clone()));
+    // A photo that does not ask for it leaves it alone.
+    frontend.preview(&recipe(None), DemosaicAlgorithm::Rcd, false);
+    for _ in 0..2 {
+        let (_, ran) = frontend.preview(&neural, DemosaicAlgorithm::Rcd, false);
+        assert_eq!(ran, rohditor_core::NEURAL_FALLBACK_DEMOSAIC);
+    }
+    // The frontend does not wait either, and counts on the model.
+    let options = options(DemosaicAlgorithm::Rcd);
+    let resolved = frontend.coordinator.resolve_demosaic(&neural, options);
+    assert_eq!(resolved.algorithm, DemosaicAlgorithm::Neural);
+    assert!(slow.loaded().is_none());
+
+    finish.send(()).unwrap();
+    frontend
+        .wait_for(|event| matches!(event, WorkerEvent::NeuralDemosaicReady { .. }).then_some(()));
+    let (_, ran) = frontend.preview(&neural, DemosaicAlgorithm::Rcd, false);
+    assert_eq!(ran, DemosaicAlgorithm::Neural);
+}
+
+#[test]
+fn a_model_that_does_not_load_is_reported_once_and_the_fallback_stays() {
+    let mut frontend = Frontend::new();
+    let neural = recipe(Some(DemosaicMethod::Neural));
+    let broken = LazyDemosaicer::new(|| Err("the file is damaged".to_owned()));
+    frontend.demosaic_model.set(Some(broken));
+    frontend.preview(&neural, DemosaicAlgorithm::Rcd, false);
+    let warning = frontend.wait_for(|event| match event {
+        WorkerEvent::Warning { message, .. } => Some(message),
+        _ => None,
+    });
+    assert!(warning.contains("the file is damaged"), "{warning}");
+    let (_, ran) = frontend.preview(&neural, DemosaicAlgorithm::Rcd, false);
+    assert_eq!(ran, rohditor_core::NEURAL_FALLBACK_DEMOSAIC);
+    let resolved =
+        (frontend.coordinator).resolve_demosaic(&neural, options(DemosaicAlgorithm::Rcd));
+    assert!(resolved.warning.is_some());
+    assert_eq!(frontend.coordinator.try_events().count(), 0);
 }

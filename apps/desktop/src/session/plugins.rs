@@ -444,7 +444,7 @@ impl Session {
             |settings| settings.set_accepted_plugin_capabilities(id, accepted),
             cx,
         );
-        self.refresh_models();
+        self.refresh_models(cx);
         self.masks.models_changed();
     }
 
@@ -520,7 +520,7 @@ impl Session {
         let settings = self.renderer.settings.clone();
         self.settings_file.plugins.reload(&settings, changed_id);
         self.settings_file.plugin_operation = None;
-        self.refresh_models();
+        self.refresh_models(cx);
         self.masks.models_changed();
         self.plugin_presets_changed();
         self.stop_picking(cx);

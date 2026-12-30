@@ -302,7 +302,7 @@ impl PhotoHost for HeadlessHost {
         });
         let batch = BatchExport::start(
             batch,
-            self.disk.pipeline().clone(),
+            self.disk.pipeline(),
             Arc::clone(self.disk.decoder()),
             wake,
         )

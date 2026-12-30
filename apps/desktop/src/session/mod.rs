@@ -63,6 +63,7 @@ use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::mask_inference::{
     MaskGpuDevice, MaskModelProvider, MaskService, MaskServiceLimits,
 };
+use rohditor_engine::models::ActiveDemosaicModel;
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::plugins::PluginRegistry;
@@ -73,7 +74,6 @@ use rohditor_engine::smart_previews::SmartPreviewWriter;
 use rohditor_engine::tabs::OpenTabs;
 use rohditor_engine::tools::{ActiveTool, ToneTargetDrag};
 use rohditor_engine::view::ComparisonView;
-use rohditor_neural::NeuralDemosaicer;
 use rohditor_sidecar::SavedEdit;
 
 pub use batch::{BatchEnded, BatchProgress};
@@ -114,7 +114,6 @@ pub struct SessionWorkers {
     /// Wakes the session for the batch export, the presets, the merge and the smart previews of a folder, which
     /// have workers of their own.
     wake: WakeFn,
-    neural: Option<Arc<NeuralDemosaicer>>,
     /// Runs the segmentation models of the AI masks (subject, sky).
     masks: MaskService,
     /// Where those models come from, for the agents' mask tools too.
@@ -122,11 +121,12 @@ pub struct SessionWorkers {
 }
 
 impl SessionWorkers {
-    /// Start the desktop workers with the initial enabled-plugin snapshot. `neural` is the model
-    /// of the neural demosaic, if one is installed. `mask_models` supplies the segmentation models;
-    /// nothing is loaded until a mask is requested. Previews and exports apply the LUTs of `luts`.
+    /// Start the desktop workers with the initial enabled-plugin snapshot. They develop each photo
+    /// with the model that `demosaic_model` holds then. `mask_models` supplies the segmentation
+    /// models; nothing is loaded until a mask is requested. Previews and exports apply the LUTs of
+    /// `luts`.
     pub fn start_with_plugins(
-        neural: Option<Arc<NeuralDemosaicer>>,
+        demosaic_model: ActiveDemosaicModel,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
         camera_look_cache: Option<PathBuf>,
@@ -134,7 +134,7 @@ impl SessionWorkers {
         luts: LutLibrary,
     ) -> Result<Self> {
         Self::start_inner(
-            neural,
+            demosaic_model,
             mask_models,
             noise_cache,
             camera_look_cache,
@@ -144,19 +144,21 @@ impl SessionWorkers {
     }
 
     fn start_inner(
-        neural: Option<Arc<NeuralDemosaicer>>,
+        demosaic_model: ActiveDemosaicModel,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
         camera_look_cache: Option<PathBuf>,
         registry: &PluginRegistry,
         luts: LutLibrary,
     ) -> Result<Self> {
-        let (pipeline, plugins) =
-            rohditor_engine::pipeline::session_pipeline_and_plugins(neural.clone(), registry);
+        let plugins = rohditor_engine::pipeline::session_plugin_set(registry);
         let (wake, woken) = wake::channel();
-        let mut coordinator =
-            RenderCoordinator::with_pipeline(wake.clone(), pipeline, luts.clone())
-                .map_err(|e| anyhow!(e))?;
+        let mut coordinator = RenderCoordinator::with_demosaic_model(
+            wake.clone(),
+            demosaic_model.clone(),
+            luts.clone(),
+        )
+        .map_err(|e| anyhow!(e))?;
         let noise_cache = noise_cache.map(NoiseCache::new);
         if let Some(noise_cache) = &noise_cache {
             coordinator.use_noise_cache(noise_cache.clone());
@@ -175,10 +177,9 @@ impl SessionWorkers {
             mask_models,
             saves: Saves::start(wake.clone())?,
             sidecar_watcher: SidecarWatcher::start(wake.clone())?,
-            smart_previews: SmartPreviewWriter::start(neural.clone(), noise_cache, luts)?,
+            smart_previews: SmartPreviewWriter::start(demosaic_model, noise_cache, luts)?,
             woken,
             wake,
-            neural,
         })
     }
 }
@@ -228,7 +229,6 @@ pub struct Session {
     merge: Option<merge::ActiveMerge>,
     folder_previews: Option<smart_previews::ActiveFolder>,
     wake: WakeFn,
-    neural: Option<Arc<NeuralDemosaicer>>,
     /// Makes the AI masks of the open document.
     masks: MaskService,
     /// Where the mask models come from.
@@ -316,7 +316,6 @@ impl Session {
             merge: None,
             folder_previews: None,
             wake: workers.wake,
-            neural: workers.neural,
             masks: workers.masks,
             mask_models: workers.mask_models,
             _wake: workers.woken.run(cx, Self::tick),
@@ -334,9 +333,9 @@ impl Session {
         self.renderer.coordinator.camera_look_cache()
     }
 
-    /// The neural demosaic model loaded for this run, if any.
-    pub fn neural_demosaicer(&self) -> Option<Arc<NeuralDemosaicer>> {
-        self.neural.clone()
+    /// The neural demosaic model, which follows what is chosen in the settings.
+    pub fn demosaic_model(&self) -> &ActiveDemosaicModel {
+        &self.settings_file.demosaic_model
     }
 
     pub fn document(&self) -> Option<&OpenDocument> {

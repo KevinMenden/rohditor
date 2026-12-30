@@ -112,7 +112,8 @@ impl Session {
             photos: targets,
             meter: ToneMeter {
                 decoder: Arc::new(RawlerDecoder::default()),
-                pipeline: session_pipeline(self.neural.clone())
+                pipeline: session_pipeline(None)
+                    .with_neural_model(self.demosaic_model().current())
                     .with_plugins(self.renderer.plugins().clone()),
                 render_options: self.renderer.settings.render_options(),
                 camera_look_cache: coordinator.camera_look_cache().cloned(),

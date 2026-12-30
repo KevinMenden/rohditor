@@ -19,10 +19,11 @@ use rohditor_smartpreview::{FORMAT_VERSION, read_smart_preview_metadata, smart_p
 use super::{
     FolderEvent, FolderRun, FolderSummary, SmartPreviewWriter, SmartPreviews, outdated_in,
 };
-use crate::coordinator::test_support::{PathDecoder, flat_neural, sized_frame};
+use crate::coordinator::test_support::{PathDecoder, flat_neural, flat_neural_of, sized_frame};
 use crate::coordinator::{RenderCoordinator, WorkerEvent};
 use crate::document::PreviewTicket;
 use crate::luts::LutLibrary;
+use crate::models::ActiveDemosaicModel;
 use crate::noise_cache::NoiseCache;
 
 const DEMOSAIC: DemosaicAlgorithm = DemosaicAlgorithm::Rcd;
@@ -37,6 +38,7 @@ fn writer(decoder: impl RawDecoder + 'static) -> SmartPreviewWriter {
         Arc::new(decoder),
         None,
         LutLibrary::default(),
+        None.into(),
         CpuPipeline::default,
     )
     .expect("start writer")
@@ -166,6 +168,39 @@ fn a_smart_preview_follows_the_method_of_the_edit() {
 }
 
 #[test]
+fn the_writer_follows_the_neural_model_that_is_active() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let raw_file = folder.path().join("a.ARW");
+    let recipe = EditRecipe {
+        demosaic: Some(DemosaicMethod::Neural),
+        ..EditRecipe::default()
+    };
+    save_recipe(&PhotoId::original(&raw_file), &recipe).expect("save");
+    let demosaic_model = ActiveDemosaicModel::new(true);
+    let writer = SmartPreviewWriter::start_with(
+        Arc::new(PathDecoder::default()),
+        None,
+        LutLibrary::default(),
+        demosaic_model.clone(),
+        CpuPipeline::default,
+    )
+    .expect("start writer");
+    let open = Arc::new(frame());
+    let models = [None, Some(flat_neural_of(0.25)), Some(flat_neural_of(0.5))];
+    for model in models {
+        demosaic_model.set(model.clone().map(Into::into));
+        writer.refresh(raw_file.clone(), Some(&open), options(), true);
+        let mut current = previews();
+        current.pipeline = CpuPipeline::default().with_neural_model(model.map(Into::into));
+        let deadline = Instant::now() + TIMEOUT;
+        while !current.is_current(&raw_file).expect("readable edit") {
+            assert!(Instant::now() < deadline, "not written with this model");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[test]
 fn the_luts_of_a_photo_and_its_virtual_copies_are_copied_beside_it() {
     let folder = tempfile::tempdir().expect("scratch folder");
     let (config, photos) = (folder.path().join("config"), folder.path().join("photos"));
@@ -200,8 +235,14 @@ fn the_luts_of_a_photo_and_its_virtual_copies_are_copied_beside_it() {
 
     let open = Arc::new(frame());
     let decoder = Arc::new(PathDecoder::default());
-    let writer = SmartPreviewWriter::start_with(decoder, None, luts.clone(), CpuPipeline::default)
-        .expect("start writer");
+    let writer = SmartPreviewWriter::start_with(
+        decoder,
+        None,
+        luts.clone(),
+        None.into(),
+        CpuPipeline::default,
+    )
+    .expect("start writer");
     let shared = shared_lut_path(&photos, &film.content_hash);
     // The second time it repairs a damaged copy.
     for _ in 0..2 {

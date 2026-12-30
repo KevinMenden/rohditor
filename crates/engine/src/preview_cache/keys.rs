@@ -84,9 +84,9 @@ impl PreviewCacheKeys {
             })
             .flatten();
         let provenance = pipeline.optics_cache_provenance(frame, recipe, options.render);
-        let neural_model = pipeline
-            .neural_model_id()
-            .filter(|_| options.render.demosaic == DemosaicAlgorithm::Neural);
+        let neural_model = (options.render.demosaic == DemosaicAlgorithm::Neural)
+            .then(|| pipeline.neural_model_id())
+            .flatten();
         let plugin_provenance = pipeline.plugins().cache_provenance(recipe);
         Self::new_with_optics(
             document_id,

@@ -32,9 +32,9 @@ Models are optional and run on your computer. **Download** gets one of Rohditor'
 | **Subject mask**, **Sky mask** | [Masks](../editing/local-adjustments.md) that find the subject or the sky | 188 MB, 176 MB |
 | **Upscale** | **AI upscale** in the [export](../library/export.md) | 4 MB |
 | **Interactive mask** | Selecting an object with a click | None yet, install a SAM 2.1 model |
-| **Demosaic & raw denoise** | The Neural demosaic algorithm, after a restart | None yet |
+| **Demosaic & raw denoise** | The Neural demosaic algorithm | None yet |
 
-If you have several models for a task, click **Select** on the one to use.
+If you have several models for a task, click **Select** on the one to use. It is used from then on.
 
 ## Plugins
 

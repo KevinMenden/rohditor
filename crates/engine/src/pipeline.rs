@@ -48,14 +48,3 @@ pub fn session_plugin_set(registry: &PluginRegistry) -> PluginSet {
             }
         })
 }
-
-/// Build the worker's optics/neural base pipeline and the initial plugin snapshot separately.
-/// Interactive requests attach their own snapshot with [`CpuPipeline::with_plugins`], so the base
-/// never mutates a shared plugin set during a render.
-#[must_use]
-pub fn session_pipeline_and_plugins(
-    neural: Option<Arc<NeuralDemosaicer>>,
-    registry: &PluginRegistry,
-) -> (CpuPipeline, PluginSet) {
-    (session_pipeline(neural), session_plugin_set(registry))
-}

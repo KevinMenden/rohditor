@@ -66,12 +66,13 @@ impl CpuPipeline {
     #[must_use]
     pub fn demosaic_key(&self, demosaic: DemosaicAlgorithm) -> String {
         let name = demosaic.stable_name();
-        match self.neural_model_id() {
-            Some(model) if demosaic == DemosaicAlgorithm::Neural => {
-                format!("{name}/v{}/{}", model.contract_version, model.sha256_hex())
-            }
-            _ => name.to_owned(),
+        if demosaic != DemosaicAlgorithm::Neural {
+            return name.to_owned();
         }
+        self.neural_model_id().map_or_else(
+            || name.to_owned(),
+            |model| format!("{name}/v{}/{}", model.contract_version, model.sha256_hex()),
+        )
     }
 }
 

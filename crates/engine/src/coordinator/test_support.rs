@@ -191,21 +191,26 @@ pub(crate) fn sized_frame(width: usize, height: usize) -> RawFrame {
     }
 }
 
-/// A "network" with a flat output, so no ONNX Runtime is needed.
-struct Flat;
+/// A "network" with a flat output of this value, so no ONNX Runtime is needed.
+struct Flat(f32);
 
 impl TileRunner for Flat {
     fn run_tile(&self, input: &TileTensor) -> Result<TileTensor, NeuralError> {
         let (h, w) = (2 * input.height(), 2 * input.width());
-        TileTensor::new(3, h, w, vec![0.25; 3 * h * w])
+        TileTensor::new(3, h, w, vec![self.0; 3 * h * w])
     }
 }
 
 /// A neural demosaic model that turns every photo into one color.
 pub(crate) fn flat_neural() -> Arc<NeuralDemosaicer> {
+    flat_neural_of(0.25)
+}
+
+/// Like [`flat_neural`], with a color of this brightness and an identity of its own.
+pub(crate) fn flat_neural_of(value: f32) -> Arc<NeuralDemosaicer> {
     let id = ModelId {
         contract_version: 1,
-        sha256: [3; 32],
+        sha256: [(value * 100.0) as u8; 32],
     };
-    Arc::new(NeuralDemosaicer::new(Box::new(Flat), id))
+    Arc::new(NeuralDemosaicer::new(Box::new(Flat(value)), id))
 }
