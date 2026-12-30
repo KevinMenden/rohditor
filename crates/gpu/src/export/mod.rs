@@ -355,6 +355,7 @@ impl GpuExportProcessor {
         let mut noise = crate::GpuSensorNoise::default();
         let (full, mut metrics) =
             self.develop_image(cpu, frame, recipe, options, &mut noise, cancellation)?;
+        let started = Instant::now();
         let mut copies = Vec::new();
         for settings in variants {
             let recipe = recipe.with_detail_settings(settings);
@@ -363,6 +364,14 @@ impl GpuExportProcessor {
                 self.develop_image(cpu, frame, &recipe, options, &mut noise, cancellation)?;
             metrics.add_detail_copy(&copy_metrics, resident_bytes);
             copies.push(copy);
+        }
+        if !copies.is_empty() {
+            // On its own, because the metrics count some of the stages of the copies already.
+            tracing::info!(
+                copies = copies.len(),
+                local_detail_ms = started.elapsed().as_millis(),
+                "GPU export local detail copies developed"
+            );
         }
         Ok((full.with_detail_copies(copies)?, metrics))
     }
