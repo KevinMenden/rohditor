@@ -1,6 +1,8 @@
 //! A demosaic model that is loaded when a photo first needs it.
 
+use std::any::Any;
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, OnceLock};
 
 use crate::NeuralDemosaicer;
@@ -30,7 +32,12 @@ impl LazyDemosaicer {
     /// The model, or why it cannot be used. Loads it on first use, which can take seconds, so
     /// never call this on an interface thread.
     pub fn get(&self) -> Result<&NeuralDemosaicer, &str> {
-        view(self.0.loaded.get_or_init(|| (self.0.load)()))
+        view(self.0.loaded.get_or_init(|| {
+            // Models come from users, and a panic of the runtime must not end the thread that
+            // develops the photos.
+            catch_unwind(AssertUnwindSafe(|| (self.0.load)()))
+                .unwrap_or_else(|payload| Err(panic_reason(payload.as_ref())))
+        }))
     }
 
     /// Like [`Self::get`], but `None` instead of loading the model or waiting for it.
@@ -45,6 +52,15 @@ impl LazyDemosaicer {
     pub fn is_usable(&self) -> bool {
         !matches!(self.loaded(), Some(Err(_)))
     }
+}
+
+fn panic_reason(payload: &(dyn Any + Send)) -> String {
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("unknown reason");
+    format!("loading it panicked: {message}")
 }
 
 fn view(loaded: &Loaded) -> Result<&NeuralDemosaicer, &str> {

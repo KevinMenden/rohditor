@@ -286,3 +286,24 @@ fn a_model_that_does_not_load_is_reported_once_and_the_fallback_stays() {
     assert!(resolved.warning.is_some());
     assert_eq!(frontend.coordinator.try_events().count(), 0);
 }
+
+#[test]
+fn a_model_that_panics_while_loading_is_a_model_that_does_not_load() {
+    let mut frontend = Frontend::new();
+    let neural = recipe(Some(DemosaicMethod::Neural));
+    let panicking = LazyDemosaicer::new(|| panic!("the runtime gave up"));
+    frontend.demosaic_model.set(Some(panicking.clone()));
+    frontend.preview(&neural, DemosaicAlgorithm::Rcd, false);
+    let warning = frontend.wait_for(|event| match event {
+        WorkerEvent::Warning { message, .. } => Some(message),
+        _ => None,
+    });
+    assert!(warning.contains("the runtime gave up"), "{warning}");
+    assert!(!panicking.is_usable());
+
+    // The next model gets its chance.
+    frontend
+        .demosaic_model
+        .set(Some(flat_neural_of(0.25).into()));
+    neural_preview(&mut frontend, &neural);
+}

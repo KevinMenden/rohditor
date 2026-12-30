@@ -183,6 +183,17 @@ impl NeuralStage {
             ..options
         };
         let resolved = resolve_demosaic(recipe, options.render.demosaic, model.is_some());
+        // Only the latest preview may start a pass or a warning once the model is there. One that
+        // still asks for a model that did not load waits for that report.
+        let failed = pipeline.neural_model().is_some() && model.is_none();
+        let asks = resolve_demosaic(recipe, options.render.demosaic, true).algorithm
+            == DemosaicAlgorithm::Neural;
+        if schedule
+            && !(failed && asks)
+            && let Some(loading) = &mut self.loading
+        {
+            loading.waiting = None;
+        }
         let options = with_demosaic(resolved.algorithm);
         let (DemosaicAlgorithm::Neural, Some(model)) = (resolved.algorithm, model) else {
             return options;
@@ -439,6 +450,8 @@ fn spawn(requests: mpsc::Sender<WorkerRequest>) -> Option<mpsc::Sender<Work>> {
 mod tests {
     use std::time::Duration;
 
+    use rohditor_neural::NeuralDemosaicer;
+
     use super::*;
     use rohditor_edit::{DemosaicMethod, HighlightMethod};
 
@@ -639,6 +652,72 @@ mod tests {
             NEURAL_FALLBACK_DEMOSAIC
         );
         assert!(next_result(&finished).result.is_ok());
+    }
+
+    /// The first preview asks for Neural, the second one comes when the model is loaded but the
+    /// stage has not heard of it yet. Returns the demosaic pass that runs then and the warnings.
+    fn after_a_newer_preview(
+        load: impl Fn() -> Result<Arc<NeuralDemosaicer>, String> + Send + Sync + 'static,
+        newer: &EditRecipe,
+    ) -> (Option<NeuralKey>, Vec<String>) {
+        let pipeline = CpuPipeline::default().with_neural_model(Some(LazyDemosaicer::new(load)));
+        let (requests, reports) = mpsc::channel();
+        let (events, received) = mpsc::channel();
+        let sink = EventSink::new(events, crate::wake::noop());
+        let mut stage = NeuralStage::new(requests);
+        let cache = PreviewCache::default();
+        let frame = Arc::new(crate::coordinator::fake_frame());
+        let route = |stage: &mut NeuralStage, recipe: &EditRecipe| {
+            stage.route(&pipeline, 1, &frame, recipe, neural_options(), &cache, true);
+        };
+        route(&mut stage, &EditRecipe::default());
+        assert!(matches!(
+            reports.recv_timeout(Duration::from_secs(30)),
+            Ok(WorkerRequest::NeuralModelLoaded)
+        ));
+        route(&mut stage, newer);
+        stage.model_loaded(&pipeline, &cache, &sink);
+        let warnings = received.try_iter().filter_map(|event| match event {
+            WorkerEvent::Warning { message, .. } => Some(message),
+            _ => None,
+        });
+        (stage.active.map(|active| active.key), warnings.collect())
+    }
+
+    #[test]
+    fn a_loaded_model_serves_the_latest_preview_only() {
+        let rcd = EditRecipe {
+            demosaic: Some(DemosaicMethod::Rcd),
+            ..EditRecipe::default()
+        };
+        let mut clipped = EditRecipe::default();
+        clipped.raw.highlights.method = HighlightMethod::Clip;
+        let load = || Ok(flat_neural());
+        assert_eq!(after_a_newer_preview(load, &rcd).0, None);
+
+        let frame = Arc::new(crate::coordinator::fake_frame());
+        let options = neural_options();
+        let (running, _) = after_a_newer_preview(load, &clipped);
+        let running = running.expect("the pass of the newer preview");
+        // The key names the model too, so compare what the two edits change.
+        let expected = {
+            let pipeline = neural_pipeline();
+            let keys = PreviewCacheKeys::new_for_pipeline(1, &frame, &clipped, options, &pipeline);
+            NeuralKey::new(&keys, options, &clipped)
+        };
+        assert_eq!(running, expected);
+    }
+
+    #[test]
+    fn a_model_that_does_not_load_is_reported_only_while_the_photo_asks_for_it() {
+        let rcd = EditRecipe {
+            demosaic: Some(DemosaicMethod::Rcd),
+            ..EditRecipe::default()
+        };
+        let load = || Err("damaged".to_owned());
+        assert!(after_a_newer_preview(load, &rcd).1.is_empty());
+        let (_, warnings) = after_a_newer_preview(load, &EditRecipe::default());
+        assert_eq!(warnings.len(), 1);
     }
 
     #[test]
