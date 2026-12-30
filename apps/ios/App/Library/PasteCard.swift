@@ -4,7 +4,8 @@ import SwiftUI
 /// How far a paste to several photos is, then how it went, with a button to undo it.
 struct PasteCard: View {
   let job: PasteJob
-  let close: () -> Void
+
+  @Environment(EditClipboard.self) private var clipboard
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -14,8 +15,10 @@ struct PasteCard: View {
         if job.isPasting {
           Button("Stop", action: job.stop)
         } else {
-          Button("Undo") { Task { await job.undo() } }.disabled(!job.canUndo)
-          Button("Close", systemImage: "xmark", action: close).labelStyle(.iconOnly)
+          Button("Undo") { Task { await clipboard.undoPaste() } }.disabled(!job.canUndo)
+          Button("Close", systemImage: "xmark", action: clipboard.closePaste)
+            .labelStyle(.iconOnly)
+            .disabled(job.isBusy)
         }
       }
       .buttonStyle(.bordered)
@@ -31,8 +34,6 @@ struct PasteCard: View {
     .background(Look.raised, in: .rect(cornerRadius: 16))
     .padding(.horizontal, Look.margin)
     .padding(.bottom, 8)
-    .onChange(of: job.isUndone) { if job.isUndone { close() } }
-    .onChange(of: job.isPasting) { AccessibilityNotification.Announcement(job.title).post() }
   }
 
   /// As high as its text, but a long list scrolls.

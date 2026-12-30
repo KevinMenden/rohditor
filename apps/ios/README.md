@@ -37,7 +37,7 @@ needs a bar to choose between them.
 
 A copied edit is in `EditClipboard`, for as long as the app runs. Which settings it has is decided in Rust,
 in `crates/phone/src/copied_edit.rs`. The viewer pastes it to its `ViewedPhoto` as an undo step, and the library
-to the files of the selected photos with a `PasteJob`. A LUT is left out where the folder of a photo does not
+to the files of the selected photos with a `PasteJob`, which it keeps for all pages. A LUT is left out where the folder of a photo does not
 have it, because the sync does not upload LUTs.
 
 ## How fast the dial is

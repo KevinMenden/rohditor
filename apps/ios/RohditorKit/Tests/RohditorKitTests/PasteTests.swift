@@ -74,11 +74,65 @@ struct PasteJobTests {
   }
 
   @Test func aStoppedPasteCanBeUndone() async {
-    let job = job([.test("0"), .test("1")])
+    // The first photo waits until the test has stopped the job.
+    let isStopped = DispatchSemaphore(value: 0)
+    var files = disk.files
+    files.paste = { [paste = files.paste] in
+      defer { isStopped.wait() }
+      return try paste($0, $1)
+    }
+    let photos = [Photo.test("0"), .test("1")]
+    let job = PasteJob(edit, to: photos, sync: sync, writer: SidecarWriter(), files: files)
+    let run = Task { await job.run() }
+    #expect(await eventually { disk[\.pasted] == ["0"] })
     job.stop()
-    await job.run()
-    #expect(disk[\.pasted].isEmpty && job.done == 0)
-    #expect(!job.isPasting)
+    isStopped.signal()
+    await run.value
+    #expect(disk[\.pasted] == ["0"])
+    #expect(job.title == "Edit pasted to 1 photo")
+    #expect(job.canUndo)
+    await job.undo()
+    #expect(job.isUndone)
+  }
+
+  @Test func onlyOnePasteRunsAndItsResultStaysUntilItIsClosedOrUndone() async throws {
+    let clipboard = EditClipboard()
+    let writer = SidecarWriter()
+    #expect(!clipboard.canPaste)
+    let source = ViewedPhoto(
+      .test("source"),
+      screen: PixelSize(width: 1200, height: 2600),
+      writer: writer,
+      files: disk.files
+    )
+    await source.load()
+    source.drag(.exposure, to: 1)
+    clipboard.copy(from: source)
+
+    let mayGoOn = DispatchSemaphore(value: 0)
+    var slow = disk.files
+    slow.paste = { [paste = slow.paste] in
+      mayGoOn.wait()
+      return try paste($0, $1)
+    }
+    let first = Task { [slow] in
+      await clipboard.paste(to: [.test("0")], sync: sync, writer: writer, files: slow)
+    }
+    #expect(await eventually { clipboard.job != nil })
+    #expect(!clipboard.canPaste)
+    await clipboard.paste(to: [.test("1")], sync: sync, writer: writer, files: disk.files)
+    clipboard.closePaste()
+    #expect(clipboard.job?.isPasting == true)
+    mayGoOn.signal()
+    await first.value
+    #expect(disk[\.pasted] == ["0"])
+    #expect(clipboard.job?.canUndo == true)
+    await clipboard.undoPaste()
+    #expect(clipboard.job == nil && clipboard.canPaste)
+
+    await clipboard.paste(to: [.test("2")], sync: sync, writer: writer, files: disk.files)
+    clipboard.closePaste()
+    #expect(clipboard.job == nil)
   }
 
   /// With real files, from the copy to the undo.

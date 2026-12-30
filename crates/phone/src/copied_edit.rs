@@ -43,7 +43,14 @@ pub struct CopiedEdit {
 }
 
 impl CopiedEdit {
-    pub(crate) const fn new(source: EditRecipe) -> Self {
+    /// The look of `recipe`. `defaults` is what an unedited photo has.
+    pub(crate) fn of(recipe: &EditRecipe, defaults: &EditRecipe) -> Self {
+        let mut source = recipe.clone();
+        // The desktop spells out the camera's white balance, which is only right for this photo. By name,
+        // each photo gets its own.
+        if !RecipeSection::WhiteBalance.is_changed(recipe, defaults) {
+            source.color.white_balance = WhiteBalance::AsShot;
+        }
         Self { source }
     }
 
@@ -156,6 +163,10 @@ mod tests {
 
     const BLACK: &str = "LUT_3D_SIZE 2\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n";
 
+    fn copy_of(recipe: &EditRecipe) -> CopiedEdit {
+        CopiedEdit::of(recipe, &default_recipe(None))
+    }
+
     fn photo(folder: &Path, name: &str) -> PhotoId {
         let id = PhotoId::original(folder.join(name));
         write_smart_preview(&id);
@@ -207,7 +218,7 @@ mod tests {
         });
         save_recipe(&id, &before).expect("save");
 
-        let pasted = PastedEdit::paste(id.clone(), &CopiedEdit::new(edit())).expect("paste");
+        let pasted = PastedEdit::paste(id.clone(), &copy_of(&edit())).expect("paste");
         let expected = EditRecipe {
             geometry: before.geometry.clone(),
             noise_reduction: before.noise_reduction,
@@ -226,7 +237,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_unedited_smart_preview(&id, Some(0.25));
-        let pasted = PastedEdit::paste(id.clone(), &CopiedEdit::new(edit())).expect("paste");
+        let pasted = PastedEdit::paste(id.clone(), &copy_of(&edit())).expect("paste");
         assert_eq!(saved(&id).noise_reduction.chroma, 0.25);
         assert_eq!(saved(&id).light, edit().light);
         assert_eq!(
@@ -241,7 +252,7 @@ mod tests {
     fn an_undo_leaves_a_photo_alone_that_was_edited_since() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = photo(folder.path(), "a.ARW");
-        let pasted = PastedEdit::paste(id.clone(), &CopiedEdit::new(edit())).expect("paste");
+        let pasted = PastedEdit::paste(id.clone(), &copy_of(&edit())).expect("paste");
         let mut newer = edit();
         newer.light.exposure_ev = 2.0;
         save_recipe(&id, &newer).expect("save");
@@ -255,7 +266,7 @@ mod tests {
         let id = photo(folder.path(), "a.ARW");
         let path = sidecar_path(&id).expect("path");
         fs::write(&path, "not json").expect("write");
-        let copied = CopiedEdit::new(edit());
+        let copied = copy_of(&edit());
         let paste = |id: &PhotoId| PastedEdit::paste(id.clone(), &copied).err();
         assert!(matches!(paste(&id), Some(PasteError::Unreadable)));
         assert_eq!(fs::read_to_string(&path).expect("read"), "not json");
@@ -289,7 +300,7 @@ mod tests {
             ..default_recipe(None)
         };
         save_recipe(&id, &before).expect("save");
-        let copied = CopiedEdit::new(EditRecipe {
+        let copied = copy_of(&EditRecipe {
             lut: Some(lut_look()),
             ..edit()
         });
@@ -309,7 +320,7 @@ mod tests {
         assert_eq!(saved(&id).lut, Some(lut_look()));
 
         // A look without a LUT takes away the one that the photo has.
-        PastedEdit::paste(id.clone(), &CopiedEdit::new(edit())).expect("paste");
+        PastedEdit::paste(id.clone(), &copy_of(&edit())).expect("paste");
         assert_eq!(saved(&id).lut, None);
     }
 
@@ -320,7 +331,7 @@ mod tests {
         let id = photo(folder.path(), "a.ARW");
         let open = OpenPhoto::load(&id).expect("open");
         assert!(!open.has_own_look());
-        let copied = CopiedEdit::new(EditRecipe {
+        let copied = copy_of(&EditRecipe {
             lut: Some(lut_look()),
             ..edit()
         });
@@ -354,6 +365,37 @@ mod tests {
         assert_eq!(open.paste_edit(&copied).as_deref(), Some("Night"));
         assert_eq!(open.missing_lut_name(), None);
         assert!(open.has_own_look());
+    }
+
+    #[test]
+    fn the_cameras_white_balance_is_not_copied_as_that_of_another_photo() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = photo(folder.path(), "a.ARW");
+        let temperature = |photo: &OpenPhoto| {
+            let states = photo.current_edit_state().adjustments;
+            let mut states = states.into_iter();
+            let state = states.find(|state| state.adjustment == Adjustment::Temperature);
+            state.expect("a slider").value
+        };
+        // As the desktop starts a photo, with only the exposure changed.
+        let unedited = OpenPhoto::load(&id).expect("open");
+        unedited.drag(Adjustment::Temperature, temperature(&unedited));
+        unedited.drag(Adjustment::Exposure, 1.0);
+        unedited.write_sidecar().expect("save");
+        let spelled_out = saved(&id).color.white_balance;
+        assert!(matches!(spelled_out, WhiteBalance::TemperatureTint { .. }));
+
+        let open = OpenPhoto::load(&id).expect("open");
+        let target = photo(folder.path(), "b.ARW");
+        PastedEdit::paste(target.clone(), &open.copied_edit()).expect("paste");
+        assert_eq!(saved(&target).light.exposure_ev, 1.0);
+        assert_eq!(saved(&target).color.white_balance, WhiteBalance::AsShot);
+
+        // One that the user chose is copied.
+        open.drag(Adjustment::Temperature, 3000.0);
+        PastedEdit::paste(target.clone(), &open.copied_edit()).expect("paste");
+        let target = OpenPhoto::load(&target).expect("open");
+        assert_eq!(temperature(&target), 3000.0);
     }
 
     #[test]

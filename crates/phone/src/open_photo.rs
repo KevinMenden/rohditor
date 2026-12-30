@@ -165,7 +165,7 @@ impl OpenPhoto {
     }
 
     pub(crate) fn copied_edit(&self) -> CopiedEdit {
-        CopiedEdit::new(locked(&self.history).recipe().clone())
+        CopiedEdit::of(locked(&self.history).recipe(), &self.defaults)
     }
 
     /// Give the photo the look of `edit` as one undo step, and return the name of the LUT that had to be

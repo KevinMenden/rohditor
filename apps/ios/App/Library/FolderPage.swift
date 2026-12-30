@@ -23,9 +23,6 @@ struct FolderPage: View {
   @State private var selection: PhotoSelection?
   @State private var share: ShareJob?
 
-  /// The last paste, until the user closes what it says.
-  @State private var paste: PasteJob?
-
   init(
     folder: Subfolder?,
     reader: @autoclosure () -> FolderReader,
@@ -61,9 +58,7 @@ struct FolderPage: View {
     }
     .overlay { placeholder }
     .safeAreaInset(edge: .bottom) {
-      if let paste {
-        PasteCard(job: paste) { self.paste = nil }.id(ObjectIdentifier(paste))
-      }
+      if let job = clipboard.job { PasteCard(job: job) }
     }
     .background(Look.page)
     .navigationTitle(title)
@@ -117,18 +112,19 @@ struct FolderPage: View {
       ToolbarSpacer(.flexible, placement: .bottomBar)
       ToolbarItem(placement: .bottomBar) {
         Button("Paste Edit", systemImage: "doc.on.clipboard", action: pasteEdit)
-          .disabled(selected.isEmpty || clipboard.edit == nil || paste?.isBusy == true)
+          .disabled(selected.isEmpty || !clipboard.canPaste)
       }
     }
   }
 
   /// Paste the copied edit to the selected photos, and end the selecting to show how they look.
   private func pasteEdit() {
-    guard let edit = clipboard.edit else { return }
-    let job = PasteJob(edit, to: selected, sync: sync, writer: writer)
-    paste = job
+    let photos = selected
     selection = nil
-    Task { await job.run() }
+    Task {
+      await clipboard.paste(to: photos, sync: sync, writer: writer)
+      if let job = clipboard.job { AccessibilityNotification.Announcement(job.title).post() }
+    }
   }
 
   /// How many folders and photos there are, and how the sync is going.
