@@ -37,6 +37,7 @@
 - [Batch export](library/batch-export.md)
 - [From a shoot to your phone](library/phone.md)
 - [View and share on your phone](library/phone-app.md)
+- [Edit on your phone](library/phone-edit.md)
 
 # AI agents
 

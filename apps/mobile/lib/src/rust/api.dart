@@ -77,9 +77,16 @@ enum Adjustment {
   contrast,
   highlights,
   shadows,
+  whites,
+  blacks,
   temperature,
   tint,
   saturation,
+  vibrance,
+  texture,
+  clarity,
+  dehaze,
+  vignette,
 }
 
 class AdjustmentState {

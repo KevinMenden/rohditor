@@ -10,9 +10,16 @@ extension AdjustmentFormat on AdjustmentState {
     Adjustment.contrast => 'Contrast',
     Adjustment.highlights => 'Highlights',
     Adjustment.shadows => 'Shadows',
+    Adjustment.whites => 'Whites',
+    Adjustment.blacks => 'Blacks',
     Adjustment.temperature => 'Temperature',
     Adjustment.tint => 'Tint',
     Adjustment.saturation => 'Saturation',
+    Adjustment.vibrance => 'Vibrance',
+    Adjustment.texture => 'Texture',
+    Adjustment.clarity => 'Clarity',
+    Adjustment.dehaze => 'Dehaze',
+    Adjustment.vignette => 'Vignette',
   };
 
   String get text => textOf(value);

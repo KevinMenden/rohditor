@@ -70,9 +70,16 @@ pub enum _Adjustment {
     Contrast,
     Highlights,
     Shadows,
+    Whites,
+    Blacks,
     Temperature,
     Tint,
     Saturation,
+    Vibrance,
+    Texture,
+    Clarity,
+    Dehaze,
+    Vignette,
 }
 
 #[frb(mirror(AdjustmentState))]

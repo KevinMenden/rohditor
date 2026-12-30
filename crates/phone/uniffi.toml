@@ -7,3 +7,5 @@ generate_module_map = false
 generate_immutable_records = true
 # The app says what an error looks like to the user.
 omit_localized_error_conformance = true
+# To go through all of an enum in a test.
+generate_case_iterable_conformance = true

@@ -10,9 +10,16 @@ extension Adjustment {
     case .contrast: "Contrast"
     case .highlights: "Highlights"
     case .shadows: "Shadows"
+    case .whites: "Whites"
+    case .blacks: "Blacks"
     case .temperature: "Temperature"
     case .tint: "Tint"
     case .saturation: "Saturation"
+    case .vibrance: "Vibrance"
+    case .texture: "Texture"
+    case .clarity: "Clarity"
+    case .dehaze: "Dehaze"
+    case .vignette: "Vignette"
     }
   }
 
@@ -23,9 +30,16 @@ extension Adjustment {
     case .contrast: "circle.lefthalf.filled"
     case .highlights: "circle.tophalf.filled"
     case .shadows: "circle.bottomhalf.filled"
+    case .whites: "sun.max"
+    case .blacks: "moon"
     case .temperature: "thermometer.medium"
     case .tint: "drop"
     case .saturation: "paintpalette"
+    case .vibrance: "camera.filters"
+    case .texture: "checkerboard.rectangle"
+    case .clarity: "triangle.lefthalf.filled"
+    case .dehaze: "sun.haze"
+    case .vignette: "smallcircle.filled.circle"
     }
   }
 
@@ -33,7 +47,9 @@ extension Adjustment {
     switch self {
     case .exposure: .stops
     case .temperature: .kelvins
-    case .contrast, .highlights, .shadows, .tint, .saturation: .percent
+    case .contrast, .highlights, .shadows, .whites, .blacks, .tint, .saturation, .vibrance,
+      .texture, .clarity, .dehaze, .vignette:
+      .percent
     }
   }
 }
