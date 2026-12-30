@@ -41,6 +41,10 @@ pub(super) fn nothing_published(album: &PublishedAlbum, cancelled: bool) -> (Toa
             ToastKind::Success,
             format!("Nothing to publish: \"{name}\" is up to date."),
         ),
+        (0, _) => (
+            ToastKind::Warning,
+            format!("Nothing to publish: the photos of \"{name}\" are missing."),
+        ),
         (up_to_date, missing) => (
             ToastKind::Warning,
             format!(
@@ -127,6 +131,10 @@ mod tests {
         assert_eq!(
             said(3, 2),
             "Nothing to publish: of \"Norway\", 3 up to date and 2 missing."
+        );
+        assert_eq!(
+            said(0, 2),
+            "Nothing to publish: the photos of \"Norway\" are missing."
         );
         assert_eq!(said(0, 0), "\"Norway\" has no photos.");
     }

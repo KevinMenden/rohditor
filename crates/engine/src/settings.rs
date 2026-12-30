@@ -12,6 +12,7 @@ use tracing::warn;
 
 use crate::export_metadata::ExportCredits;
 use crate::models::ModelRole;
+use crate::publish::PublishTargetError;
 
 const SCHEMA_VERSION: u32 = 1;
 const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -207,8 +208,19 @@ impl AppSettings {
         self.publish_folder.as_deref()
     }
 
-    pub fn set_publish_folder(&mut self, folder: Option<PathBuf>) {
+    /// # Errors
+    ///
+    /// Fails, and keeps the folder, when the path is not valid UTF-8: the settings could not be
+    /// saved with it.
+    pub fn set_publish_folder(
+        &mut self,
+        folder: Option<PathBuf>,
+    ) -> Result<(), PublishTargetError> {
+        if let Some(folder) = folder.as_ref().filter(|folder| folder.to_str().is_none()) {
+            return Err(PublishTargetError::NotUtf8(folder.clone()));
+        }
         self.publish_folder = folder;
+        Ok(())
     }
 
     /// The registry id of the model chosen for `role`, if any.
@@ -705,9 +717,22 @@ mod tests {
         let directory = TestDirectory::new();
         let path = directory.path().join("settings.json");
         let mut settings = AppSettings::default();
-        settings.set_publish_folder(Some(directory.path().join("Published")));
+        settings
+            .set_publish_folder(Some(directory.path().join("Published")))
+            .expect("a usable folder");
         save_to_path(&path, &settings).expect("save the publish folder");
         assert_eq!(load_from_path(&path).settings, settings);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_publish_folder_that_cannot_be_saved_is_refused() {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        let mut settings = AppSettings::default();
+        let folder = PathBuf::from(std::ffi::OsString::from_vec(b"/photos/\xff".to_vec()));
+        assert!(settings.set_publish_folder(Some(folder)).is_err());
+        assert_eq!(settings, AppSettings::default());
     }
 
     #[test]

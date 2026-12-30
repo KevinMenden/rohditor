@@ -295,6 +295,17 @@ impl Session {
         &self.settings_file.plugins
     }
 
+    /// Choose the main folder for published albums, or none. The settings dialog warns when
+    /// `folder` cannot be used.
+    pub fn set_publish_folder(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        let mut set = Ok(());
+        self.change_settings(|settings| set = settings.set_publish_folder(folder), cx);
+        if let Err(error) = set {
+            self.settings_file.warning = Some(error.to_string());
+            cx.notify();
+        }
+    }
+
     /// Turn the installed plugin `id` on or off, and save that.
     pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
         if self.settings_file.plugin_operation.is_some() {

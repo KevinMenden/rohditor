@@ -46,7 +46,7 @@ pub(super) fn folder_line(entity: &Entity<Session>, session: &Session) -> Option
                 "Clear",
                 move |_, _, cx| {
                     entity.update(cx, |session, cx| {
-                        session.change_settings(|settings| settings.set_publish_folder(None), cx);
+                        session.set_publish_folder(None, cx);
                     });
                 },
             ))
@@ -66,7 +66,7 @@ fn prompt_folder(session: Entity<Session>, cx: &mut App) {
             && let Some(path) = paths.into_iter().next()
         {
             session.update(cx, |session, cx| {
-                session.change_settings(|settings| settings.set_publish_folder(Some(path)), cx);
+                session.set_publish_folder(Some(path), cx);
             });
         }
     })

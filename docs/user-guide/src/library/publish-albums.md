@@ -21,12 +21,11 @@ share the folder there.
 
 - An arrow marks a published album. It is colored when there is something to publish, which Rohditor
   checks when you show the album or open its menu.
-- **Publish Settings…** changes the folder, the preset or the file name. **Publish All Again** exports
-  every photo, and **Remove Link** ends publishing.
-- Nothing is deleted from the folder, even when you take a photo out of the album or remove the link.
-- A photo keeps the file name it was first published under. Files that you put into the folder or
-  changed there are never replaced.
-- Edits go one way: changes to the published files do not come back to Rohditor.
-- If you rename or delete the export preset, choose one again in **Publish Settings…**.
+- **Publish Settings…** changes the folder, the preset or the file name, and **Publish All Again**
+  exports every photo. If you rename or delete the export preset, choose one again here.
+- **Remove Link** ends publishing and keeps the files. If you publish to the same folder later, the
+  photos are exported as new copies.
+- Publishing never deletes files, and never replaces those that you put into the folder or changed
+  there. Changes to the published files do not come back to Rohditor.
 - Set a main folder under **Settings → Library → Exports**, and each new album is proposed a folder of
   its own in it.

@@ -254,7 +254,8 @@ impl PublishDialog {
     fn note(&self) -> SharedString {
         if self.is_linked() {
             return "In another folder, all photos are exported again. Published files are never \
-                    deleted, even when you remove the link."
+                    deleted. If you remove the link and publish to the same folder later, the \
+                    photos are exported as new copies."
                 .into();
         }
         let exported = self.album.photos().len().saturating_sub(self.missing);

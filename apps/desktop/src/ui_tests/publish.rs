@@ -40,8 +40,7 @@ impl Fixture {
         });
         let main = folder.join("Published");
         harness.with_session(|session, cx| {
-            let folder = Some(main.clone());
-            session.change_settings(|settings| settings.set_publish_folder(folder), cx);
+            session.set_publish_folder(Some(main.clone()), cx);
         });
         harness.click("tab:Albums");
         Self {
