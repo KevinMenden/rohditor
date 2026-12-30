@@ -917,6 +917,20 @@ void main() {
     }
   });
 
+  testWidgets('editing begins with the exposure every time', (tester) async {
+    await showDial(tester);
+    Adjustment chosen() =>
+        tester.widget<AdjustmentButtons>(find.byType(AdjustmentButtons)).chosen;
+    await tester.tap(find.bySemanticsLabel('Contrast'));
+    await tester.pumpAndSettle();
+    expect(chosen(), Adjustment.contrast);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(chosen(), Adjustment.exposure);
+  });
+
   testWidgets('adjustments that do not fit are scrolled to', (tester) async {
     Adjustment? chosen;
     await tester.pumpWidget(
