@@ -98,7 +98,10 @@ final class ScreensTests: XCTestCase {
     app.images["photo"].swipeDown(velocity: .fast)
     app.buttons["Temperature"].tap()
     keepScreenshot("temperature")
-    app.buttons["Vignette"].tap()
+    // The last one is outside the screen until the row is scrolled.
+    let vignette = app.buttons["Vignette"]
+    app.buttons["Temperature"].swipeLeft()
+    vignette.tap()
     XCTAssertEqual(dial.label, "Vignette")
     keepScreenshot("vignette")
     app.buttons["Done"].tap()
@@ -113,6 +116,27 @@ final class ScreensTests: XCTestCase {
     edit.tap()
     XCTAssertTrue(dial.waitForExistence(timeout: 10))
     XCTAssertEqual(dial.value as? String, after)
+  }
+
+  @MainActor
+  func testSharesPhotos() throws {
+    let app = try launch()
+    app.buttons["Select"].tap()
+    XCTAssertTrue(app.navigationBars["Select Photos"].waitForExistence(timeout: 10))
+    let first = app.buttons.element(labelStartingWith: "D750 896")
+    let second = app.buttons.element(labelStartingWith: "SLT-A55V")
+    first.press(forDuration: 0.05, thenDragTo: second)
+    XCTAssertTrue(app.navigationBars["2 Photos Selected"].waitForExistence(timeout: 10))
+    second.tap()
+    XCTAssertTrue(app.navigationBars["1 Photo Selected"].waitForExistence(timeout: 10))
+    second.tap()
+    keepScreenshot("selected")
+
+    app.buttons["Share"].tap()
+    // The share sheet of iOS, once the photos are prepared.
+    let sheet = app.otherElements["ActivityListView"]
+    XCTAssertTrue(sheet.waitForExistence(timeout: 30))
+    keepScreenshot("share")
   }
 
   @MainActor
@@ -173,27 +197,6 @@ final class ScreensTests: XCTestCase {
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
     keepScreenshot("cropped-library")
-  }
-
-  @MainActor
-  func testSharesPhotos() throws {
-    let app = try launch()
-    app.buttons["Select"].tap()
-    XCTAssertTrue(app.navigationBars["Select Photos"].waitForExistence(timeout: 10))
-    let first = app.buttons.element(labelStartingWith: "D750 896")
-    let second = app.buttons.element(labelStartingWith: "SLT-A55V")
-    first.press(forDuration: 0.05, thenDragTo: second)
-    XCTAssertTrue(app.navigationBars["2 Photos Selected"].waitForExistence(timeout: 10))
-    second.tap()
-    XCTAssertTrue(app.navigationBars["1 Photo Selected"].waitForExistence(timeout: 10))
-    second.tap()
-    keepScreenshot("selected")
-
-    app.buttons["Share"].tap()
-    // The share sheet of iOS, once the photos are prepared.
-    let sheet = app.otherElements["ActivityListView"]
-    XCTAssertTrue(sheet.waitForExistence(timeout: 30))
-    keepScreenshot("share")
   }
 
   /// The app with one photo in a folder and two beside it.
