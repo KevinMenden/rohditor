@@ -185,6 +185,6 @@ mod tests {
         let samples = vec![0; 65_536];
         let error = encode_jpeg(&samples, 65_536, 1, JpegColor::Gray, 90, None, None).unwrap_err();
         assert!(error.to_string().contains("65536 x 1"), "{error}");
-        assert!(encode_jpeg(&samples, 65_535, 1, JpegColor::Gray, 90, None, None).is_ok());
+        assert!(encode_jpeg(&samples[1..], 65_535, 1, JpegColor::Gray, 90, None, None).is_ok());
     }
 }
