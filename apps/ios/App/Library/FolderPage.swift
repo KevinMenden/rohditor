@@ -15,12 +15,16 @@ struct FolderPage: View {
   @Environment(OneDriveAccount.self) private var account
   @Environment(PhotoSync.self) private var sync
   @Environment(SidecarWriter.self) private var writer
+  @Environment(EditClipboard.self) private var clipboard
   @State private var reader: FolderReader
   @State private var isOneDriveOpen = false
 
   /// The selected photos, `nil` while the user does not select any.
   @State private var selection: PhotoSelection?
   @State private var share: ShareJob?
+
+  /// The last paste, until the user closes what it says.
+  @State private var paste: PasteJob?
 
   init(
     folder: Subfolder?,
@@ -56,6 +60,11 @@ struct FolderPage: View {
       }
     }
     .overlay { placeholder }
+    .safeAreaInset(edge: .bottom) {
+      if let paste {
+        PasteCard(job: paste) { self.paste = nil }.id(ObjectIdentifier(paste))
+      }
+    }
     .background(Look.page)
     .navigationTitle(title)
     .navigationSubtitle(selection == nil ? subtitle : "")
@@ -106,7 +115,20 @@ struct FolderPage: View {
         .disabled(selected.isEmpty)
       }
       ToolbarSpacer(.flexible, placement: .bottomBar)
+      ToolbarItem(placement: .bottomBar) {
+        Button("Paste Edit", systemImage: "doc.on.clipboard", action: pasteEdit)
+          .disabled(selected.isEmpty || clipboard.edit == nil || paste?.isBusy == true)
+      }
     }
+  }
+
+  /// Paste the copied edit to the selected photos, and end the selecting to show how they look.
+  private func pasteEdit() {
+    guard let edit = clipboard.edit else { return }
+    let job = PasteJob(edit, to: selected, sync: sync, writer: writer)
+    paste = job
+    selection = nil
+    Task { await job.run() }
   }
 
   /// How many folders and photos there are, and how the sync is going.

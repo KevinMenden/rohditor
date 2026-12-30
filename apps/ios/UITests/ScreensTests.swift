@@ -116,6 +116,48 @@ final class ScreensTests: XCTestCase {
   }
 
   @MainActor
+  func testCopiesAnEditToOtherPhotos() throws {
+    let app = try launch()
+    app.buttons.element(labelStartingWith: "D750 896").tap()
+    let edit = app.buttons["Edit"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 30))
+    expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: edit)
+    waitForExpectations(timeout: 30)
+    edit.tap()
+    let dial = app.control("dial")
+    XCTAssertTrue(dial.waitForExistence(timeout: 10))
+    let middle = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: -120, dy: 0)))
+    app.buttons["Done"].tap()
+    XCTAssertTrue(dial.waitForNonExistence(timeout: 10))
+    app.buttons["More"].tap()
+    let copy = app.buttons["Copy Edit"]
+    XCTAssertTrue(copy.waitForExistence(timeout: 10))
+    keepScreenshot("copy-edit")
+    copy.tap()
+    app.navigationBars.buttons.firstMatch.tap()
+
+    // Into another folder.
+    let folder = app.buttons.element(labelStartingWith: "Garden")
+    XCTAssertTrue(folder.waitForExistence(timeout: 10))
+    folder.tap()
+    let photo = app.buttons.element(labelStartingWith: "ILCE-7RM4")
+    XCTAssertTrue(photo.waitForExistence(timeout: 10))
+    app.buttons["Select"].tap()
+    photo.tap()
+    keepScreenshot("paste-selected")
+    app.buttons["Paste Edit"].tap()
+    let title = app.staticTexts["Edit pasted to 1 photo"]
+    XCTAssertTrue(title.waitForExistence(timeout: 30))
+    keepScreenshot("pasted")
+    try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion])
+    app.buttons["Undo"].tap()
+    XCTAssertTrue(title.waitForNonExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Undo"].exists)
+    keepScreenshot("paste-undone")
+  }
+
+  @MainActor
   func testSharesPhotos() throws {
     let app = try launch()
     app.buttons["Select"].tap()

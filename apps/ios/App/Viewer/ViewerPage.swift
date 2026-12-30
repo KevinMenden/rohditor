@@ -67,6 +67,7 @@ struct ViewerPage: View {
     .navigationSubtitle("\(viewer.index + 1) of \(viewer.photos.count)")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
+      ToolbarItem(placement: .topBarTrailing) { EditMenu(viewer: viewer) }
       ToolbarItem(placement: .bottomBar) {
         Button("Share", systemImage: "square.and.arrow.up") {
           share = ShareJob(photos: [viewer.open.photo], sync: sync, writer: writer)
