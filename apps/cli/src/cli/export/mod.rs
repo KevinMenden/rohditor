@@ -41,7 +41,8 @@ pub(super) fn export(arguments: &ExportArguments) -> Result<()> {
         &plugins,
         Arc::new(RawlerDecoder::default()),
         directories.config.as_deref(),
-        &mut io::stderr().lock(),
+        // Not locked: the threads of the batch log to stderr too, and would wait for the lock forever.
+        &mut io::stderr(),
     )
 }
 

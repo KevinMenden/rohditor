@@ -229,11 +229,20 @@ impl GpuExportProcessor {
     /// Create a hardware device on the platform's primary backend for a headless/background
     /// export. Unavailable hardware is an explicit error for the caller's CPU fallback.
     pub fn headless() -> Result<Self, GpuPreviewError> {
+        let started = Instant::now();
         let (adapter, device, queue) = crate::request_hardware_device("rohditor headless export")
             .map_err(|reason| GpuPreviewError::Unsupported {
             reason: format!("export requires a hardware adapter: {reason}"),
         })?;
-        Self::new(&adapter, &device, &queue)
+        let device_time = started.elapsed();
+        let started = Instant::now();
+        let processor = Self::new(&adapter, &device, &queue)?;
+        tracing::info!(
+            device_ms = device_time.as_millis(),
+            programs_ms = started.elapsed().as_millis(),
+            "GPU export set up"
+        );
+        Ok(processor)
     }
 
     pub fn capabilities(&self) -> &GpuCapabilities {
@@ -328,6 +337,7 @@ impl GpuExportProcessor {
             .capabilities
             .validate_dimensions(width, height)?;
         if self.sensor.is_none() {
+            let started = Instant::now();
             self.sensor = Some(
                 crate::GpuSensorProcessor::new(
                     &self.adapter,
@@ -335,6 +345,10 @@ impl GpuExportProcessor {
                     &self.processor.queue,
                 )?
                 .in_pool(MemoryPool::Export),
+            );
+            tracing::info!(
+                programs_ms = started.elapsed().as_millis(),
+                "GPU export sensor programs set up"
             );
         }
         let variants = crate::full_resolution_detail_variants(recipe)?;
