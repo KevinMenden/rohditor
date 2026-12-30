@@ -1,6 +1,10 @@
 import Foundation
 import RohditorPhone
 
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
+
 /// The shape that the crop frame keeps while it is resized.
 public enum CropAspect: CaseIterable, Sendable {
   case freeform

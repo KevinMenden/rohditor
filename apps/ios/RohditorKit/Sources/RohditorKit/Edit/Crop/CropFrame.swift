@@ -1,6 +1,10 @@
 import Foundation
 import RohditorPhone
 
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
+
 extension CropState {
   /// The size of the uncropped photo on the computer.
   public var canvas: CGSize { CGSize(width: Double(canvasWidth), height: Double(canvasHeight)) }

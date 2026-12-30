@@ -2,6 +2,10 @@ import Foundation
 import RohditorPhone
 import Testing
 
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
+
 @testable import RohditorKit
 
 private func expectClose(

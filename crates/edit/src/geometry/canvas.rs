@@ -193,7 +193,17 @@ impl TransformedCanvas {
         from: NormalizedCropRect,
         to: NormalizedCropRect,
     ) -> NormalizedCropRect {
-        if self.contains(to, 0.0) {
+        // In pixels. The edges of an unturned photo can come out a little inside the canvas, and a
+        // crop along them would not move at all then. The canvas itself is exact.
+        const ROUNDING: f64 = 1.0e-6;
+        let fits = |crop: NormalizedCropRect| {
+            crop.left >= 0.0
+                && crop.top >= 0.0
+                && crop.right <= 1.0
+                && crop.bottom <= 1.0
+                && self.contains(crop, ROUNDING)
+        };
+        if fits(to) {
             return to;
         }
         let between = |share: f64| NormalizedCropRect {
@@ -206,7 +216,7 @@ impl TransformedCanvas {
         let (mut inside, mut outside) = (0.0, 1.0);
         for _ in 0..40 {
             let middle = (inside + outside) * 0.5;
-            if self.contains(between(middle), 0.0) {
+            if fits(between(middle)) {
                 inside = middle;
             } else {
                 outside = middle;
@@ -480,9 +490,31 @@ mod tests {
             ..from
         };
         let stopped = canvas.furthest_fitting(from, to);
-        assert!(canvas.contains(stopped, 0.0));
+        assert!(canvas.contains(stopped, 1e-6));
         // The largest crop has no room to move.
         assert!((stopped.left - from.left).abs() < 1e-6, "{stopped:?}");
+    }
+
+    #[test]
+    fn a_crop_along_the_edge_of_the_photo_can_be_dragged() {
+        // For the first two sizes, the edges of the photo are 2e-13 pixels inside the canvas.
+        for size in [(6016, 4016), (4016, 6016), CANVAS] {
+            let canvas = TransformedCanvas::straightened(size, 0.0);
+            let whole = NormalizedCropRect::FULL_FRAME;
+            let smaller = NormalizedCropRect {
+                bottom: 0.7,
+                ..whole
+            };
+            assert_eq!(canvas.furthest_fitting(whole, smaller), smaller);
+            // And never beyond the canvas, which no recipe may have.
+            let beyond = NormalizedCropRect {
+                left: -0.5,
+                bottom: 1.4,
+                ..whole
+            };
+            let stopped = canvas.furthest_fitting(smaller, beyond);
+            assert!(stopped.left >= 0.0 && stopped.bottom <= 1.0, "{stopped:?}");
+        }
     }
 
     /// Whether `point` (canvas pixels from the centre) lies inside the convex polygon `corners`,

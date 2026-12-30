@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
+
 /// The part of the crop frame that a finger holds: an edge, a corner, or the inside to move all of it.
 struct CropGrip: Equatable {
   enum Side {

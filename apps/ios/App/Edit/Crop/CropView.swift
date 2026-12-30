@@ -22,7 +22,6 @@ struct CropView: View {
       ZStack {
         UncroppedPhoto(picture: picture).equatable()
         CropFrame(frame: crop.rect.frame(in: size), isDragging: isDragging)
-        voiceOverFrame(crop.rect.frame(in: size))
       }
       .frame(width: size.width, height: size.height)
       .padding(Self.margin)
@@ -38,6 +37,10 @@ struct CropView: View {
             tool.drag(from: start, by: $0.translation, in: size)
           }
       )
+      // Over the gesture and not in it, which would give it the size of all that a finger can touch.
+      .overlay {
+        voiceOverFrame(crop.rect.frame(in: size)).frame(width: size.width, height: size.height)
+      }
       .position(x: room.size.width / 2, y: room.size.height / 2)
     }
     .onChange(of: isTouched) { if !isTouched { tool.endDrag() } }

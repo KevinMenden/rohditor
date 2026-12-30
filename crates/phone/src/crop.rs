@@ -181,7 +181,7 @@ mod tests {
         let geometry = GeometryAdjustments::default().straightened(SIZE, 10.0);
         let inside = |geometry: &GeometryAdjustments| {
             let crop = geometry.crop.expect("a crop");
-            geometry.canvas(SIZE).contains(crop, 1e-9)
+            geometry.canvas(SIZE).contains(crop, 1e-5)
         };
         let canvas = CropCanvas::new(&geometry, SIZE);
         for move_together in [false, true] {

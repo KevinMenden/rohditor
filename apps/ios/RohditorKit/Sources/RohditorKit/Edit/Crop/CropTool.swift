@@ -2,6 +2,10 @@ import Foundation
 import Observation
 import RohditorPhone
 
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
+
 /// The tool that crops a photo: a frame to drag, and shapes that it can keep.
 ///
 /// The crop itself is in ``ViewedPhoto``. What it is here for is only the shape, and the finger on the frame.
