@@ -98,7 +98,10 @@ final class ScreensTests: XCTestCase {
     app.images["photo"].swipeDown(velocity: .fast)
     app.buttons["Temperature"].tap()
     keepScreenshot("temperature")
-    app.buttons["Vignette"].tap()
+    // The last one is outside the screen until the row is scrolled.
+    let vignette = app.buttons["Vignette"]
+    app.buttons["Temperature"].swipeLeft()
+    vignette.tap()
     XCTAssertEqual(dial.label, "Vignette")
     keepScreenshot("vignette")
     app.buttons["Done"].tap()
