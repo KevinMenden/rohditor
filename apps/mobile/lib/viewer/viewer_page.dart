@@ -470,7 +470,11 @@ class _ViewerPageState extends State<ViewerPage>
   void _startEditing() {
     // The photo may still be on its way to the middle.
     _choose(_index);
-    setState(() => _editing = true);
+    setState(() {
+      _editing = true;
+      // The row of buttons begins there, too.
+      _adjustment = Adjustment.exposure;
+    });
   }
 
   void _stopEditing() {
