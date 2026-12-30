@@ -61,6 +61,7 @@ public final class CropTool {
     guard let ratio = chosen.ratio(isPortrait: isPortrait, canvas: crop.canvas) else { return }
     let before = lastChoice.flatMap { $0.after == crop.rect ? $0.before : nil } ?? crop.rect
     let frame = before.frame(in: crop.canvas).enlarged(toRatio: ratio)
+      .moved(into: crop.canvas)
     photo.setCrop(CropRect(frame, in: crop.canvas))
     if let after = photo.crop?.rect { lastChoice = (before, after) }
   }
@@ -104,12 +105,12 @@ public final class CropTool {
     }
   }
 
-  /// Make the frame larger or smaller by a step around its middle.
+  /// Make the frame larger or smaller by a step around its middle, or away from the edge of the photo.
   public func resize(larger: Bool) {
     change(moveTogether: true) { crop in
       let frame = crop.rect.frame(in: crop.canvas)
       let scale = larger ? 1 + 2 * Self.step : 1 / (1 + 2 * Self.step)
-      let next = frame.scaled(by: scale, around: CGPoint(x: 0.5, y: 0.5))
+      let next = frame.scaled(by: scale, around: CGPoint(x: 0.5, y: 0.5)).moved(into: crop.canvas)
       let shortest = 2 * Self.step * min(crop.canvas.width, crop.canvas.height)
       return larger || min(next.width, next.height) >= shortest ? next : frame
     }

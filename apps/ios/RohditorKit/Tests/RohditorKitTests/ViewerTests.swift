@@ -199,7 +199,8 @@ struct PhotoViewerTests {
       let (photo, renderer) = (viewer.open, viewer.open.renderer)
       photo.drag(.exposure, to: 1)
       photo.finishDrag()
-      #expect(await eventually { renderer.isCurrent })
+      // The first render after a drag may still be a small one.
+      #expect(await eventually { renderer.isCurrent && renderer.picture?.pixels.width == 1200 })
       disk[\.renders] = []
       renderer.showsUncropped = true
       #expect(await eventually { renderer.picture?.isUncropped == true })

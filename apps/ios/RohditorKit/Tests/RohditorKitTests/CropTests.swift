@@ -182,6 +182,21 @@ struct CropToolTests {
     #expect(isClose(try ratio(photo), original))
   }
 
+  @Test func aFrameInTheCornerGetsLargerForAnotherShape() async throws {
+    let photo = await open()
+    let tool = CropTool(photo: photo)
+    let canvas = try #require(photo.crop?.canvas)
+    let side = canvas.height / 4
+    photo.setCrop(CropRect(CGRect(x: 0, y: 0, width: side, height: side), in: canvas))
+    tool.choose(.threeToTwo)
+    let shape = canvas.width > canvas.height ? (side * 1.5, side) : (side, side * 1.5)
+    let frame = try #require(photo.crop?.rect.frame(in: canvas))
+    expectClose(frame, CGRect(x: 0, y: 0, width: shape.0, height: shape.1), 1e-3)
+    tool.turn()
+    let turned = try #require(photo.crop?.rect.frame(in: canvas))
+    expectClose(turned, CGRect(x: 0, y: 0, width: shape.1, height: shape.0), 1e-3)
+  }
+
   @Test func aDragIsOneStepAndSavedAndKeepsTheShape() async throws {
     let photo = await open()
     let tool = CropTool(photo: photo)
@@ -237,6 +252,9 @@ struct CropToolTests {
     tool.move(right: -1)
     let moved = try #require(photo.crop?.rect)
     #expect(abs(moved.left) < 1e-6 && isClose(moved.top, smaller.top))
+    tool.resize(larger: true)
+    let larger = try #require(photo.crop?.rect)
+    #expect(larger.right - larger.left > (moved.right - moved.left) * 1.09, "away from the edge")
     for _ in 0..<60 { tool.resize(larger: false) }
     let smallest = try #require(photo.crop?.rect)
     #expect(smallest.right - smallest.left > 0.05)

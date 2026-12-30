@@ -59,4 +59,14 @@ extension CGRect {
     let height = width / ratio
     return CGRect(x: midX - width / 2, y: midY - height / 2, width: width, height: height)
   }
+
+  /// This moved inside a photo of `size`, and with the same aspect only as large as that.
+  func moved(into size: CGSize) -> CGRect {
+    let scale = min(size.width / width, size.height / height, 1)
+    let frame = scaled(by: scale, around: CGPoint(x: 0.5, y: 0.5))
+    return frame.offsetBy(
+      dx: max(-frame.minX, min(size.width - frame.maxX, 0)),
+      dy: max(-frame.minY, min(size.height - frame.maxY, 0))
+    )
+  }
 }
