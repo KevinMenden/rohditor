@@ -30,7 +30,7 @@
 use crate::cloud_sync::*;
 use crate::open_photo::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -2943,7 +2943,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -3721,8 +3721,8 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__version(
-    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__version()
+    -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__api__version_impl()
     }
 
@@ -3763,8 +3763,8 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_cloud_sync_settings(
-    ) -> *mut wire_cst_cloud_sync_settings {
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_cloud_sync_settings()
+    -> *mut wire_cst_cloud_sync_settings {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(
             wire_cst_cloud_sync_settings::new_with_null_ptr(),
         )
@@ -4054,7 +4054,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
