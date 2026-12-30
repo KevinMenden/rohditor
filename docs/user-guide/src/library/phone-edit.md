@@ -13,9 +13,8 @@ Change the light and color of a photo with one finger. Rohditor on your computer
 
 | | |
 | --- | --- |
-| **Light** | Exposure, Contrast, Highlights, Shadows, Whites, Blacks |
+| **Light** | Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Texture, Clarity, Dehaze |
 | **Color** | Temperature, Tint, Saturation, Vibrance |
-| **Detail** | Texture, Clarity, Dehaze |
 | **Effects** | Vignette |
 
 They do the same as in the [Develop panel](../editing/develop-panel.md).

@@ -28,27 +28,35 @@ class AdjustmentButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Row(
-          children: [
-            for (final state in adjustments)
-              SizedBox(
-                width: max(
-                  _narrowestButton,
-                  (constraints.maxWidth - 12) / adjustments.length,
+      builder: (context, constraints) {
+        final width = _buttonWidth(constraints.maxWidth - 12);
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            children: [
+              for (final state in adjustments)
+                SizedBox(
+                  width: width,
+                  child: _Button(
+                    state: state,
+                    chosen: state.adjustment == chosen,
+                    onTap: () => onChoose(state.adjustment),
+                  ),
                 ),
-                child: _Button(
-                  state: state,
-                  chosen: state.adjustment == chosen,
-                  onTap: () => onChoose(state.adjustment),
-                ),
-              ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
+  }
+
+  /// All of them fill [room] where they fit. Otherwise the last one in it is cut in half, to show
+  /// that there are more.
+  double _buttonWidth(double room) {
+    final even = room / adjustments.length;
+    if (even >= _narrowestButton) return even;
+    return room / ((room / _narrowestButton - 0.5).floor() + 0.5);
   }
 }
 

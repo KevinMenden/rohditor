@@ -944,6 +944,10 @@ void main() {
         ),
       ),
     );
+    // Half of the seventh one shows that there are more.
+    final row = tester.getRect(find.byType(AdjustmentButtons));
+    final cut = tester.getCenter(find.bySemanticsLabel('Temperature'));
+    expect(cut.dx, closeTo(row.right - 6, 1));
     final last = find.bySemanticsLabel('Vignette');
     await tester.ensureVisible(last);
     await tester.pumpAndSettle();
