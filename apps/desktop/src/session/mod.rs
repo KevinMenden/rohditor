@@ -30,6 +30,7 @@ mod preset_batch;
 mod preset_import;
 mod presets;
 mod profiles;
+mod publish;
 mod renderer;
 mod retouch;
 mod saving;
@@ -90,6 +91,7 @@ pub use preset_batch::{PhotoPreset, PresetApplied, PresetProgress};
 pub use preset_import::PresetsImported;
 pub use presets::PresetEntry;
 use presets::Presets;
+pub use publish::PublishedAlbum;
 use renderer::Renderer;
 use saving::Saves;
 pub use saving::{EditChangedOnDisk, SaveFailed};
@@ -220,7 +222,7 @@ pub struct Session {
     batch_naming: BatchNaming,
     /// The user's saved export presets.
     export_presets: ExportPresetStore,
-    /// The batch export that is running.
+    /// The batch export or the publishing of an album that is running.
     batch: Option<batch::ActiveBatch>,
     /// The preset that is being applied in the background.
     preset_batch: Option<preset_batch::ActivePresetBatch>,
@@ -618,6 +620,7 @@ impl Session {
         self.process_saves(cx);
         self.load_disk_change(cx);
         self.begin_batch(cx);
+        self.begin_publish(cx);
         self.begin_merge(cx);
         self.begin_folder_previews();
         let mut delays = Vec::new();

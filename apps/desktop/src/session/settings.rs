@@ -32,6 +32,8 @@ pub struct StartupSettings {
     pub plugins: PluginRegistry,
     /// Where the live MCP socket listens when `allow_agent_edits` is enabled.
     pub mcp_socket: Option<PathBuf>,
+    /// Where it is recorded what was published of each album.
+    pub publish_records: Option<PathBuf>,
     /// Why the settings in use are not the saved ones.
     pub warning: Option<String>,
 }
@@ -92,6 +94,7 @@ impl StartupSettings {
             neural,
             plugins,
             mcp_socket: directories.mcp_socket(),
+            publish_records: directories.publish_records(),
             warning: neural_warning.or(save_warning).or(loaded.warning),
         };
         (startup, model.ok())
@@ -152,6 +155,7 @@ pub(super) struct SettingsFile {
     /// Inline Remove/capability confirmation; unlike a modal, this does not replace Settings.
     pub(super) plugin_confirmation: Option<PluginConfirmation>,
     mcp_socket: Option<PathBuf>,
+    pub(super) publish_records: Option<PathBuf>,
     pub(super) warning: Option<String>,
 }
 
@@ -203,6 +207,7 @@ impl SettingsFile {
             plugin_operation_serial: 0,
             plugin_confirmation: None,
             mcp_socket: startup.mcp_socket,
+            publish_records: startup.publish_records,
             warning: startup.warning,
         };
         (startup.settings, startup.processor, file)

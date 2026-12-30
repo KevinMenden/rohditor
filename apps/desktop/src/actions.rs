@@ -43,6 +43,7 @@ actions!(
         NewAlbum,
         AddToAlbum,
         RemoveFromAlbum,
+        PublishAlbum,
         Save,
         Export,
         ExportSelection,

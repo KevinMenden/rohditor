@@ -89,6 +89,23 @@ impl PublishPlan {
         &self.leftovers
     }
 
+    /// Export the photos that are up to date once more too, in place of their files.
+    pub fn publish_all_again(&mut self) {
+        for planned in &mut self.photos {
+            if planned.state == PublishState::UpToDate {
+                planned.state = PublishState::Changed;
+            }
+        }
+    }
+
+    /// How many photos a publish exports.
+    #[must_use]
+    pub fn exported(&self) -> usize {
+        (self.photos.iter())
+            .filter(|planned| planned.state.is_exported())
+            .count()
+    }
+
     #[must_use]
     pub fn count(&self, state: PublishState) -> usize {
         (self.photos.iter())
@@ -116,7 +133,7 @@ fn plan_photo(
     published: Option<&PublishedFile>,
     fingerprints: &Fingerprinter,
 ) -> PlannedPhoto {
-    let (state, fingerprint) = if is_there(photo) {
+    let (state, fingerprint) = if photo_exists(photo) {
         let fingerprint = fingerprints.of(photo).ok();
         let state = match published {
             Some(file) if file.path.is_file() => {
@@ -139,8 +156,9 @@ fn plan_photo(
     }
 }
 
-/// A virtual copy exists while its sidecar does.
-fn is_there(photo: &PhotoId) -> bool {
+/// Whether the photo can be published. A virtual copy exists while its sidecar does.
+#[must_use]
+pub fn photo_exists(photo: &PhotoId) -> bool {
     photo.path().is_file()
         && (photo.is_original()
             || photo

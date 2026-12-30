@@ -33,4 +33,5 @@ Your albums and smart collections are in the **Albums** tab on the left.
 - An album only refers to its photos. They stay in their folders, and deleting the album deletes no
   photo.
 - To take a photo out of an album, right-click it there and choose **Remove from Album**.
-- Right-click an album to rename, delete or [export](batch-export.md) it.
+- Right-click an album to rename, delete, [export](batch-export.md) or
+  [publish](publish-albums.md) it.

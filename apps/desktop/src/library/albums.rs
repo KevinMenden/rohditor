@@ -5,6 +5,7 @@ use std::path::Path;
 use gpui::{Context, Modifiers};
 use rohditor_engine::albums::{Album, AlbumError, AlbumTree, AlbumTreePlace};
 use rohditor_engine::library_file::Shown;
+use rohditor_engine::publish::PublishTarget;
 use rohditor_sidecar::PhotoId;
 
 use super::Library;
@@ -12,6 +13,10 @@ use super::Library;
 impl Library {
     pub fn albums(&self) -> &[Album] {
         self.albums.albums()
+    }
+
+    pub fn album(&self, name: &str) -> Option<&Album> {
+        self.albums.get(name)
     }
 
     /// Why album files could not be loaded.
@@ -149,6 +154,18 @@ impl Library {
         let added = self.albums.add_photos(name, photos)?;
         self.album_changed(name, cx);
         Ok(added)
+    }
+
+    /// Link an album to where it is published, or remove the link.
+    pub fn set_publish_target(
+        &mut self,
+        name: &str,
+        target: Option<PublishTarget>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), AlbumError> {
+        self.albums.set_publish_target(name, target)?;
+        cx.notify();
+        Ok(())
     }
 
     /// Take the selected photos out of an album.

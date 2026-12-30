@@ -1,6 +1,7 @@
 //! Exporting many photos in the background with the engine's batch queue.
 //!
-//! Only one batch runs at a time. It reads each photo's saved recipe when it gets to it, so
+//! Only one batch runs at a time, and none while an album is published, which is a batch too (see
+//! [`super::publish`]). It reads each photo's saved recipe when it gets to it, so
 //! editing a photo while a batch runs does not change the files of the photos it has done.
 
 use std::path::{Path, PathBuf};
@@ -15,19 +16,27 @@ use rohditor_engine::export_options::ExportOptions;
 use rohditor_engine::luts::LutStore;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_gpu::ExportBackend;
+use rohditor_neural::{UpscaleFactor, Upscaler};
 use rohditor_raw::{RawDecoder, RawlerDecoder};
 use rohditor_sidecar::PhotoId;
 
 use super::Session;
+use super::publish::{ActivePublish, PublishedAlbum};
 
-/// A batch ended: how it went, or why it could not start.
-pub struct BatchEnded(pub Result<BatchSummary, String>);
+/// A batch ended.
+pub struct BatchEnded {
+    /// How it went, or why it could not start.
+    pub result: Result<BatchSummary, String>,
+    /// The album, when the batch published one.
+    pub published: Option<PublishedAlbum>,
+}
 
 impl EventEmitter<BatchEnded> for Session {}
 
 /// How far the running batch is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchProgress {
+    /// 0 while a publish finds out what it has to export.
     pub total: usize,
     /// Photos that were exported, skipped or failed.
     pub done: usize,
@@ -39,10 +48,44 @@ pub struct BatchProgress {
 
 /// The batch that is running. It has no export yet while the photos are being probed.
 pub struct ActiveBatch {
-    progress: BatchProgress,
+    pub(super) progress: BatchProgress,
     /// Probed and ready, but held back until the queued sidecar saves are on disk.
     prepared: Option<PreparedBatch>,
-    export: Option<BatchExport>,
+    pub(super) export: Option<BatchExport>,
+    /// Set when the batch publishes an album.
+    pub(super) publish: Option<ActivePublish>,
+}
+
+impl ActiveBatch {
+    pub(super) fn new(total: usize, publish: Option<ActivePublish>) -> Self {
+        Self {
+            progress: BatchProgress {
+                total,
+                done: 0,
+                current: None,
+                cancelling: false,
+            },
+            prepared: None,
+            export: None,
+            publish,
+        }
+    }
+}
+
+/// The model to upscale the exports with.
+pub(super) struct UpscaleLoad {
+    package: PathBuf,
+    factor: UpscaleFactor,
+    backend: rohditor_neural::Backend,
+}
+
+impl UpscaleLoad {
+    /// Takes a while.
+    pub(super) fn load(self) -> Result<Arc<Upscaler>, String> {
+        Upscaler::load_package(&self.package, self.factor, self.backend)
+            .map(Arc::new)
+            .map_err(|error| error.to_string())
+    }
 }
 
 /// What the batch needs to start, once the photos are probed.
@@ -52,7 +95,7 @@ struct PreparedBatch {
     decoder: Arc<dyn RawDecoder>,
     options: ExportOptions,
     naming: BatchNaming,
-    upscaler: Option<Arc<rohditor_neural::Upscaler>>,
+    upscaler: Option<Arc<Upscaler>>,
     luts: LutStore,
 }
 
@@ -78,49 +121,17 @@ impl Session {
         if self.batch.is_some() || photos.is_empty() {
             return;
         }
-        let upscale_load = match options.upscale {
-            None => None,
-            Some(factor) => {
-                let Some(model) = self.active_upscale_model() else {
-                    return self.end_batch(Err("No upscale model is installed.".to_owned()), cx);
-                };
-                if !model.upscale_factors().contains(&factor) {
-                    return self.end_batch(
-                        Err(format!(
-                            "{} does not support {} upscaling.",
-                            model.name(),
-                            factor.label()
-                        )),
-                        cx,
-                    );
-                }
-                let backend = if self.settings().cpu_only() {
-                    rohditor_neural::Backend::Cpu
-                } else {
-                    rohditor_neural::Backend::Gpu
-                };
-                Some((model.clone(), factor, backend))
-            }
+        let upscale_load = match self.upscale_load(&options) {
+            Ok(load) => load,
+            Err(error) => return self.end_batch(Err(error), cx),
         };
 
-        // The open photo's latest edits must be in its sidecar when the batch gets to it.
-        self.apply_tool(cx);
-        self.save_now();
-        self.saves.retry();
+        self.save_for_batch(cx);
         self.export_options = options.clone();
         self.refresh_headroom_overlay();
         self.batch_naming = naming.clone();
         self.remember_export_choices();
-        self.batch = Some(ActiveBatch {
-            progress: BatchProgress {
-                total: photos.len(),
-                done: 0,
-                current: None,
-                cancelling: false,
-            },
-            prepared: None,
-            export: None,
-        });
+        self.batch = Some(ActiveBatch::new(photos.len(), None));
 
         // Reading the photos' metadata, lens database, and optional upscaler takes a while.
         let neural = self.neural.clone();
@@ -132,13 +143,7 @@ impl Session {
                 .iter()
                 .map(|photo| photo_info_for(decoder.as_ref(), photo))
                 .collect();
-            let upscaler = upscale_load
-                .map(|(model, factor, backend)| {
-                    rohditor_neural::Upscaler::load_package(&model.path, factor, backend)
-                        .map(Arc::new)
-                })
-                .transpose()
-                .map_err(|error| error.to_string());
+            let upscaler = upscale_load.map(UpscaleLoad::load).transpose();
             let luts = LutStore::open(config.as_deref());
             (
                 infos,
@@ -169,6 +174,50 @@ impl Session {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Queue the save of the open photo's latest edits: a batch reads them from its sidecar.
+    pub(super) fn save_for_batch(&mut self, cx: &mut Context<Self>) {
+        self.apply_tool(cx);
+        self.save_now();
+        self.saves.retry();
+    }
+
+    /// The model that `options` need for upscaling, or why they cannot be exported with.
+    pub(super) fn upscale_load(
+        &self,
+        options: &ExportOptions,
+    ) -> Result<Option<UpscaleLoad>, String> {
+        let Some(factor) = options.upscale else {
+            return Ok(None);
+        };
+        let Some(model) = self.active_upscale_model() else {
+            return Err("No upscale model is installed.".to_owned());
+        };
+        if !model.upscale_factors().contains(&factor) {
+            return Err(format!(
+                "{} does not support {} upscaling.",
+                model.name(),
+                factor.label()
+            ));
+        }
+        Ok(Some(UpscaleLoad {
+            package: model.path.clone(),
+            factor,
+            backend: if self.settings().cpu_only() {
+                rohditor_neural::Backend::Cpu
+            } else {
+                rohditor_neural::Backend::Gpu
+            },
+        }))
+    }
+
+    pub(super) fn export_backend(&self) -> ExportBackend {
+        if self.renderer.gpu_allowed() {
+            ExportBackend::PreferGpu
+        } else {
+            ExportBackend::Cpu
+        }
     }
 
     /// The photos are probed: start the export as soon as the sidecars are saved.
@@ -224,11 +273,7 @@ impl Session {
                 naming,
                 render_options: self.renderer.settings.render_options(),
                 ignore_recipe_demosaic: false,
-                backend: if self.renderer.gpu_allowed() {
-                    ExportBackend::PreferGpu
-                } else {
-                    ExportBackend::Cpu
-                },
+                backend: self.export_backend(),
                 recipe: RecipeSource::Sidecar,
                 noise_cache: self.renderer.coordinator.noise_cache().cloned(),
                 camera_look_cache: self.renderer.coordinator.camera_look_cache().cloned(),
@@ -282,9 +327,16 @@ impl Session {
         }
     }
 
-    fn end_batch(&mut self, result: Result<BatchSummary, String>, cx: &mut Context<Self>) {
-        self.batch = None;
-        cx.emit(BatchEnded(result));
+    pub(super) fn end_batch(
+        &mut self,
+        result: Result<BatchSummary, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let publish = self.batch.take().and_then(|batch| batch.publish);
+        cx.emit(BatchEnded {
+            result,
+            published: publish.map(ActivePublish::into_album),
+        });
         cx.notify();
     }
 }

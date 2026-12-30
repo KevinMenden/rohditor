@@ -51,7 +51,7 @@ use plan::published_file;
 use record::PublishRecord;
 use stamp::FileStamp;
 
-pub use plan::{PlannedPhoto, PublishPlan, PublishState};
+pub use plan::{PlannedPhoto, PublishPlan, PublishState, photo_exists};
 pub use record::PublishedFile;
 pub use target::{PublishTarget, PublishTargetError};
 

@@ -52,6 +52,7 @@ pub enum Setting {
     WriteSmartPreviews,
     DefaultCreator,
     DefaultCopyright,
+    PublishFolder,
     CpuOnly,
 }
 
@@ -164,7 +165,11 @@ pub const SECTIONS: &[SectionDef] = &[
             SubsectionDef {
                 id: SubsectionId::Exports,
                 title: "Exports",
-                settings: &[Setting::DefaultCreator, Setting::DefaultCopyright],
+                settings: &[
+                    Setting::DefaultCreator,
+                    Setting::DefaultCopyright,
+                    Setting::PublishFolder,
+                ],
             },
         ],
     },
@@ -285,6 +290,7 @@ impl Setting {
             Self::WriteSmartPreviews => "Write smart previews",
             Self::DefaultCreator => "Default creator",
             Self::DefaultCopyright => "Default copyright",
+            Self::PublishFolder => "Folder for published albums",
             Self::CpuOnly => "CPU only",
         }
     }
@@ -358,6 +364,10 @@ impl Setting {
                 "Written into exported files as the copyright notice, unless the photo has its \
                  own."
             }
+            Self::PublishFolder => {
+                "The main folder: an album that you publish for the first time is proposed a folder \
+                 of its own inside it."
+            }
             Self::CpuOnly => {
                 "Don't use the GPU for image processing. Takes effect after a restart."
             }
@@ -380,6 +390,7 @@ impl Setting {
             Self::DefaultCreator | Self::DefaultCopyright => {
                 " artist author photographer rights metadata credits"
             }
+            Self::PublishFolder => " export publishing",
             _ => "",
         };
         format!(

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rohditor_core::{NEURAL_FALLBACK_DEMOSAIC, OutputPolicy, RenderOptions};
 use rohditor_demosaic::DemosaicAlgorithm;
@@ -40,6 +40,8 @@ pub struct AppSettings {
     write_smart_previews: bool,
     /// The creator and copyright written into exports of photos that name none.
     export_credits: ExportCredits,
+    /// The main folder for published **Albums**: each new **Publish target** is proposed inside it.
+    publish_folder: Option<PathBuf>,
     /// The model chosen for each selectable [`ModelRole`] by its registry id. A role without
     /// one, or whose model is gone, uses the registry's default (`crate::models`).
     active_models: BTreeMap<ModelRole, String>,
@@ -115,6 +117,7 @@ impl Default for AppSettings {
             write_xmp_sidecars: false,
             write_smart_previews: false,
             export_credits: ExportCredits::default(),
+            publish_folder: None,
             active_models: BTreeMap::new(),
             disabled_plugins: BTreeSet::new(),
             accepted_plugin_capabilities: BTreeMap::new(),
@@ -197,6 +200,15 @@ impl AppSettings {
 
     pub fn set_export_credits(&mut self, credits: ExportCredits) {
         self.export_credits = credits;
+    }
+
+    /// The main folder for published albums, if the user chose one.
+    pub fn publish_folder(&self) -> Option<&Path> {
+        self.publish_folder.as_deref()
+    }
+
+    pub fn set_publish_folder(&mut self, folder: Option<PathBuf>) {
+        self.publish_folder = folder;
     }
 
     /// The registry id of the model chosen for `role`, if any.
@@ -321,6 +333,8 @@ struct StoredSettings {
     write_smart_previews: Option<bool>,
     #[serde(default)]
     export_credits: ExportCredits,
+    #[serde(default)]
+    publish_folder: Option<PathBuf>,
     /// Role stable name to model id. Unknown roles are ignored, so that a newer
     /// file still loads.
     #[serde(default)]
@@ -462,6 +476,7 @@ fn decode(bytes: &[u8]) -> Result<AppSettings, String> {
         write_xmp_sidecars: stored.write_xmp_sidecars.unwrap_or(false),
         write_smart_previews: stored.write_smart_previews.unwrap_or(false),
         export_credits: stored.export_credits,
+        publish_folder: stored.publish_folder,
         active_models,
         disabled_plugins: stored.disabled_plugins,
         accepted_plugin_capabilities: stored.accepted_plugin_capabilities,
@@ -495,6 +510,7 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
         write_xmp_sidecars: Some(settings.write_xmp_sidecars),
         write_smart_previews: Some(settings.write_smart_previews),
         export_credits: settings.export_credits.clone(),
+        publish_folder: settings.publish_folder.clone(),
         active_models: settings
             .active_models
             .iter()
@@ -514,7 +530,6 @@ fn save_to_path(path: &Path, settings: &AppSettings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::*;
@@ -679,6 +694,19 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.set_write_smart_previews(true);
         save_to_path(&path, &settings).expect("save smart preview setting");
+        assert_eq!(load_from_path(&path).settings, settings);
+    }
+
+    #[test]
+    fn the_publish_folder_defaults_to_none_and_round_trips() {
+        let defaults = decode(br#"{"schema_version":1}"#).expect("missing field uses default");
+        assert_eq!(defaults.publish_folder(), None);
+
+        let directory = TestDirectory::new();
+        let path = directory.path().join("settings.json");
+        let mut settings = AppSettings::default();
+        settings.set_publish_folder(Some(directory.path().join("Published")));
+        save_to_path(&path, &settings).expect("save the publish folder");
         assert_eq!(load_from_path(&path).settings, settings);
     }
 
