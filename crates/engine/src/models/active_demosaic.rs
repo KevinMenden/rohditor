@@ -11,8 +11,8 @@ use crate::settings::AppSettings;
 /// The active neural demosaic model, shared by everything that develops photos while the frontend
 /// may choose, install or remove one. Clones share the choice.
 ///
-/// Take [`Self::current`] once per photo and develop with that: it stays the same model whatever is
-/// chosen meanwhile. It is loaded when a photo first needs it.
+/// Take [`Self::current`] once per photo and develop with that: it stays the same choice whatever is
+/// chosen meanwhile. It is loaded when a photo first needs it, from the files installed then.
 #[derive(Debug, Clone)]
 pub struct ActiveDemosaicModel {
     backend: Backend,
