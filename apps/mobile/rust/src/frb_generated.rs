@@ -30,7 +30,7 @@
 use crate::cloud_sync::*;
 use crate::open_photo::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -1292,9 +1292,16 @@ impl CstDecode<crate::api::Adjustment> for i32 {
             1 => crate::api::Adjustment::Contrast,
             2 => crate::api::Adjustment::Highlights,
             3 => crate::api::Adjustment::Shadows,
-            4 => crate::api::Adjustment::Temperature,
-            5 => crate::api::Adjustment::Tint,
-            6 => crate::api::Adjustment::Saturation,
+            4 => crate::api::Adjustment::Whites,
+            5 => crate::api::Adjustment::Blacks,
+            6 => crate::api::Adjustment::Temperature,
+            7 => crate::api::Adjustment::Tint,
+            8 => crate::api::Adjustment::Saturation,
+            9 => crate::api::Adjustment::Vibrance,
+            10 => crate::api::Adjustment::Texture,
+            11 => crate::api::Adjustment::Clarity,
+            12 => crate::api::Adjustment::Dehaze,
+            13 => crate::api::Adjustment::Vignette,
             _ => unreachable!("Invalid variant for Adjustment: {}", self),
         }
     }
@@ -1468,9 +1475,16 @@ impl SseDecode for crate::api::Adjustment {
             1 => crate::api::Adjustment::Contrast,
             2 => crate::api::Adjustment::Highlights,
             3 => crate::api::Adjustment::Shadows,
-            4 => crate::api::Adjustment::Temperature,
-            5 => crate::api::Adjustment::Tint,
-            6 => crate::api::Adjustment::Saturation,
+            4 => crate::api::Adjustment::Whites,
+            5 => crate::api::Adjustment::Blacks,
+            6 => crate::api::Adjustment::Temperature,
+            7 => crate::api::Adjustment::Tint,
+            8 => crate::api::Adjustment::Saturation,
+            9 => crate::api::Adjustment::Vibrance,
+            10 => crate::api::Adjustment::Texture,
+            11 => crate::api::Adjustment::Clarity,
+            12 => crate::api::Adjustment::Dehaze,
+            13 => crate::api::Adjustment::Vignette,
             _ => unreachable!("Invalid variant for Adjustment: {}", inner),
         };
     }
@@ -2023,9 +2037,16 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::Adjustment> {
             crate::api::Adjustment::Contrast => 1.into_dart(),
             crate::api::Adjustment::Highlights => 2.into_dart(),
             crate::api::Adjustment::Shadows => 3.into_dart(),
-            crate::api::Adjustment::Temperature => 4.into_dart(),
-            crate::api::Adjustment::Tint => 5.into_dart(),
-            crate::api::Adjustment::Saturation => 6.into_dart(),
+            crate::api::Adjustment::Whites => 4.into_dart(),
+            crate::api::Adjustment::Blacks => 5.into_dart(),
+            crate::api::Adjustment::Temperature => 6.into_dart(),
+            crate::api::Adjustment::Tint => 7.into_dart(),
+            crate::api::Adjustment::Saturation => 8.into_dart(),
+            crate::api::Adjustment::Vibrance => 9.into_dart(),
+            crate::api::Adjustment::Texture => 10.into_dart(),
+            crate::api::Adjustment::Clarity => 11.into_dart(),
+            crate::api::Adjustment::Dehaze => 12.into_dart(),
+            crate::api::Adjustment::Vignette => 13.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2483,9 +2504,16 @@ impl SseEncode for crate::api::Adjustment {
                 crate::api::Adjustment::Contrast => 1,
                 crate::api::Adjustment::Highlights => 2,
                 crate::api::Adjustment::Shadows => 3,
-                crate::api::Adjustment::Temperature => 4,
-                crate::api::Adjustment::Tint => 5,
-                crate::api::Adjustment::Saturation => 6,
+                crate::api::Adjustment::Whites => 4,
+                crate::api::Adjustment::Blacks => 5,
+                crate::api::Adjustment::Temperature => 6,
+                crate::api::Adjustment::Tint => 7,
+                crate::api::Adjustment::Saturation => 8,
+                crate::api::Adjustment::Vibrance => 9,
+                crate::api::Adjustment::Texture => 10,
+                crate::api::Adjustment::Clarity => 11,
+                crate::api::Adjustment::Dehaze => 12,
+                crate::api::Adjustment::Vignette => 13,
                 _ => {
                     unimplemented!("");
                 }
@@ -2915,7 +2943,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate
@@ -3693,8 +3721,8 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__version()
-    -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
+    pub extern "C" fn frbgen_rohditor_mobile_wire__crate__api__version(
+    ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartDco {
         wire__crate__api__version_impl()
     }
 
@@ -3735,8 +3763,8 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_cloud_sync_settings()
-    -> *mut wire_cst_cloud_sync_settings {
+    pub extern "C" fn frbgen_rohditor_mobile_cst_new_box_autoadd_cloud_sync_settings(
+    ) -> *mut wire_cst_cloud_sync_settings {
         flutter_rust_bridge::for_generated::new_leak_box_ptr(
             wire_cst_cloud_sync_settings::new_with_null_ptr(),
         )
@@ -4026,7 +4054,7 @@ mod web {
     };
     use flutter_rust_bridge::for_generated::wasm_bindgen;
     use flutter_rust_bridge::for_generated::wasm_bindgen::prelude::*;
-    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
+    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

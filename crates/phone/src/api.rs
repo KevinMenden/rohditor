@@ -91,9 +91,17 @@ pub enum Adjustment {
     Contrast,
     Highlights,
     Shadows,
+    Whites,
+    Blacks,
     Temperature,
     Tint,
     Saturation,
+    Vibrance,
+    Texture,
+    Clarity,
+    Dehaze,
+    /// Only the amount. Its other values stay as the edit has them.
+    Vignette,
 }
 
 /// The value of an adjustment, and the values it can have.

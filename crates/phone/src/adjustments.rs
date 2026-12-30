@@ -9,14 +9,21 @@ use crate::api::{Adjustment, AdjustmentState};
 
 impl Adjustment {
     /// In the order to show them.
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Exposure,
         Self::Contrast,
         Self::Highlights,
         Self::Shadows,
+        Self::Whites,
+        Self::Blacks,
         Self::Temperature,
         Self::Tint,
         Self::Saturation,
+        Self::Vibrance,
+        Self::Texture,
+        Self::Clarity,
+        Self::Dehaze,
+        Self::Vignette,
     ];
 
     const fn parameter(self) -> Parameter {
@@ -25,9 +32,16 @@ impl Adjustment {
             Self::Contrast => Parameter::Contrast,
             Self::Highlights => Parameter::Highlights,
             Self::Shadows => Parameter::Shadows,
+            Self::Whites => Parameter::Whites,
+            Self::Blacks => Parameter::Blacks,
             Self::Temperature => Parameter::Temperature,
             Self::Tint => Parameter::Tint,
             Self::Saturation => Parameter::Saturation,
+            Self::Vibrance => Parameter::Vibrance,
+            Self::Texture => Parameter::Texture,
+            Self::Clarity => Parameter::Clarity,
+            Self::Dehaze => Parameter::Dehaze,
+            Self::Vignette => Parameter::VignetteAmount,
         }
     }
 

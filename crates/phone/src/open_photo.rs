@@ -337,10 +337,10 @@ mod tests {
     fn desktop_edit() -> EditRecipe {
         let mut recipe = default_recipe(None);
         recipe.light.exposure_ev = -0.5;
-        recipe.light.whites = 0.3;
-        recipe.color.vibrance = 0.2;
+        recipe.color.grading.shadows[2] = 0.2;
         recipe.noise_reduction.luminance = 0.4;
-        recipe.presence.clarity = 0.1;
+        recipe.effects.vignette.midpoint = 0.7;
+        recipe.effects.grain.amount = 0.1;
         recipe.geometry.crop = Some(NormalizedCropRect {
             left: 0.1,
             top: 0.0,
@@ -387,7 +387,15 @@ mod tests {
             (Adjustment::Temperature, 5000.0),
             (Adjustment::Tint, 0.125),
             (Adjustment::Saturation, 1.5),
+            (Adjustment::Whites, 0.375),
+            (Adjustment::Blacks, -0.25),
+            (Adjustment::Vibrance, 0.625),
+            (Adjustment::Texture, -0.125),
+            (Adjustment::Clarity, 0.1875),
+            (Adjustment::Dehaze, 0.0625),
+            (Adjustment::Vignette, -0.375),
         ];
+        assert_eq!(values.len(), Adjustment::ALL.len());
         for (adjustment, value) in values {
             photo.drag(adjustment, value);
             photo.change(|history, _| history.finish_drag());
@@ -405,6 +413,13 @@ mod tests {
             tint: 0.125,
         };
         expected.color.saturation = 1.5;
+        expected.light.whites = 0.375;
+        expected.light.blacks = -0.25;
+        expected.color.vibrance = 0.625;
+        expected.presence.texture = -0.125;
+        expected.presence.clarity = 0.1875;
+        expected.presence.dehaze = 0.0625;
+        expected.effects.vignette.amount = -0.375;
         assert_eq!(load_recipe(&id).expect("load"), Some(expected));
         assert_eq!(load_marks(&id).expect("load"), marks);
         assert!(load_edit(&id).expect("load").modified.is_some());
@@ -471,6 +486,7 @@ mod tests {
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_smart_preview(&id);
         let mut edit = desktop_edit();
+        edit.presence.clarity = 0.1;
         edit.geometry.straighten_degrees = 3.0;
         edit.geometry.crop = Some(NormalizedCropRect {
             left: 0.2,
@@ -542,6 +558,11 @@ mod tests {
         assert!(!state(&photo, Adjustment::Exposure).changed);
         assert!(state(&photo, Adjustment::Contrast).changed);
 
+        for adjustment in Adjustment::ALL {
+            photo.drag(adjustment, state(&photo, adjustment).maximum);
+        }
+        let sliders = photo.current_edit_state();
+        assert!(sliders.adjustments.iter().all(|slider| slider.changed));
         photo.reset(&Adjustment::ALL);
         let sliders = photo.current_edit_state();
         assert!(sliders.adjustments.iter().all(|slider| !slider.changed));
@@ -551,14 +572,34 @@ mod tests {
         expected.color.white_balance = photo.defaults.color.white_balance;
         assert_eq!(load_recipe(&id).expect("load"), Some(expected));
 
-        // The drag, and each reset.
-        for _ in 0..3 {
+        // Each drag, and each reset.
+        for _ in 0..4 {
             assert!(photo.current_edit_state().can_undo);
             photo.change(|history, _| history.undo());
         }
         assert!(!photo.current_edit_state().can_undo);
         photo.write_sidecar().expect("save");
         assert_eq!(load_recipe(&id).expect("load"), Some(desktop_edit()));
+    }
+
+    #[test]
+    fn every_slider_changes_the_photo() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let mut recipe = default_recipe(None);
+        for adjustment in Adjustment::ALL {
+            // The blacks only change what is dark, and the whites what is bright.
+            let is_dark = adjustment == Adjustment::Blacks;
+            recipe.light.exposure_ev = if is_dark { -2.0 } else { 2.0 };
+            save_recipe(&id, &recipe).expect("save");
+            let photo = OpenPhoto::load(&id).expect("open");
+            let before = photo.render_rgba(4000).expect("render").rgba;
+            photo.drag(adjustment, state(&photo, adjustment).maximum);
+            let after = photo.render_rgba(4000).expect("render").rgba;
+            // Without all the pixels in the message.
+            assert!(after != before, "{adjustment:?}");
+        }
     }
 
     #[test]

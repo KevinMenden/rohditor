@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rohditor_mobile/cloud/onedrive_account.dart';
 import 'package:rohditor_mobile/cloud/photo_sync.dart';
+import 'package:rohditor_mobile/edit/adjustment_buttons.dart';
 import 'package:rohditor_mobile/edit/adjustment_format.dart';
 import 'package:rohditor_mobile/edit/dial.dart';
 import 'package:rohditor_mobile/library/thumbnails.dart';
@@ -914,6 +915,40 @@ void main() {
       expect(photo.overlaps(dial), isFalse);
       expect(photo.shortestSide, greaterThan(150));
     }
+  });
+
+  testWidgets('adjustments that do not fit are scrolled to', (tester) async {
+    Adjustment? chosen;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 360,
+            child: AdjustmentButtons(
+              adjustments: [
+                for (final adjustment in Adjustment.values)
+                  AdjustmentState(
+                    adjustment: adjustment,
+                    value: 0,
+                    minimum: -1,
+                    maximum: 1,
+                    neutral: 0,
+                    initial: 0,
+                    changed: false,
+                  ),
+              ],
+              chosen: Adjustment.exposure,
+              onChoose: (adjustment) => chosen = adjustment,
+            ),
+          ),
+        ),
+      ),
+    );
+    final last = find.bySemanticsLabel('Vignette');
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    await tester.tap(last);
+    expect(chosen, Adjustment.vignette);
   });
 
   test('values read as on the desktop', () {

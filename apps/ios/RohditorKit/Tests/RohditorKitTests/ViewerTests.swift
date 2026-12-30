@@ -304,7 +304,7 @@ struct PhotoViewerTests {
     let pixels = try #require(first.renderer.picture?.pixels)
     #expect(max(pixels.width, pixels.height) == 400)
     #expect(pixels.rgba.count == Int(pixels.width * pixels.height * 4))
-    #expect(first.edit?.adjustments.map(\.adjustment).count == 7)
+    #expect(first.edit?.adjustments.map(\.adjustment) == Adjustment.allCases)
     first.drag(.exposure, to: 0.5)
     first.drag(.exposure, to: 1.5)
     first.finishDrag()

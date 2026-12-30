@@ -3,6 +3,14 @@ import Testing
 
 @testable import RohditorKit
 
+struct AdjustmentStyleTests {
+  @Test func noTwoLookTheSame() {
+    let all = Adjustment.allCases
+    #expect(Set(all.map(\.name)).count == all.count)
+    #expect(Set(all.map(\.symbol)).count == all.count)
+  }
+}
+
 struct AdjustmentScaleTests {
   private let temperature = AdjustmentState.test(
     .temperature,
@@ -20,6 +28,8 @@ struct AdjustmentScaleTests {
       (.contrast, 1.2, "+20", "+20"),
       (.contrast, 0.996, "0", "0"),
       (.contrast, 0.5, "-50", "-50"),
+      (.vignette, -0.375, "-38", "-38"),
+      (.clarity, 0.2, "+20", "+20"),
     ] as [(Adjustment, Double, String, String)]
   )
   func valuesReadAsInTheDesktopApp(

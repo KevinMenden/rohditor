@@ -8,6 +8,9 @@ import 'adjustment_format.dart';
 
 const _largestButton = 48.0;
 
+/// Buttons are never narrower than this. Those that don't fit are scrolled to.
+const _narrowestButton = 50.0;
+
 /// A round button for each adjustment with its value below. The ring around it shows how far the
 /// value is from the one that a reset gives.
 class AdjustmentButtons extends StatelessWidget {
@@ -24,19 +27,26 @@ class AdjustmentButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Row(
-        children: [
-          for (final state in adjustments)
-            Expanded(
-              child: _Button(
-                state: state,
-                chosen: state.adjustment == chosen,
-                onTap: () => onChoose(state.adjustment),
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          children: [
+            for (final state in adjustments)
+              SizedBox(
+                width: max(
+                  _narrowestButton,
+                  (constraints.maxWidth - 12) / adjustments.length,
+                ),
+                child: _Button(
+                  state: state,
+                  chosen: state.adjustment == chosen,
+                  onTap: () => onChoose(state.adjustment),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -118,9 +128,16 @@ class _Button extends StatelessWidget {
       Adjustment.contrast => (Icons.contrast, 0),
       Adjustment.highlights => (Icons.contrast, 1),
       Adjustment.shadows => (Icons.contrast, 3),
+      Adjustment.whites => (Icons.light_mode_outlined, 0),
+      Adjustment.blacks => (Icons.dark_mode_outlined, 0),
       Adjustment.temperature => (Icons.thermostat, 0),
       Adjustment.tint => (Icons.water_drop_outlined, 0),
       Adjustment.saturation => (Icons.palette_outlined, 0),
+      Adjustment.vibrance => (Icons.filter_vintage_outlined, 0),
+      Adjustment.texture => (Icons.texture, 0),
+      Adjustment.clarity => (Icons.details, 0),
+      Adjustment.dehaze => (Icons.cloud_outlined, 0),
+      Adjustment.vignette => (Icons.vignette_outlined, 0),
     };
     return RotatedBox(
       quarterTurns: quarterTurns,
