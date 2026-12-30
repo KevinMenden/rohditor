@@ -195,7 +195,7 @@ impl TransformedCanvas {
     ) -> NormalizedCropRect {
         // In pixels. The edges of an unturned photo can come out a little inside the canvas, and a
         // crop along them would not move at all then. The canvas itself is exact.
-        const ROUNDING: f64 = 1.0e-6;
+        const ROUNDING: f64 = 1.0e-9;
         let fits = |crop: NormalizedCropRect| {
             crop.left >= 0.0
                 && crop.top >= 0.0
@@ -490,7 +490,7 @@ mod tests {
             ..from
         };
         let stopped = canvas.furthest_fitting(from, to);
-        assert!(canvas.contains(stopped, 1e-6));
+        assert!(canvas.contains(stopped, 1e-9));
         // The largest crop has no room to move.
         assert!((stopped.left - from.left).abs() < 1e-6, "{stopped:?}");
     }
