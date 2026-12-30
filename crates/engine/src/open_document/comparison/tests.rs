@@ -12,6 +12,7 @@ use crate::document::PreviewIntent;
 use crate::preview_cache::PreviewCacheHits;
 
 mod candidate;
+mod demosaic;
 mod gpu;
 mod source_scale;
 
@@ -205,18 +206,18 @@ fn switching_the_baseline_renders_again() {
     };
     assert_eq!(exposure(&document), Some(0.0));
 
-    document.set_before_baseline(BeforeBaseline::AtOpen);
+    document.set_before_baseline(&coordinator, BeforeBaseline::AtOpen);
     assert_eq!(document.before_baseline(), BeforeBaseline::AtOpen);
     assert!(document.follow_comparison(&coordinator, options));
     assert_eq!(exposure(&document), Some(0.5), "the recipe at open");
     assert!(revision(&document) > first);
 
-    document.set_before_baseline(BeforeBaseline::AtOpen);
+    document.set_before_baseline(&coordinator, BeforeBaseline::AtOpen);
     assert!(
         !document.follow_comparison(&coordinator, options),
         "same before"
     );
-    document.set_before_baseline(BeforeBaseline::Default);
+    document.set_before_baseline(&coordinator, BeforeBaseline::Default);
     assert!(document.follow_comparison(&coordinator, options));
     assert_eq!(exposure(&document), Some(0.0));
 }

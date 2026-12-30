@@ -3,24 +3,27 @@
 //! are labelled with their names and library marks, and the active one is outlined.
 
 use gpui::{Div, IntoElement, ParentElement, Styled, div, px, relative};
-use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
+use rohditor_engine::open_document::{BeforeBaseline, ComparedDemosaic, OpenDocument};
 use rohditor_engine::view::{ComparisonMode, ComparisonView, PhotoSide};
 use rohditor_sidecar::PhotoId;
 use rohditor_sidecar::marks::PhotoMarks;
 
 use crate::panels::thumbnails::marks_row;
+use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::test_id::TestId as _;
 
 /// Distance of a label from the viewport's edges and from the divider.
 const LABEL_INSET: f32 = 10.0;
 
-/// The divider and labels of `comparison`, laid over the whole viewport. `None` when not
-/// comparing. They take no input: the viewport handles the divider drag itself.
-pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Option<Div> {
+/// The divider and labels of `comparison`, in which `session` shows its photo, laid over the whole
+/// viewport. `None` when not comparing. They take no input: the viewport handles the divider drag
+/// itself.
+pub fn marks(comparison: ComparisonView, session: &Session) -> Option<Div> {
     let mode = comparison.mode()?;
     let layer = div().absolute().top_0().left_0().size_full();
-    let before = before_label(baseline);
+    let before = label(other_side_text(session), "Before");
+    let after = label(edit_text(session), "After");
     let marks = match mode {
         ComparisonMode::Before => layer.child(before.left(px(LABEL_INSET))),
         ComparisonMode::Split => {
@@ -28,11 +31,7 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
             layer
                 .child(divider(split, false))
                 .child(before.right(relative(1.0 - split)).mr(px(LABEL_INSET)))
-                .child(
-                    label("After".to_owned(), "After")
-                        .left(relative(split))
-                        .ml(px(LABEL_INSET)),
-                )
+                .child(after.left(relative(split)).ml(px(LABEL_INSET)))
         }
         ComparisonMode::SplitTopBottom => {
             let split = comparison.split();
@@ -40,7 +39,7 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
                 .child(divider(split, true))
                 .child(before.left(px(LABEL_INSET)))
                 .child(
-                    label("After".to_owned(), "After")
+                    after
                         .left(px(LABEL_INSET))
                         .top(relative(split))
                         .mt(px(LABEL_INSET)),
@@ -49,11 +48,7 @@ pub fn marks(comparison: ComparisonView, baseline: Option<BeforeBaseline>) -> Op
         ComparisonMode::SideBySide => layer
             .child(separator())
             .child(before.left(px(LABEL_INSET)))
-            .child(
-                label("After".to_owned(), "After")
-                    .left(relative(0.5))
-                    .ml(px(LABEL_INSET)),
-            ),
+            .child(after.left(relative(0.5)).ml(px(LABEL_INSET))),
     };
     Some(marks)
 }
@@ -120,14 +115,41 @@ fn active_outline(active: PhotoSide) -> impl IntoElement {
         .test_id(format!("comparison-active:{side}"))
 }
 
-/// "Before", and what the before is while that is known.
-fn before_label(baseline: Option<BeforeBaseline>) -> Div {
-    let text = match baseline {
-        Some(BeforeBaseline::Default) => "Before · default".to_owned(),
-        Some(BeforeBaseline::AtOpen) => "Before · as opened".to_owned(),
-        None => "Before".to_owned(),
+/// "Before", and what the before is while that is known; or the demosaic method the edit is
+/// compared with, and what is shown of it.
+fn other_side_text(session: &Session) -> String {
+    let method = match session.before_baseline() {
+        Some(BeforeBaseline::Demosaic(method)) => method.label(),
+        Some(BeforeBaseline::Default) => return "Before · default".to_owned(),
+        Some(BeforeBaseline::AtOpen) => return "Before · as opened".to_owned(),
+        None => return "Before".to_owned(),
     };
-    label(text, "Before")
+    match session
+        .document()
+        .and_then(OpenDocument::compared_demosaic_state)
+    {
+        Some(ComparedDemosaic::Developing) => format!("Developing with {method}…"),
+        Some(ComparedDemosaic::AwaitsSourceScale) => format!("{method} · loading 1:1…"),
+        Some(ComparedDemosaic::SourceScaleRefused) => {
+            format!("{method} · no 1:1 view, shown softer")
+        }
+        Some(ComparedDemosaic::Failed(reason)) => {
+            format!("{method} · could not be developed: {reason}")
+        }
+        Some(ComparedDemosaic::Shown) | None => method.to_owned(),
+    }
+}
+
+/// "After", or the demosaic method that is shown while the edit is compared with another.
+fn edit_text(session: &Session) -> String {
+    let compared = matches!(session.before_baseline(), Some(BeforeBaseline::Demosaic(_)));
+    match session.edit_demosaic().filter(|_| compared) {
+        Some((method, Some(stand_in))) => {
+            format!("{} in place of {}", stand_in.label(), method.label())
+        }
+        Some((method, None)) => method.label().to_owned(),
+        None => "After".to_owned(),
+    }
 }
 
 /// The split's divider: a 2 px line across the viewport at `split`, upright or `horizontal`.
@@ -171,6 +193,9 @@ fn label(text: String, side: &'static str) -> Div {
     div()
         .absolute()
         .top(px(LABEL_INSET))
+        // Why a side could not be rendered can be long.
+        .max_w(relative(0.45))
+        .truncate()
         .px_2()
         .py_0p5()
         .rounded_sm()

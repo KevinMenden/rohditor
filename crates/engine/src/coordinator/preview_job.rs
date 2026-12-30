@@ -40,12 +40,24 @@ pub enum PreviewResolution {
     SourceScale,
 }
 
+/// Which developed camera image a preview is rendered from, and so which cache it uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Development {
+    /// The edit's: for the edit itself and for its **Before**, which shares it.
+    Edit,
+    /// The one that a comparison has for itself: for a **Candidate**, or for the edit with another
+    /// demosaic method. The number tells the comparisons of a document apart: it is the revision
+    /// that the comparison's requests start at.
+    Compared(u64),
+}
+
 #[derive(Debug, Clone)]
 pub struct PreviewJob {
     pub ticket: PreviewTicket,
     /// The photo the job develops: the ticket's document, or the candidate a comparison shows
     /// next to it.
     pub(in crate::coordinator) photo_id: u64,
+    pub(in crate::coordinator) development: Development,
     pub(in crate::coordinator) frame: Arc<RawFrame>,
     pub(in crate::coordinator) recipe: EditRecipe,
     pub(in crate::coordinator) options: PreviewOptions,
@@ -54,6 +66,9 @@ pub struct PreviewJob {
     pub(in crate::coordinator) backend: PreviewBackend,
     pub(in crate::coordinator) resolution: PreviewResolution,
 }
+
+/// The progress of a comparison that waits for its background neural pass.
+pub const DEVELOPING_NEURAL: &str = "Developing with Neural";
 
 pub(super) fn process_preview(
     job: PreviewJob,

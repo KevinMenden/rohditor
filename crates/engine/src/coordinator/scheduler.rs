@@ -86,6 +86,8 @@ pub(super) enum PreviewCompletion {
     Completed,
     Cancelled,
     Failed,
+    /// Put off by the worker, which queues the job again itself.
+    Deferred,
 }
 
 impl PreviewMailbox {
@@ -213,6 +215,7 @@ impl PreviewMailbox {
             PreviewCompletion::Failed => {
                 state.stats.failed = state.stats.failed.saturating_add(1);
             }
+            PreviewCompletion::Deferred => {}
         }
         // A comparison queued meanwhile is newer than the preempted one.
         let slot = &mut state.pending[PreviewLane::Comparison.index()];
@@ -290,12 +293,13 @@ mod tests {
     use rohditor_raw::RawFrame;
 
     use super::*;
-    use crate::coordinator::{PreviewBackend, PreviewResolution, fake_frame};
+    use crate::coordinator::{Development, PreviewBackend, PreviewResolution, fake_frame};
 
     fn job(frame: &Arc<RawFrame>, ticket: PreviewTicket) -> PreviewJob {
         PreviewJob {
             ticket,
             photo_id: ticket.document_id,
+            development: Development::Edit,
             frame: Arc::clone(frame),
             recipe: EditRecipe::default(),
             options: PreviewOptions::default(),

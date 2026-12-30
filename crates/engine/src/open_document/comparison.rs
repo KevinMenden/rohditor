@@ -2,7 +2,8 @@
 //!
 //! The other side is a second preview lane ([`ComparisonPreview`]), rendered from the
 //! edit's GPU source or by the worker behind the edit's own previews. It shows the before of the edit,
-//! or a candidate photo (see [`OpenDocument::set_candidate`]). Every time the
+//! the edit with another demosaic method, or a candidate photo (see
+//! [`OpenDocument::set_candidate`]). Every time the
 //! frontend queues the edit's preview it also calls
 //! [`OpenDocument::follow_comparison_with_plugins`], which does nothing unless the other side
 //! itself changed. The before follows the edit: it is the recipe of a
@@ -14,16 +15,19 @@
 //! Failures of the other side are warnings: the edit stays usable.
 
 use rohditor_core::{PluginSet, PreviewOptions, before_recipe};
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{DemosaicMethod, EditRecipe};
 
 mod candidate;
+mod demosaic;
+
+pub use demosaic::ComparedDemosaic;
 
 use super::OpenDocument;
 use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent, WorkerImage};
 use crate::document::PreviewLane;
 use crate::preview::{ComparisonPreview, CopyPoll, PreviewRuntime};
 
-/// What the before of a comparison shows.
+/// What a comparison shows as the other side of the edit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum BeforeBaseline {
     /// The photo's default recipe: camera white balance and automatic noise
@@ -32,6 +36,9 @@ pub enum BeforeBaseline {
     Default,
     /// The recipe the photo was opened with, in this session.
     AtOpen,
+    /// Not a before: the current edit, developed with this method. Only for a photo that can use
+    /// it (see [`OpenDocument::can_compare_demosaic`]); another falls back to [`Self::Default`].
+    Demosaic(DemosaicMethod),
 }
 
 /// What [`OpenDocument::comparison_worker_event`] did with a worker event.
@@ -64,14 +71,35 @@ impl OpenDocument {
     pub fn start_comparison(&mut self, baseline: BeforeBaseline) {
         self.before_baseline = baseline;
         if self.comparison.is_none() {
-            self.comparison = Some(ComparisonPreview::new(self.id, self.comparison_revision));
+            self.comparison = Some(match baseline {
+                BeforeBaseline::Demosaic(_) => {
+                    ComparisonPreview::of_demosaic(self.id, self.comparison_revision)
+                }
+                BeforeBaseline::Default | BeforeBaseline::AtOpen => {
+                    ComparisonPreview::new(self.id, self.comparison_revision)
+                }
+            });
         }
     }
 
     /// Compare with another baseline. Takes effect with the next
-    /// [`Self::follow_comparison_with_plugins`].
-    pub fn set_before_baseline(&mut self, baseline: BeforeBaseline) {
+    /// [`Self::follow_comparison_with_plugins`]. To or from another demosaic method the frame
+    /// goes away at once, with the development behind it: it must not be taken for the new one.
+    pub fn set_before_baseline(
+        &mut self,
+        coordinator: &RenderCoordinator,
+        baseline: BeforeBaseline,
+    ) {
+        let own_development = |one| matches!(one, BeforeBaseline::Demosaic(_));
+        let restart = self.comparison.is_some()
+            && self.candidate.is_none()
+            && self.before_baseline != baseline
+            && (own_development(self.before_baseline) || own_development(baseline));
         self.before_baseline = baseline;
+        if restart {
+            self.stop_comparison(coordinator);
+            self.start_comparison(baseline);
+        }
     }
 
     /// Stop comparing: the other frame, its pending work, the levels the worker
@@ -84,7 +112,7 @@ impl OpenDocument {
         if let Some(comparison) = self.comparison.take() {
             // A late result of this comparison must not answer the next one.
             self.comparison_revision = comparison.next_revision();
-            coordinator.end_comparison(self.id);
+            coordinator.end_comparison(self.id, comparison.first_revision());
         }
     }
 
@@ -116,7 +144,8 @@ impl OpenDocument {
         if self.candidate.is_some() {
             return self.follow_candidate_with_plugins(coordinator, options, plugins);
         }
-        let before = before_recipe(self.edits.recipe(), self.baseline_recipe());
+        self.drop_unusable_demosaic(coordinator, options.render);
+        let before = self.other_side_recipe();
         let frame = self.frame.clone();
         let Some(comparison) = self.comparison.as_mut() else {
             return false;
@@ -135,6 +164,9 @@ impl OpenDocument {
         };
         if !changed && !comparison.is_outstanding(runtime) {
             return false;
+        }
+        if matches!(self.before_baseline, BeforeBaseline::Demosaic(_)) {
+            return self.queue_comparison(coordinator);
         }
         let rendered =
             comparison.render_before(runtime, coordinator, &self.preview, self.edits.recipe());
@@ -164,7 +196,7 @@ impl OpenDocument {
             .unwrap_or_default()
     }
 
-    /// Send the candidate's new request to the worker. Returns whether it was queued.
+    /// Send the new request of a side with its own development to the worker. Returns whether it was queued.
     pub(super) fn queue_comparison(&mut self, coordinator: &RenderCoordinator) -> bool {
         let Some(comparison) = self.comparison.as_mut() else {
             return false;
@@ -244,10 +276,16 @@ impl OpenDocument {
         }
     }
 
-    fn baseline_recipe(&self) -> EditRecipe {
+    /// The recipe that the other side shows, unless it is a candidate.
+    fn other_side_recipe(&self) -> EditRecipe {
+        let edit = self.edits.recipe();
         match self.before_baseline {
-            BeforeBaseline::Default => self.default_recipe(),
-            BeforeBaseline::AtOpen => self.edits.opened_recipe().clone(),
+            BeforeBaseline::Default => before_recipe(edit, self.default_recipe()),
+            BeforeBaseline::AtOpen => before_recipe(edit, self.edits.opened_recipe().clone()),
+            BeforeBaseline::Demosaic(method) => EditRecipe {
+                demosaic: Some(method),
+                ..edit.clone()
+            },
         }
     }
 }

@@ -241,6 +241,7 @@ impl RenderCoordinator {
         self.cpu_preview(
             ticket,
             ticket.document_id,
+            Development::Edit,
             frame,
             recipe,
             options,
@@ -257,6 +258,7 @@ impl RenderCoordinator {
         &self,
         ticket: PreviewTicket,
         photo_id: u64,
+        development: Development,
         frame: Arc<RawFrame>,
         recipe: EditRecipe,
         options: PreviewOptions,
@@ -265,7 +267,14 @@ impl RenderCoordinator {
     ) -> Result<(), String> {
         debug_assert_eq!(ticket.lane, PreviewLane::Comparison);
         self.cpu_preview(
-            ticket, photo_id, frame, recipe, options, resolution, plugins,
+            ticket,
+            photo_id,
+            development,
+            frame,
+            recipe,
+            options,
+            resolution,
+            plugins,
         )
     }
 
@@ -274,6 +283,7 @@ impl RenderCoordinator {
         &self,
         ticket: PreviewTicket,
         photo_id: u64,
+        development: Development,
         frame: Arc<RawFrame>,
         recipe: EditRecipe,
         options: PreviewOptions,
@@ -284,6 +294,7 @@ impl RenderCoordinator {
             PreviewJob {
                 ticket,
                 photo_id,
+                development,
                 frame,
                 recipe,
                 options,
@@ -310,6 +321,7 @@ impl RenderCoordinator {
             PreviewJob {
                 ticket,
                 photo_id: ticket.document_id,
+                development: Development::Edit,
                 frame,
                 recipe,
                 options,
@@ -338,6 +350,7 @@ impl RenderCoordinator {
             PreviewJob {
                 ticket,
                 photo_id: ticket.document_id,
+                development: Development::Edit,
                 frame,
                 recipe,
                 options,
@@ -647,14 +660,14 @@ impl RenderCoordinator {
         self.previews.abandon(document_id, Some(lane));
     }
 
-    /// End a comparison: drop its queued and running work and the levels the
-    /// worker cached for it. The edit's own cache is untouched.
-    pub fn end_comparison(&self, document_id: u64) {
+    /// End a comparison: drop its queued and running work, the levels the worker cached for it and
+    /// its own [`Development`], which `first_revision` names. The edit's own cache is untouched.
+    pub fn end_comparison(&self, document_id: u64, first_revision: u64) {
         self.cancel_preview(document_id, PreviewLane::Comparison);
-        drop(
-            self.requests
-                .send(WorkerRequest::ReleaseComparison(document_id)),
-        );
+        drop(self.requests.send(WorkerRequest::ReleaseComparison(
+            document_id,
+            first_revision,
+        )));
     }
 
     pub fn try_events(&self) -> impl Iterator<Item = WorkerEvent> + '_ {

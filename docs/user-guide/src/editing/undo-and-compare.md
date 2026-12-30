@@ -25,6 +25,8 @@ long you drag.
 | **Compare split top/bottom** | Before at the top, after at the bottom | <kbd>Shift</kbd>+<kbd>Y</kbd> |
 | **Compare side by side** | The whole photo twice | |
 
+To compare two demosaic methods instead, see [Demosaic](demosaic.md#compare-two-methods).
+
 ## Tips
 
 - "Before" is the photo as Rohditor first develops it. To see only what you changed since you opened

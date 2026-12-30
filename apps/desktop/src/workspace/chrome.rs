@@ -13,7 +13,7 @@ use crate::actions::{
     ActualPixels, ComparePhotos, CompareWith, Export, OpenSettings, Redo, SetHdrHeadroom,
     SwitchComparedPhoto, ToggleAgentPanel, ToggleClipping, ToggleCommandPalette, ToggleComparison,
     ToggleDevelop, ToggleFiles, ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo,
-    ZoomToFit,
+    UseComparedDemosaic, ZoomToFit,
 };
 use crate::assets::Icon;
 use crate::session::Session;
@@ -308,7 +308,12 @@ impl Workspace {
     fn comparison_dropdown(&self, session: &Session) -> impl IntoElement + use<> {
         let photos = session.candidate().is_some();
         let mode = session.comparison().mode().filter(|_| !photos);
-        let baseline = session.compared_with();
+        // A photo that cannot use the method chosen is compared with something else.
+        let baseline = session
+            .before_baseline()
+            .unwrap_or_else(|| session.compared_with());
+        let demosaics = session.other_demosaics();
+        let usable = session.usable_demosaic();
         let linked = session.comparison().is_linked();
         let value = if photos && linked {
             "Two photos"
@@ -329,6 +334,17 @@ impl Workspace {
                 let baselines = [BeforeBaseline::Default, BeforeBaseline::AtOpen]
                     .into_iter()
                     .map(|one| MenuEntry::command(CompareWith(one)).checked(baseline == one));
+                let heading = (!demosaics.is_empty()).then(|| MenuEntry::heading("Demosaic"));
+                let demosaics = demosaics.iter().map(|method| {
+                    let compared = BeforeBaseline::Demosaic(*method);
+                    MenuEntry::command(CompareWith(compared))
+                        .labelled(method.label())
+                        .checked(baseline == compared)
+                });
+                let using = usable.map(|method| {
+                    MenuEntry::command(UseComparedDemosaic)
+                        .labelled(format!("Use this method ({})", method.label()))
+                });
                 let pair = MenuEntry::command(ComparePhotos).checked(photos);
                 let pair_only = photos.then(|| {
                     [
@@ -340,6 +356,9 @@ impl Workspace {
                     .chain(baselines)
                     .chain([pair])
                     .chain(pair_only.into_iter().flatten())
+                    .chain(heading)
+                    .chain(demosaics)
+                    .chain(using)
                     .collect()
             },
         )

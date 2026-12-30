@@ -7,7 +7,7 @@ use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
 use super::preview_job::ensure_preview_reconstruction;
-use super::{PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent};
+use super::{Development, PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent};
 use crate::document::PreviewTicket;
 use crate::preview_cache::{PreviewCache, PreviewCacheKeys};
 use crate::wake::EventSink;
@@ -63,6 +63,7 @@ pub(super) fn sample_white_balance_patch(
     let preview_job = PreviewJob {
         ticket: job.ticket,
         photo_id: job.ticket.document_id,
+        development: Development::Edit,
         frame: Arc::clone(&job.frame),
         recipe: job.recipe.clone(),
         options: job.options,
