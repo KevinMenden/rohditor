@@ -192,6 +192,46 @@ struct PhotoViewerTests {
     }
   }
 
+  @Test func allOfThePhotoIsRenderedOnceToCropItAndTheCropAfterwards() async {
+    let viewer = viewer()
+    await following(viewer) {
+      #expect(await eventually { disk[\.renders].count == 3 })
+      let (photo, renderer) = (viewer.open, viewer.open.renderer)
+      photo.drag(.exposure, to: 1)
+      photo.finishDrag()
+      // The first render after a drag may still be a small one.
+      #expect(await eventually { renderer.isCurrent && renderer.picture?.pixels.width == 1200 })
+      disk[\.renders] = []
+      renderer.showsUncropped = true
+      #expect(await eventually { renderer.picture?.isUncropped == true })
+      let half = CropRect(left: 0, top: 0, right: 0.5, bottom: 1)
+      photo.dragCrop(to: half, moveTogether: false)
+      photo.finishDrag()
+      #expect(renderer.isCurrent, "nothing changed on the screen")
+      #expect(renderer.picture?.aspectRatio == 1.5)
+      photo.reset(.exposure)
+      #expect(!renderer.isCurrent)
+      #expect(await eventually { renderer.isCurrent })
+      #expect(disk[\.renders].count == 2 && disk[\.renders].allSatisfy(\.isUncropped))
+
+      renderer.showsUncropped = false
+      #expect(await eventually { renderer.picture?.isUncropped == false })
+      #expect(renderer.picture?.aspectRatio == 0.75)
+      #expect(photo.aspectRatio == 0.75)
+    }
+  }
+
+  @Test func aCropChangesThePhotoWithoutItsEditsToo() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let renderer = viewer.open.renderer
+      renderer.showBefore()
+      #expect(await eventually { renderer.before?.aspectRatio == 1.5 })
+      viewer.open.setCrop(CropRect(left: 0, top: 0, right: 0.5, bottom: 1))
+      #expect(await eventually { renderer.before?.aspectRatio == 0.75 })
+    }
+  }
+
   // MARK: - Edits
 
   @Test func aChangeIsSavedAtOnceAndReachesTheLibraryWhenThePhotoIsLeft() async {

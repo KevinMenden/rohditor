@@ -4,7 +4,7 @@ import Synchronization
 
 @testable import RohditorKit
 
-/// The files of a few photos, whose edit is only an exposure.
+/// The files of a few photos, whose edit is an exposure and a crop, which is not saved.
 final class FakeFiles: Sendable {
   struct State {
     var exposure = 0.0
@@ -27,6 +27,7 @@ final class FakeFiles: Sendable {
   struct Render: Equatable {
     let exposure: Double
     let longEdge: UInt32
+    var isUncropped = false
   }
 
   struct Broken: LocalizedError {
@@ -75,6 +76,7 @@ final class FakePhoto: OpenPhotoProtocol {
     var exposure: Double
     var saved: Double
     var undo: [Double] = []
+    var crop = CropRect.whole
   }
 
   private let disk: FakeFiles
@@ -87,8 +89,8 @@ final class FakePhoto: OpenPhotoProtocol {
     edit = Mutex(Edit(exposure: exposure, saved: exposure))
   }
 
-  func width() -> UInt32 { 2400 }
-  func height() -> UInt32 { 1600 }
+  func width() -> UInt32 { edit.withLock { UInt32(2400 * ($0.crop.right - $0.crop.left)) } }
+  func height() -> UInt32 { edit.withLock { UInt32(1600 * ($0.crop.bottom - $0.crop.top)) } }
   func editLock() -> EditLock? { lock }
   func missingLut() -> String? { nil }
   func editState() -> EditState {
@@ -106,6 +108,18 @@ final class FakePhoto: OpenPhotoProtocol {
   func finishDrag() { edit.withLock { $0.undo.append($0.saved) } }
   func resetAdjustment(adjustment: Adjustment) { edit.withLock { $0.exposure = 0 } }
   func resetAdjustments() { edit.withLock { $0.exposure = 0 } }
+  func cropState() -> CropState {
+    let rect = edit.withLock { $0.crop }
+    return CropState(
+      rect: rect,
+      canvasWidth: 2400,
+      canvasHeight: 1600,
+      isChanged: rect != .whole
+    )
+  }
+  func dragCrop(rect: CropRect, moveTogether: Bool) { edit.withLock { $0.crop = rect } }
+  func setCrop(rect: CropRect) { edit.withLock { $0.crop = rect } }
+  func resetCrop() { edit.withLock { $0.crop = .whole } }
   func undo() { edit.withLock { $0.exposure = $0.undo.popLast() ?? $0.exposure } }
   func redo() {}
   func hasLook() -> Bool { edit.withLock { $0.exposure != 0 } }
@@ -120,9 +134,17 @@ final class FakePhoto: OpenPhotoProtocol {
   }
 
   func render(longEdge: UInt32) throws -> RenderedPhoto {
+    render(longEdge: longEdge, isUncropped: false)
+  }
+  func renderUncropped(longEdge: UInt32) throws -> RenderedPhoto {
+    render(longEdge: longEdge, isUncropped: true)
+  }
+  private func render(longEdge: UInt32, isUncropped: Bool) -> RenderedPhoto {
     let exposure = edit.withLock { $0.exposure }
     disk.state.withLock {
-      $0.renders.append(FakeFiles.Render(exposure: exposure, longEdge: longEdge))
+      $0.renders.append(
+        FakeFiles.Render(exposure: exposure, longEdge: longEdge, isUncropped: isUncropped)
+      )
     }
     return disk.renderGate.withLock {
       RenderedPhoto(width: longEdge, height: longEdge * 2 / 3, rgba: Data(), renderMicros: 1)
@@ -157,6 +179,10 @@ final class FakePaste: PastedEditProtocol {
 
   func leftOutLut() -> String? { lut }
   func undo() throws -> Bool { !disk[\.isEditedSince] }
+}
+
+extension CropRect {
+  static let whole = CropRect(left: 0, top: 0, right: 1, bottom: 1)
 }
 
 extension AdjustmentState {

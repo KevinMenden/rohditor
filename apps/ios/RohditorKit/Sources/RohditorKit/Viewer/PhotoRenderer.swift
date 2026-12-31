@@ -4,7 +4,7 @@ import RohditorPhone
 /// The picture of an open photo, rendered again when its edit or its size on the screen changes.
 ///
 /// It is rendered at the size of the screen first, at the full size of its smart preview once the user
-/// zooms in, and smaller while the dial turns. One render runs at a time, and each is of the newest edit:
+/// zooms in, and smaller while the dial turns. To crop it, all of the photo is rendered instead. One render runs at a time, and each is of the newest edit:
 /// those that came and went meanwhile are left out.
 @MainActor
 @Observable
@@ -13,6 +13,12 @@ public final class PhotoRenderer {
     /// No two pictures have the same, whatever photo they are of.
     public let id: Int
     public let pixels: RenderedPhoto
+
+    /// Width by height, without the rounding of `pixels`.
+    public let aspectRatio: Double
+
+    /// Whether this is all of the photo, whatever its crop is.
+    public let isUncropped: Bool
 
     /// When the edit became as it is here.
     public let changedAt: ContinuousClock.Instant
@@ -42,6 +48,11 @@ public final class PhotoRenderer {
   /// Whether the user sees the photo larger than it fits on the screen.
   @ObservationIgnored public var isZoomed = false {
     didSet { if isZoomed != oldValue { renderIfNeeded() } }
+  }
+
+  /// Whether to render all of the photo, to crop it. ``picture`` follows.
+  public var showsUncropped = false {
+    didSet { if showsUncropped != oldValue { editChanged(isDragging: false) } }
   }
 
   /// Counts the changes to the edit, and which of them ``picture`` shows.
@@ -78,18 +89,21 @@ public final class PhotoRenderer {
     revision += 1
     changedAt = .now
     renderIfNeeded()
+    // That has the crop of the edit.
+    if isHeld { showBefore() }
   }
 
   /// Show the photo without its edits until ``hideBefore()``.
   public func showBefore() {
     guard let source, picture != nil else { return }
     isHeld = true
-    let edge = PixelSize(of: source).longEdge(fittedTo: screen)
+    let size = PixelSize(of: source)
+    let edge = size.longEdge(fittedTo: screen)
     Task {
       do {
         let pixels = try await RustQueue.run { try source.renderBefore(longEdge: UInt32(edge)) }
         guard isHeld, source === self.source else { return }
-        before = makePicture(pixels, changedAt: .now)
+        before = makePicture(pixels, aspectRatio: size.aspectRatio, changedAt: .now)
       } catch {
         Log.failure("rendering the photo without its edits", error)
       }
@@ -103,7 +117,7 @@ public final class PhotoRenderer {
 
   private func renderIfNeeded() {
     guard !isRendering, error == nil, let source else { return }
-    let size = PixelSize(of: source)
+    let size = size(of: source)
     let fitted = size.longEdge(fittedTo: screen)
     guard fitted > 0 else { return }
     let edge =
@@ -115,12 +129,27 @@ public final class PhotoRenderer {
     isRendering = true
   }
 
+  /// The largest size of a render as it is asked for now.
+  private func size(of source: any OpenPhotoProtocol) -> PixelSize {
+    showsUncropped ? PixelSize(ofUncropped: source) : PixelSize(of: source)
+  }
+
   private func render(_ source: any OpenPhotoProtocol, longEdge: Double) async {
-    let (revision, changedAt) = (revision, changedAt)
+    let (revision, changedAt, isUncropped) = (revision, changedAt, showsUncropped)
+    let aspectRatio = size(of: source).aspectRatio
     do {
-      let pixels = try await RustQueue.run { try source.render(longEdge: UInt32(longEdge)) }
+      let pixels = try await RustQueue.run {
+        isUncropped
+          ? try source.renderUncropped(longEdge: UInt32(longEdge))
+          : try source.render(longEdge: UInt32(longEdge))
+      }
       if source === self.source {
-        picture = makePicture(pixels, changedAt: changedAt)
+        picture = makePicture(
+          pixels,
+          aspectRatio: aspectRatio,
+          isUncropped: isUncropped,
+          changedAt: changedAt
+        )
         renderedRevision = revision
         renderedEdge = longEdge
       }
@@ -134,9 +163,17 @@ public final class PhotoRenderer {
 
   private func makePicture(
     _ pixels: RenderedPhoto,
+    aspectRatio: Double,
+    isUncropped: Bool = false,
     changedAt: ContinuousClock.Instant
   ) -> Picture {
     Self.lastID += 1
-    return Picture(id: Self.lastID, pixels: pixels, changedAt: changedAt)
+    return Picture(
+      id: Self.lastID,
+      pixels: pixels,
+      aspectRatio: aspectRatio,
+      isUncropped: isUncropped,
+      changedAt: changedAt
+    )
   }
 }

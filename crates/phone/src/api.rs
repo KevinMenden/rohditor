@@ -12,6 +12,7 @@ use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
 pub use crate::copied_edit::{CopiedEdit, PastedEdit};
+use crate::edit_history::EditHistory;
 pub use crate::open_photo::OpenPhoto;
 use crate::thumbnail::KeptThumbnails;
 use crate::{cloud_folders, folder, library, share, thumbnail};
@@ -129,6 +130,29 @@ pub struct EditState {
     pub adjustments: Vec<AdjustmentState>,
     pub can_undo: bool,
     pub can_redo: bool,
+}
+
+/// A part of the upright, uncropped photo, whose edges are from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct CropRect {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+/// What the crop controls of an open photo show.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct CropState {
+    pub rect: CropRect,
+    /// Width in pixels of the upright, uncropped photo on the computer.
+    pub canvas_width: u32,
+    /// Height in pixels of the upright, uncropped photo on the computer.
+    pub canvas_height: u32,
+    /// Whether the crop is another one than a reset gives.
+    pub is_changed: bool,
 }
 
 /// Why a photo can be shown but not edited.
@@ -425,12 +449,14 @@ pub fn open_photo(raw_file: String, copy: Option<u32>) -> Result<Arc<OpenPhoto>,
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]
 impl OpenPhoto {
-    /// Width of the upright, cropped photo at the largest size it can be rendered in. Quick.
+    /// Width of the upright, cropped photo at the largest size it can be rendered in. A change of the
+    /// crop changes it. Quick.
     pub fn width(&self) -> u32 {
         self.dimensions().0
     }
 
-    /// Height of the upright, cropped photo at the largest size it can be rendered in. Quick.
+    /// Height of the upright, cropped photo at the largest size it can be rendered in. A change of the
+    /// crop changes it. Quick.
     pub fn height(&self) -> u32 {
         self.dimensions().1
     }
@@ -441,9 +467,16 @@ impl OpenPhoto {
     }
 
     /// Render the photo without its edits, but cropped and turned like [`Self::render`], in the same
-    /// size. No change that can be made here alters it.
+    /// size. Of the changes that can be made here, only the crop alters it.
     pub fn render_before(&self, long_edge: u32) -> Result<RenderedPhoto, PhoneError> {
         self.render_before_rgba(long_edge).map_err(PhoneError::new)
+    }
+
+    /// Render all of the photo to crop it, with its other edits but the vignette, which would follow the
+    /// crop. No change of the crop alters it.
+    pub fn render_uncropped(&self, long_edge: u32) -> Result<RenderedPhoto, PhoneError> {
+        self.render_uncropped_rgba(long_edge)
+            .map_err(PhoneError::new)
     }
 
     /// Write the photo with its edits, as large as it gets, to a new JPEG file in `folder` and return
@@ -504,6 +537,31 @@ impl OpenPhoto {
     /// Put all adjustments back. Edits that the phone has no controls for stay. Quick.
     pub fn reset_adjustments(&self) {
         self.reset(&Adjustment::ALL);
+    }
+
+    /// What the crop controls show. Ask again after every change. Quick.
+    pub fn crop_state(&self) -> CropState {
+        self.current_crop_state()
+    }
+
+    /// Crop to `rect` while a finger drags the frame, or as far on the way there as the photo goes. The
+    /// frame then slides along the edge of the photo, unless its edges `move_together` to keep the
+    /// aspect. [`Self::finish_drag`] ends the drag, which is one undo step. Quick.
+    pub fn drag_crop(&self, rect: CropRect, move_together: bool) {
+        self.change_crop(EditHistory::drag, |canvas| {
+            canvas.dragged(rect, move_together)
+        });
+    }
+
+    /// Crop to `rect`. If that is not all inside the photo, it is moved there, and shrunk at the same aspect if
+    /// it is too large. Quick.
+    pub fn set_crop(&self, rect: CropRect) {
+        self.change_crop(EditHistory::set, |canvas| canvas.fitted(rect));
+    }
+
+    /// Show all of the photo again. Quick.
+    pub fn reset_crop(&self) {
+        self.change_crop(EditHistory::set, |canvas| canvas.reset());
     }
 
     /// Whether the edit changes how the photo looks, so that there is something to copy. Quick.

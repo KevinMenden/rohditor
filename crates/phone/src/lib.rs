@@ -11,6 +11,7 @@ mod backup;
 mod cloud_folders;
 mod cloud_sync;
 mod copied_edit;
+mod crop;
 mod edit_history;
 mod folder;
 mod jpeg;

@@ -181,6 +181,66 @@ final class ScreensTests: XCTestCase {
     keepScreenshot("share")
   }
 
+  @MainActor
+  func testCropsAPhoto() throws {
+    let app = try launch()
+    app.buttons.element(labelStartingWith: "D750 896").tap()
+    let edit = app.buttons["Edit"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 30))
+    expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: edit)
+    waitForExpectations(timeout: 30)
+    edit.tap()
+    let crop = app.buttons["Crop"]
+    XCTAssertTrue(crop.waitForExistence(timeout: 10))
+    crop.tap()
+
+    let frame = app.control("crop-frame")
+    XCTAssertTrue(frame.waitForExistence(timeout: 10))
+    let whole = frame.frame
+    keepScreenshot("crop")
+    try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion])
+
+    let corner = frame.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+    corner.press(
+      forDuration: 0.1,
+      thenDragTo: corner.withOffset(CGVector(dx: -90, dy: -40)),
+      withVelocity: .slow,
+      thenHoldForDuration: 0.5
+    )
+    XCTAssertLessThan(frame.frame.width, whole.width - 60)
+    XCTAssertLessThan(frame.frame.height, whole.height - 20)
+    XCTAssertEqual(frame.frame.minX, whole.minX, accuracy: 1)
+    keepScreenshot("cropped")
+    app.buttons["Square"].tap()
+    XCTAssertEqual(frame.frame.width, frame.frame.height, accuracy: 1)
+    keepScreenshot("crop-square")
+    app.buttons["Undo"].tap()
+    XCTAssertNotEqual(frame.frame.width, frame.frame.height, accuracy: 5)
+    app.buttons["Redo"].tap()
+
+    XCUIDevice.shared.orientation = .landscapeLeft
+    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+    XCTAssertTrue(app.buttons["Square"].waitForExistence(timeout: 10))
+    keepScreenshot("crop-sideways")
+    // The whole frame moves, up to where the photo ends.
+    let middle = frame.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let before = frame.frame
+    middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 60, dy: 0)))
+    XCTAssertGreaterThan(frame.frame.minX, before.minX + 20)
+    XCTAssertEqual(frame.frame.width, before.width, accuracy: 1)
+    XCUIDevice.shared.orientation = .portrait
+
+    app.buttons["Done"].tap()
+    XCTAssertTrue(frame.waitForNonExistence(timeout: 10))
+    let photo = app.images["photo"]
+    XCTAssertTrue(photo.waitForExistence(timeout: 10))
+    XCTAssertEqual(photo.frame.width, photo.frame.height, accuracy: 1)
+    keepScreenshot("cropped-photo")
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
+    keepScreenshot("cropped-library")
+  }
+
   /// The app with one photo in a folder and two beside it.
   @MainActor
   private func launch() throws -> XCUIApplication {
