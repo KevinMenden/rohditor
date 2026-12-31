@@ -35,10 +35,12 @@
 - [Merge photos](library/merge-photos.md)
 - [Export](library/export.md)
 - [Batch export](library/batch-export.md)
+- [Publish an album](library/publish-albums.md)
 - [From a shoot to your phone](library/phone.md)
 - [View and share on your phone](library/phone-app.md)
 - [Edit on your phone](library/phone-edit.md)
 - [Crop on your iPhone](library/phone-crop.md)
+- [Copy an edit on your iPhone](library/phone-copy-edit.md)
 
 # AI agents
 

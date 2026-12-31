@@ -8,6 +8,7 @@ use rohditor_core::{CancellationToken, CpuPipeline, RenderOptions};
 use rohditor_edit::{AiMaskKind, EditRecipe, RasterMask, WhiteBalance};
 use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::mask_inference::MaskModelProvider;
+use rohditor_engine::models::ActiveDemosaicModel;
 use rohditor_engine::presets::Preset;
 use rohditor_engine::style_skills::{self, NewStyleSkill, StyleSkill, StyleSkills};
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
@@ -167,6 +168,14 @@ impl LiveHost {
     #[must_use]
     pub fn with_shared_render_options(mut self, options: Arc<Mutex<RenderOptions>>) -> Self {
         self.disk = self.disk.with_shared_render_options(options);
+        self
+    }
+
+    /// Develop with the neural model that `model` holds at the time of each call, so a live
+    /// frontend can change it without restarting the socket. Without it, the pipeline's is used.
+    #[must_use]
+    pub fn with_demosaic_model(mut self, model: ActiveDemosaicModel) -> Self {
+        self.disk = self.disk.with_demosaic_model(model);
         self
     }
 

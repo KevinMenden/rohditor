@@ -4,6 +4,7 @@ use gpui::{App, Context, Entity, Window, prelude::*};
 use rohditor_sidecar::PhotoId;
 
 use crate::library::Library;
+use crate::session::Session;
 use crate::ui::confirm::Confirm;
 use crate::ui::matching;
 use crate::ui::name_form::NameForm;
@@ -14,6 +15,7 @@ use crate::ui::search_list::{SearchEntry, SearchList};
 #[derive(Clone)]
 pub struct AlbumCommands {
     pub library: Entity<Library>,
+    pub session: Entity<Session>,
     pub overlays: Entity<Overlays>,
 }
 
@@ -188,7 +190,7 @@ impl AlbumCommands {
         }
     }
 
-    fn toast(&self, kind: ToastKind, text: String, cx: &mut App) {
+    pub(super) fn toast(&self, kind: ToastKind, text: String, cx: &mut App) {
         self.overlays
             .update(cx, |overlays, cx| overlays.toast(kind, text, cx));
     }

@@ -13,6 +13,11 @@ final class FakeFiles: Sendable {
     var smartPreview = SmartPreviewStatus.current
     var lock: EditLock?
     var isBroken = false
+    /// The LUT that a paste has to leave out.
+    var leftOutLut: String?
+    /// The photos that got an edit while they were not open.
+    var pasted: [String] = []
+    var isEditedSince = false
     /// The photos that were loaded, in this order.
     var opened: [String] = []
     /// What was rendered, in this order.
@@ -53,7 +58,14 @@ final class FakeFiles: Sendable {
           return FakePhoto(self, exposure: $0.exposure, lock: $0.lock)
         }
       },
-      useOther: { _ in self.state.withLock { swap(&$0.exposure, &$0.otherExposure) } }
+      useOther: { _ in self.state.withLock { swap(&$0.exposure, &$0.otherExposure) } },
+      paste: { _, photo in
+        try self.state.withLock {
+          if $0.isBroken { throw Broken() }
+          $0.pasted.append(photo.rawFile)
+          return FakePaste(self, leftOutLut: $0.leftOutLut)
+        }
+      }
     )
   }
 }
@@ -110,6 +122,16 @@ final class FakePhoto: OpenPhotoProtocol {
   func resetCrop() { edit.withLock { $0.crop = .whole } }
   func undo() { edit.withLock { $0.exposure = $0.undo.popLast() ?? $0.exposure } }
   func redo() {}
+  func hasLook() -> Bool { edit.withLock { $0.exposure != 0 } }
+  func copyEdit() -> CopiedEdit { CopiedEdit(noHandle: .init()) }
+  /// Whatever was copied, it is 3 EV.
+  func paste(edit copied: CopiedEdit) -> String? {
+    edit.withLock {
+      $0.undo.append($0.exposure)
+      $0.exposure = 3
+    }
+    return disk[\.leftOutLut]
+  }
 
   func render(longEdge: UInt32) throws -> RenderedPhoto {
     render(longEdge: longEdge, isUncropped: false)
@@ -144,6 +166,19 @@ final class FakePhoto: OpenPhotoProtocol {
   func keepThisVersion(otherVersions: UInt32) throws {
     disk.state.withLock { $0.otherVersions -= otherVersions }
   }
+}
+
+final class FakePaste: PastedEditProtocol {
+  private let disk: FakeFiles
+  private let lut: String?
+
+  init(_ disk: FakeFiles, leftOutLut: String?) {
+    self.disk = disk
+    lut = leftOutLut
+  }
+
+  func leftOutLut() -> String? { lut }
+  func undo() throws -> Bool { !disk[\.isEditedSince] }
 }
 
 extension CropRect {

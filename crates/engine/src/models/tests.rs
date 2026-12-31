@@ -1,6 +1,7 @@
 //! Tests of the model registry: `.dtmodel` imports (valid, corrupt, Zip Slip, oversized),
 //! atomic replacement, Rohditor's own models, active model choice and removal.
 
+mod active_demosaic;
 mod plugin_packs;
 
 use std::io::Write as _;

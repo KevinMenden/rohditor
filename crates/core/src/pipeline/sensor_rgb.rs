@@ -10,6 +10,7 @@ use super::sensor::{SensorDevelopmentDescription, SensorLayout};
 use crate::demosaic::{Demosaiced, demosaic_cancellable};
 use crate::highlight::{HighlightDiagnostics, apply_cancellable as apply_highlight_cancellable};
 use crate::{CancellationToken, PipelineError};
+use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::EditRecipe;
 use rohditor_raw::RawFrame;
 
@@ -66,11 +67,15 @@ pub(super) fn develop(
     )?;
 
     let demosaic_started = Instant::now();
+    let algorithm = sensor.demosaic().algorithm();
     let demosaiced = demosaic_cancellable(
-        pipeline.neural(),
+        // Asking for the model loads it.
+        (algorithm == DemosaicAlgorithm::Neural)
+            .then(|| pipeline.neural())
+            .flatten(),
         &highlighted.mosaic,
         sensor.demosaic_balance(),
-        sensor.demosaic().algorithm(),
+        algorithm,
         measure_grain,
         cancellation,
     )?;

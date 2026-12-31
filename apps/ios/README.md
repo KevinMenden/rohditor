@@ -6,7 +6,7 @@ Android now, and uses its bundle ID, Keychain items and folders, so that an upda
 photos and edits.
 
 It signs in to OneDrive, syncs while it is open and now and then in the background, shows the folders
-and their photos, edits them, and shares them with other apps.
+and their photos, edits them, copies an edit to others, and shares them with other apps.
 
 The app and the crates it uses are licensed under the [MPL 2.0](../../LICENSE-MPL-2.0), unlike the rest
 of Rohditor.
@@ -38,6 +38,11 @@ which has the undo steps and saves.
 The crop frame is moved in Swift (`RohditorKit/Sources/RohditorKit/Edit/Crop/`): what the finger holds, the
 aspect and the smallest size. Rust keeps the frame inside the photo, also when the desktop straightened it.
 While the crop tool is open, `PhotoRenderer` renders all of the photo, without the vignette.
+
+A copied edit is in `EditClipboard`, for as long as the app runs. Which settings it has is decided in Rust,
+in `crates/phone/src/copied_edit.rs`. The viewer pastes it to its `ViewedPhoto` as an undo step, and the library
+to the files of the selected photos with a `PasteJob`, which it keeps for all pages. A LUT is left out where the folder of a photo does not
+have it, because the sync does not upload LUTs.
 
 ## How fast the dial is
 

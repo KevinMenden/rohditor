@@ -101,14 +101,7 @@ impl Fixture {
 
     fn start_with(&self, decoder: FakeDecoder, wake: WakeFn) -> Result<BatchExport, PublishError> {
         let publisher = self.publisher_of(ALBUM)?;
-        let rendering = PublishRendering {
-            render_options: RenderOptions::default(),
-            backend: ExportBackend::Cpu,
-            noise_cache: None,
-            camera_look_cache: None,
-            upscaler: None,
-        };
-        publisher.start(publisher.plan()?, rendering, Arc::new(decoder), wake)
+        publisher.start(publisher.plan()?, rendering(), Arc::new(decoder), wake)
     }
 
     /// Publish, and return the names of the files that were written.
@@ -137,6 +130,16 @@ impl Fixture {
             .collect();
         names.sort();
         names
+    }
+}
+
+fn rendering() -> PublishRendering {
+    PublishRendering {
+        render_options: RenderOptions::default(),
+        backend: ExportBackend::Cpu,
+        noise_cache: None,
+        camera_look_cache: None,
+        upscaler: None,
     }
 }
 
@@ -176,6 +179,29 @@ fn a_second_publish_exports_nothing() {
     assert_eq!(fixture.states(), [New; 3]);
     assert_eq!(fixture.publish(), ["a.png", "b.png", "c.png"]);
     assert_eq!(fixture.states(), [UpToDate; 3]);
+    fixture.assert_nothing_to_publish();
+}
+
+#[test]
+fn publishing_all_again_replaces_the_files_and_leaves_missing_photos() {
+    let fixture = Fixture::new("{name}");
+    fixture.publish();
+    fs::remove_file(fixture.photos[1].path()).unwrap();
+    let mut plan = fixture.plan();
+    assert_eq!(plan.exported(), 0);
+    plan.publish_all_again();
+    assert_eq!((plan.exported(), plan.count(Missing)), (2, 1));
+
+    let publisher = fixture.publisher_of(ALBUM).unwrap();
+    let export = (publisher.start(
+        plan,
+        rendering(),
+        Arc::new(FakeDecoder::default()),
+        Arc::new(|| {}),
+    ))
+    .unwrap();
+    assert_eq!(written(&finish(&export, |_| {})), ["a.png", "c.png"]);
+    assert_eq!(fixture.folder(), ["a.png", "b.png", "c.png"]);
     fixture.assert_nothing_to_publish();
 }
 
@@ -636,4 +662,14 @@ fn a_target_is_checked_and_its_id_is_its_own() {
     );
     let elsewhere = json.replace(target.id(), "../../elsewhere");
     assert!(serde_json::from_str::<PublishTarget>(&elsewhere).is_err());
+}
+
+#[test]
+fn an_album_is_proposed_a_folder_of_its_own_in_the_main_folder() {
+    let main = std::env::temp_dir();
+    let proposed = |album| PublishTarget::proposed_folder(&main, album);
+    assert_eq!(proposed("Holiday"), main.join("Holiday"));
+    // Never outside of the main folder.
+    assert_eq!(proposed("2026/Norway"), main.join("2026_Norway"));
+    assert_eq!(proposed("..").parent(), Some(main.as_path()));
 }

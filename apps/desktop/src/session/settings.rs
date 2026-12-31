@@ -1,18 +1,18 @@
-//! The app settings: loaded at startup with the neural model, changed by the settings dialog,
-//! and saved at once.
+//! The app settings: loaded at startup, changed by the settings dialog, and saved at once.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use gpui::Context;
 use rohditor_app_dirs::AppDirs;
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
+use rohditor_engine::models::{
+    ActiveDemosaicModel, InstalledModel, ModelListing, ModelRegistry, ModelRole,
+};
 use rohditor_engine::plugins::{PluginRegistry, StagedPlugin};
 use rohditor_engine::preview::ProcessorPreference;
 use rohditor_engine::settings::{self, AppSettings};
-use rohditor_neural::{ModelId, NeuralDemosaicer};
+use rohditor_neural::ModelId;
 
 use super::Session;
 use super::models::ModelDownloading;
@@ -26,12 +26,15 @@ pub struct StartupSettings {
     pub config: Option<PathBuf>,
     /// Where the neural models are installed; `None` when there is no data directory.
     pub data: Option<PathBuf>,
-    /// The loaded neural demosaic model, or why the neural demosaic cannot be chosen.
-    pub neural: Result<ModelId, String>,
+    /// The neural demosaic model, which the workers share. The session chooses it from the
+    /// installed ones.
+    pub demosaic_model: ActiveDemosaicModel,
     /// The installed plugins, the enabled ones loaded.
     pub plugins: PluginRegistry,
     /// Where the live MCP socket listens when `allow_agent_edits` is enabled.
     pub mcp_socket: Option<PathBuf>,
+    /// Where it is recorded what was published of each album.
+    pub publish_records: Option<PathBuf>,
     /// Why the settings in use are not the saved ones.
     pub warning: Option<String>,
 }
@@ -46,13 +49,9 @@ pub struct StartupChoices {
 }
 
 impl StartupSettings {
-    /// Load the settings from the configuration directory, the neural model from the data
-    /// directory and the plugins they leave enabled, and apply `choices`. The model is for the
-    /// render worker, which starts before the session.
-    pub fn load(
-        directories: &AppDirs,
-        choices: StartupChoices,
-    ) -> (Self, Option<Arc<NeuralDemosaicer>>) {
+    /// Load the settings from the configuration directory and the plugins they leave enabled, and
+    /// apply `choices`.
+    pub fn load(directories: &AppDirs, choices: StartupChoices) -> Self {
         let config = directories.config.clone();
         let data = directories.data.clone();
         let loaded = settings::load(config.as_deref());
@@ -66,36 +65,39 @@ impl StartupSettings {
             directories.plugin_cache().as_deref(),
             &chosen,
         );
-        let model = rohditor_engine::models::load_installed_with_plugins(
-            data.as_deref(),
-            &chosen,
-            plugins.models(),
-        );
-        let neural = model
-            .as_ref()
-            .map(|model| model.model_id())
-            .map_err(Clone::clone);
-        let (settings, neural_warning) = neural.as_ref().err().map_or_else(
-            || (chosen.clone(), None),
-            |reason| settings::without_neural(&chosen, reason),
-        );
-        // A choice the run cannot use (neural without its model) is not saved.
-        let save_warning = (settings != loaded.settings && settings == chosen)
-            .then(|| save(config.as_deref(), &settings))
+        let demosaic_model = ActiveDemosaicModel::new(chosen.cpu_only());
+        demosaic_model.choose(&installed(data.as_deref(), &plugins), &chosen, false);
+        // The setting stays Neural, so it is used once a model is installed.
+        let neural_warning = demosaic_model
+            .unavailable()
+            .and_then(|reason| settings::without_neural(&chosen, &reason).1);
+        // A choice that cannot be used now (neural without its model) is not saved.
+        let save_warning = (chosen != loaded.settings && neural_warning.is_none())
+            .then(|| save(config.as_deref(), &chosen))
             .flatten();
-        crate::theme::set_color_theme(settings.color_theme());
-        let startup = Self {
-            settings,
+        crate::theme::set_color_theme(chosen.color_theme());
+        Self {
+            settings: chosen,
             processor,
             config,
             data,
-            neural,
+            demosaic_model,
             plugins,
             mcp_socket: directories.mcp_socket(),
+            publish_records: directories.publish_records(),
             warning: neural_warning.or(save_warning).or(loaded.warning),
-        };
-        (startup, model.ok())
+        }
     }
+}
+
+/// The models in the data directory and those of enabled plugins.
+fn installed(data: Option<&Path>, plugins: &PluginRegistry) -> ModelListing {
+    data.map(|dir| {
+        ModelRegistry::new(dir)
+            .with_plugins(plugins.models())
+            .available()
+    })
+    .unwrap_or_default()
 }
 
 /// Save `settings`; the warning to show when that fails.
@@ -133,10 +135,8 @@ pub(super) enum PluginConfirmation {
 pub(super) struct SettingsFile {
     pub(super) config: Option<PathBuf>,
     pub(super) data: Option<PathBuf>,
-    /// The model the render worker has for this run, or why there is none.
-    neural: Result<ModelId, String>,
-    /// Registry id of the demosaic model loaded at startup, if any.
-    pub(super) loaded_demosaic_id: Option<String>,
+    /// The neural demosaic model that the workers use now.
+    pub(super) demosaic_model: ActiveDemosaicModel,
     /// Cached listing of models in `<data>/models`, refreshed after install or remove.
     pub(super) models: ModelListing,
     /// A model install started from the settings dialog during this run.
@@ -152,11 +152,11 @@ pub(super) struct SettingsFile {
     /// Inline Remove/capability confirmation; unlike a modal, this does not replace Settings.
     pub(super) plugin_confirmation: Option<PluginConfirmation>,
     mcp_socket: Option<PathBuf>,
+    pub(super) publish_records: Option<PathBuf>,
     pub(super) warning: Option<String>,
 }
 
-/// A model install from the settings dialog. The render worker gets its demosaic model at startup,
-/// so an installed demosaic model is used after a restart.
+/// A model install from the settings dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelInstall {
     Installing,
@@ -169,32 +169,12 @@ pub enum ModelInstall {
 
 impl SettingsFile {
     pub(super) fn new(startup: StartupSettings) -> (AppSettings, ProcessorPreference, Self) {
-        let models = startup
-            .data
-            .as_deref()
-            .map(|dir| {
-                ModelRegistry::new(dir)
-                    .with_plugins(startup.plugins.models())
-                    .available()
-            })
-            .unwrap_or_default();
-        let loaded_demosaic_id = startup
-            .neural
-            .is_ok()
-            .then(|| {
-                models
-                    .active(
-                        ModelRole::Demosaic,
-                        startup.settings.active_model(ModelRole::Demosaic),
-                    )
-                    .map(|model| model.id.clone())
-            })
-            .flatten();
+        let models = installed(startup.data.as_deref(), &startup.plugins);
+        (startup.demosaic_model).choose(&models, &startup.settings, false);
         let file = Self {
             config: startup.config,
             data: startup.data,
-            neural: startup.neural,
-            loaded_demosaic_id,
+            demosaic_model: startup.demosaic_model,
             models,
             model_install: None,
             downloads: BTreeMap::new(),
@@ -203,6 +183,7 @@ impl SettingsFile {
             plugin_operation_serial: 0,
             plugin_confirmation: None,
             mcp_socket: startup.mcp_socket,
+            publish_records: startup.publish_records,
             warning: startup.warning,
         };
         (startup.settings, startup.processor, file)
@@ -220,56 +201,77 @@ impl Session {
         self.settings_file.mcp_socket.as_deref()
     }
 
-    pub(super) fn refresh_models(&mut self) {
+    pub(super) fn refresh_models(&mut self, cx: &mut Context<Self>) {
         let listing = self
             .settings_file
             .data
             .as_deref()
             .map(|dir| ModelRegistry::new(dir).list())
             .unwrap_or_default();
-        self.set_model_listing(listing);
+        self.set_model_listing(listing, false, cx);
     }
 
-    pub(super) fn set_model_listing(&mut self, mut listing: ModelListing) {
+    /// Use `listing`, what the models directory holds now. `demosaic_files_changed` says that the
+    /// files of a demosaic model may have been replaced, so the active one is loaded again.
+    pub(super) fn set_model_listing(
+        &mut self,
+        mut listing: ModelListing,
+        demosaic_files_changed: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.settings_file.plugins.models().append_to(&mut listing);
         self.settings_file.models = listing;
+        if self.choose_demosaic_model(demosaic_files_changed) {
+            self.pixels_changed(cx);
+            self.refresh_open_smart_preview();
+        }
+    }
+
+    /// Give the workers the demosaic model that the settings choose among the installed ones.
+    /// Returns whether it is another one: then previews are to be developed again.
+    fn choose_demosaic_model(&mut self, files_changed: bool) -> bool {
+        let changed = self.settings_file.demosaic_model.choose(
+            &self.settings_file.models,
+            &self.renderer.settings,
+            files_changed,
+        );
+        if changed && let Some(document) = &mut self.document {
+            document.preview.neural_model_changed();
+        }
+        changed
     }
 
     pub fn settings(&self) -> &AppSettings {
         &self.renderer.settings
     }
 
-    /// Why the neural demosaic cannot be chosen; `None` when its model is loaded.
-    pub fn neural_unavailable(&self) -> Option<&str> {
-        self.settings_file.neural.as_ref().err().map(String::as_str)
+    /// Why the neural demosaic cannot be used; `None` when there is a model for it. One that is
+    /// not loaded yet counts.
+    pub fn neural_unavailable(&self) -> Option<String> {
+        self.demosaic_model().unavailable()
     }
 
-    /// Why the neural demosaic cannot be chosen, to tell the user who chose it; `None` when its
-    /// model is loaded.
+    /// Why the neural demosaic cannot be chosen, to tell the user who chose it; `None` when there
+    /// is a model for it.
     pub fn neural_refusal(&self) -> Option<String> {
         let reason = self.neural_unavailable()?;
-        let installed = matches!(
-            self.model_install(),
-            Some(ModelInstall::Installed {
-                role: ModelRole::Demosaic,
-                ..
-            })
-        ) || self.models().for_role(ModelRole::Demosaic).next().is_some();
-        Some(if installed {
-            "Neural can be chosen after Rohditor restarts with the installed model.".to_owned()
-        } else {
-            format!("Neural is unavailable: {reason}. Install a model in the settings.")
-        })
+        Some(format!(
+            "Neural is unavailable: {reason}. Install a model in the settings."
+        ))
     }
 
-    /// The neural model the render worker uses in this run.
+    /// The neural model in use, once a photo needed it.
     pub fn neural_model(&self) -> Option<ModelId> {
-        self.settings_file.neural.as_ref().ok().copied()
+        let model = self.demosaic_model().current()?;
+        Some(model.loaded()?.ok()?.model_id())
     }
 
-    /// Registry id of the demosaic model loaded for this run, if any.
-    pub fn loaded_demosaic_id(&self) -> Option<&str> {
-        self.settings_file.loaded_demosaic_id.as_deref()
+    /// The active demosaic model, if one is installed.
+    pub fn active_demosaic_model(&self) -> Option<&InstalledModel> {
+        self.models().active(
+            ModelRole::Demosaic,
+            self.settings().active_model(ModelRole::Demosaic),
+        )
     }
 
     /// Installed and broken models in `<data>/models`.
@@ -290,13 +292,24 @@ impl Session {
         &self.settings_file.plugins
     }
 
+    /// Choose the main folder for published albums, or none. The settings dialog warns when
+    /// `folder` cannot be used.
+    pub fn set_publish_folder(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        let mut set = Ok(());
+        self.change_settings(|settings| set = settings.set_publish_folder(folder), cx);
+        if let Err(error) = set {
+            self.settings_file.warning = Some(error.to_string());
+            cx.notify();
+        }
+    }
+
     /// Turn the installed plugin `id` on or off, and save that.
     pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
         if self.settings_file.plugin_operation.is_some() {
             return;
         }
         self.change_settings(|settings| settings.set_plugin_enabled(id, enabled), cx);
-        self.refresh_models();
+        self.refresh_models(cx);
         self.masks.models_changed();
     }
 
@@ -332,6 +345,7 @@ impl Session {
             cx.refresh_windows();
         }
         self.renderer.settings = next;
+        let changes_pixels = self.choose_demosaic_model(false) || changes_pixels;
         if !self.renderer.settings.write_smart_previews() {
             self.smart_previews.cancel_all();
         } else {
@@ -341,12 +355,7 @@ impl Session {
         self.settings_file.plugins.apply(&self.renderer.settings);
         self.plugin_presets_changed();
         if changes_pixels {
-            // A pick samples the pixels it was started on.
-            self.stop_picking(cx);
-            self.refresh_plugin_snapshot();
-            self.refresh_headroom_overlay();
-            self.remove_retired_images(cx);
-            self.queue_preview();
+            self.pixels_changed(cx);
         }
         if !defer_save {
             self.settings_file.warning = save(
@@ -355,6 +364,16 @@ impl Session {
             );
         }
         cx.notify();
+    }
+
+    /// Render again after something other than the edit changed what the photo looks like.
+    fn pixels_changed(&mut self, cx: &mut Context<Self>) {
+        // A pick samples the pixels it was started on.
+        self.stop_picking(cx);
+        self.refresh_plugin_snapshot();
+        self.refresh_headroom_overlay();
+        self.remove_retired_images(cx);
+        self.queue_preview();
     }
 }
 

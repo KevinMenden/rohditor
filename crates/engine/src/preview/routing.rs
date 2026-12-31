@@ -1,5 +1,6 @@
 //! Pure decisions about which backend and base can serve a preview request.
 
+use rohditor_core::NEURAL_FALLBACK_DEMOSAIC;
 use rohditor_core::{coverage_plane_components, local_detail_variants};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{EditRecipe, GeometryAdjustments, OpticsAdjustments, RetouchAdjustments};
@@ -60,6 +61,16 @@ pub struct BaseDemosaic {
     pub requested: DemosaicAlgorithm,
 }
 
+impl BaseDemosaic {
+    /// Another neural model develops the photo from now on: this base no longer answers a neural
+    /// request, neither as the result nor as the stand-in.
+    pub fn neural_model_changed(&mut self) {
+        if self.requested == DemosaicAlgorithm::Neural {
+            self.requested = NEURAL_FALLBACK_DEMOSAIC;
+        }
+    }
+}
+
 /// Whether a resident GPU base can serve `requested`. While the background
 /// neural pass runs, its classic stand-in base keeps serving neural requests;
 /// once it is ready, the next request goes to the worker for the neural source.
@@ -71,10 +82,11 @@ pub fn gpu_base_algorithm_matches(
     requested: DemosaicAlgorithm,
     neural_ready: bool,
 ) -> bool {
+    if requested == DemosaicAlgorithm::Neural {
+        return base.requested == DemosaicAlgorithm::Neural
+            && (base.algorithm == DemosaicAlgorithm::Neural || !neural_ready);
+    }
     base.algorithm == requested
-        || (requested == DemosaicAlgorithm::Neural
-            && base.requested == DemosaicAlgorithm::Neural
-            && !neural_ready)
 }
 
 /// Whether a result at `resolution` answers the viewport's current `intent`.
@@ -125,6 +137,23 @@ mod tests {
             Neural,
             false
         ));
+    }
+
+    #[test]
+    fn a_base_of_another_neural_model_answers_no_neural_request() {
+        use DemosaicAlgorithm::{Amaze, Neural};
+        for algorithm in [Neural, Amaze] {
+            let mut base = BaseDemosaic {
+                algorithm,
+                requested: Neural,
+            };
+            assert!(gpu_base_algorithm_matches(base, Neural, false));
+            base.neural_model_changed();
+            assert!(!gpu_base_algorithm_matches(base, Neural, false));
+            // Without a model the stand-in stays good for what is asked for then.
+            let shown = gpu_base_algorithm_matches(base, Amaze, false);
+            assert_eq!(shown, algorithm == Amaze);
+        }
     }
 
     #[test]

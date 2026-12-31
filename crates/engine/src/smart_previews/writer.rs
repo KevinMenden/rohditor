@@ -8,13 +8,13 @@ use std::thread;
 
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use rohditor_core::{CancellationToken, CpuPipeline, PipelineError, RenderOptions};
-use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 use rohditor_smartpreview::encode_smart_preview;
 
 use super::folder_run::{FolderJob, FolderRun};
 use super::{RefreshError, SmartPreviews, outdated_in, store};
 use crate::luts::LutLibrary;
+use crate::models::ActiveDemosaicModel;
 use crate::noise_cache::NoiseCache;
 use crate::pipeline::session_pipeline;
 use crate::wake::WakeFn;
@@ -158,19 +158,21 @@ pub struct SmartPreviewWriter {
 }
 
 impl SmartPreviewWriter {
-    /// `neural` is the model of the neural demosaic, if one is installed. `noise_cache` is the one
-    /// the editor uses, so that a photo is not profiled twice. `luts` are the installed LUTs.
+    /// Each photo is developed with the model that `demosaic_model` holds then. `noise_cache` is the
+    /// one the editor uses, so that a photo is not profiled twice. `luts` are the installed LUTs.
     ///
     /// # Errors
     ///
     /// When the thread cannot be started.
     pub fn start(
-        neural: Option<Arc<NeuralDemosaicer>>,
+        demosaic_model: ActiveDemosaicModel,
         noise_cache: Option<NoiseCache>,
         luts: LutLibrary,
     ) -> std::io::Result<Self> {
         let decoder = Arc::new(RawlerDecoder::default());
-        Self::start_with(decoder, noise_cache, luts, move || session_pipeline(neural))
+        Self::start_with(decoder, noise_cache, luts, demosaic_model, || {
+            session_pipeline(None)
+        })
     }
 
     /// `pipeline` runs on the worker for the first photo, because it loads the lens database.
@@ -178,6 +180,7 @@ impl SmartPreviewWriter {
         decoder: Arc<dyn RawDecoder>,
         noise_cache: Option<NoiseCache>,
         luts: LutLibrary,
+        demosaic_model: ActiveDemosaicModel,
         pipeline: impl FnOnce() -> CpuPipeline + Send + 'static,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
@@ -185,7 +188,18 @@ impl SmartPreviewWriter {
         let threads = background_pool()?;
         thread::Builder::new()
             .name("rohditor-smart-previews".to_owned())
-            .spawn(move || run(&worker, &threads, decoder, noise_cache, luts, pipeline))?;
+            .spawn(move || {
+                let previews = || SmartPreviews {
+                    pipeline: pipeline(),
+                    decoder,
+                    // Set for each photo.
+                    render_options: RenderOptions::default(),
+                    automatic_noise_reduction: false,
+                    noise_cache,
+                    luts,
+                };
+                run(&worker, &threads, &demosaic_model, previews);
+            })?;
         Ok(Self { shared })
     }
 
@@ -314,24 +328,15 @@ fn background_pool() -> std::io::Result<ThreadPool> {
 fn run(
     shared: &Shared,
     threads: &ThreadPool,
-    decoder: Arc<dyn RawDecoder>,
-    noise_cache: Option<NoiseCache>,
-    luts: LutLibrary,
-    pipeline: impl FnOnce() -> CpuPipeline,
+    demosaic_model: &ActiveDemosaicModel,
+    previews: impl FnOnce() -> SmartPreviews,
 ) {
     let Some(mut work) = shared.next() else {
         return;
     };
-    let mut previews = SmartPreviews {
-        pipeline: pipeline(),
-        decoder,
-        // Set for each photo.
-        render_options: RenderOptions::default(),
-        automatic_noise_reduction: false,
-        noise_cache,
-        luts,
-    };
+    let mut previews = previews();
     loop {
+        previews.pipeline = (previews.pipeline).with_neural_model(demosaic_model.current());
         match work {
             Work::Photo(request, cancellation) => {
                 previews.render_options = request.render_options;

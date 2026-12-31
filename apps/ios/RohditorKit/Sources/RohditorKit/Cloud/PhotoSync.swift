@@ -177,6 +177,15 @@ public final class PhotoSync {
     }
   }
 
+  /// Make sure that the smart preview of a photo is here, or say why it cannot be. Also for one that was
+  /// here, because another photo may have taken its place since.
+  func requirePreview(of photo: Photo) async throws {
+    if !photo.canOpen, let explanation = PhotoNotice(photo)?.explanation {
+      throw PhoneError.Failed(message: explanation)
+    }
+    try await fetchPreview(of: photo)
+  }
+
   /// Everything here is about the folder of before.
   private func startWithNewFolder() {
     syncedFolder = nil

@@ -382,13 +382,13 @@ struct ViewerNoticeTests {
   @Test func aPhotoHasAsManyNoticesAsThereAreThingsToKnow() {
     let photo = Photo.test("a", .outOfDate, otherVersions: 2)
     #expect(
-      ViewerNotice.all(of: photo, lock: nil, missingLut: "Film") == [
+      ViewerNotice.all(of: photo, lock: nil, missingLut: "Film", leftOutLut: nil) == [
         .versions(3), .missingLut("Film"), .outOfDate(isCopy: false),
       ]
     )
     // One that cannot be changed has no versions to choose from.
     #expect(
-      ViewerNotice.all(of: photo, lock: .unreadable, missingLut: nil) == [
+      ViewerNotice.all(of: photo, lock: .unreadable, missingLut: nil, leftOutLut: nil) == [
         .locked(.unreadable), .outOfDate(isCopy: false),
       ]
     )

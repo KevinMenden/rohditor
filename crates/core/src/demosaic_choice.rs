@@ -39,7 +39,7 @@ pub struct ResolvedDemosaic {
 }
 
 /// The demosaic to develop `recipe` with: its own method, or `default` when it names none.
-/// Without a loaded model, [`NEURAL_FALLBACK_DEMOSAIC`] takes the place of the neural one.
+/// Without a usable model, [`NEURAL_FALLBACK_DEMOSAIC`] takes the place of the neural one.
 ///
 /// Resolving again with the result as `default` changes nothing, except that the warning is gone
 /// for a recipe that names no method.
@@ -47,10 +47,10 @@ pub struct ResolvedDemosaic {
 pub fn resolve_demosaic(
     recipe: &EditRecipe,
     default: DemosaicAlgorithm,
-    neural_loaded: bool,
+    neural_usable: bool,
 ) -> ResolvedDemosaic {
     let wanted = recipe.demosaic.map_or(default, demosaic_algorithm);
-    if wanted == DemosaicAlgorithm::Neural && !neural_loaded {
+    if wanted == DemosaicAlgorithm::Neural && !neural_usable {
         return ResolvedDemosaic {
             algorithm: NEURAL_FALLBACK_DEMOSAIC,
             warning: Some(DemosaicWarning::NeuralUnavailable),
@@ -85,23 +85,15 @@ pub const fn demosaic_method(algorithm: DemosaicAlgorithm) -> Option<DemosaicMet
     }
 }
 
-impl RenderOptions {
-    /// These options with the demosaic that develops `recipe`, see [`resolve_demosaic`].
-    #[must_use]
-    pub fn for_recipe(self, recipe: &EditRecipe, neural_loaded: bool) -> Self {
-        Self {
-            demosaic: resolve_demosaic(recipe, self.demosaic, neural_loaded).algorithm,
-            ..self
-        }
-    }
-}
-
 impl CpuPipeline {
     /// `options`, which hold the app's default demosaic, with the one that develops `recipe` with
     /// the model this pipeline has.
     #[must_use]
     pub fn options_for(&self, recipe: &EditRecipe, options: RenderOptions) -> RenderOptions {
-        options.for_recipe(recipe, self.neural().is_some())
+        RenderOptions {
+            demosaic: self.resolve_demosaic(recipe, options.demosaic).algorithm,
+            ..options
+        }
     }
 
     /// Why `frame` is not developed with the demosaic that `recipe` or `options` ask for. A photo
@@ -116,7 +108,21 @@ impl CpuPipeline {
         if frame.info.photometric_interpretation == PhotometricInterpretation::LinearRaw {
             return None;
         }
-        resolve_demosaic(recipe, options.demosaic, self.neural().is_some()).warning
+        self.resolve_demosaic(recipe, options.demosaic).warning
+    }
+
+    /// [`resolve_demosaic`] with the model of this pipeline, which is loaded only for a photo that
+    /// asks for it.
+    fn resolve_demosaic(
+        &self,
+        recipe: &EditRecipe,
+        default: DemosaicAlgorithm,
+    ) -> ResolvedDemosaic {
+        let resolved = resolve_demosaic(recipe, default, true);
+        if resolved.algorithm == DemosaicAlgorithm::Neural && self.neural().is_none() {
+            return resolve_demosaic(recipe, default, false);
+        }
+        resolved
     }
 }
 
@@ -166,6 +172,22 @@ mod tests {
         let resolved = resolve_demosaic(&rcd, DemosaicAlgorithm::Neural, false);
         assert_eq!(resolved.algorithm, DemosaicAlgorithm::Rcd);
         assert_eq!(resolved.warning, None);
+    }
+
+    #[test]
+    fn a_pipeline_loads_its_model_only_for_a_photo_that_asks_for_it() {
+        let model = rohditor_neural::LazyDemosaicer::new(|| Err("the file is gone".to_owned()));
+        let pipeline = CpuPipeline::default().with_neural_model(Some(model.clone()));
+        let rcd = recipe(Some(DemosaicMethod::Rcd));
+        let options = pipeline.options_for(&rcd, RenderOptions::default());
+        assert_eq!(options.demosaic, DemosaicAlgorithm::Rcd);
+        assert!(model.loaded().is_none());
+
+        // One that cannot be loaded is as good as none.
+        let neural = recipe(Some(DemosaicMethod::Neural));
+        let options = pipeline.options_for(&neural, options);
+        assert_eq!(options.demosaic, NEURAL_FALLBACK_DEMOSAIC);
+        assert!(!model.is_usable());
     }
 
     #[test]

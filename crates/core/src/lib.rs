@@ -108,7 +108,7 @@ pub use export::{
     JPEG_QUALITY_MIN, NamingError, OutputBitDepth, OutputMedium, OutputSharpening,
     OutputSharpeningStrength, OutputSize, PhotoNameInfo, PlannedExport, PluginFormat, PngBitDepth,
     TiffCompression, UpscaleFactor, export_gain_map_image, export_image, export_image_with_plugins,
-    upscale_export_image,
+    sanitize_component, upscale_export_image,
 };
 pub use geometry::{OutputGeometry, ResolvedCropRect};
 #[cfg(feature = "raw")]

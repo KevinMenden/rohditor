@@ -7,9 +7,17 @@ public enum ViewerNotice: Hashable, Sendable {
   /// There are so many, from edits on two devices that could not be merged.
   case versions(Int)
   case missingLut(String)
+
+  /// The LUT of the edit that was just pasted.
+  case lutLeftOut(String)
   case outOfDate(isCopy: Bool)
 
-  static func all(of photo: Photo, lock: EditLock?, missingLut: String?) -> [ViewerNotice] {
+  static func all(
+    of photo: Photo,
+    lock: EditLock?,
+    missingLut: String?,
+    leftOutLut: String?
+  ) -> [ViewerNotice] {
     var notices: [ViewerNotice] = []
     if let lock {
       notices.append(.locked(lock))
@@ -17,6 +25,7 @@ public enum ViewerNotice: Hashable, Sendable {
       notices.append(.versions(Int(photo.otherVersions) + 1))
     }
     if let missingLut { notices.append(.missingLut(missingLut)) }
+    if let leftOutLut { notices.append(.lutLeftOut(leftOutLut)) }
     if photo.smartPreview == .outOfDate { notices.append(.outOfDate(isCopy: photo.copy != nil)) }
     return notices
   }
@@ -35,6 +44,11 @@ public enum ViewerNotice: Hashable, Sendable {
       """
       The LUT “\(name)” is not on this phone, so the photo looks different on the computer. Open the \
       photo there to send the LUT.
+      """
+    case .lutLeftOut(let name):
+      """
+      Pasted without the LUT “\(name)”, which is not in the folder of this photo. Choose it for the photo \
+      on the computer.
       """
     case .outOfDate(let isCopy):
       """

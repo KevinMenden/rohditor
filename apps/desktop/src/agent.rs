@@ -207,9 +207,9 @@ impl AgentBridge {
                 let host = LiveHost::new(
                     Arc::clone(&self.app) as Arc<dyn LiveApp>,
                     Arc::new(RawlerDecoder::default()),
-                    session_pipeline(session.neural_demosaicer())
-                        .with_plugins(session.plugin_set()),
+                    session_pipeline(None).with_plugins(session.plugin_set()),
                 )
+                .with_demosaic_model(session.demosaic_model().clone())
                 .with_shared_render_options(Arc::clone(&self.render_options))
                 .with_config_directory(session.config_directory().map(Path::to_path_buf))
                 .with_camera_look_cache(session.camera_look_cache().cloned())

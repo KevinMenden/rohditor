@@ -27,29 +27,26 @@ pub(super) fn install_button(session: &Entity<Session>, is_installing: bool) -> 
 
 /// Summary note under the `Neural models` description.
 pub(super) fn summary_note(session: &Session) -> SharedString {
-    match (session.model_install(), session.neural_model()) {
-        (Some(ModelInstall::Installing), _) => "Installing…".into(),
-        (Some(ModelInstall::Installed { id, name, role }), _) => {
-            if *role == ModelRole::Demosaic {
-                format!("Installed {name} ({id}). Restart Rohditor to use it as demosaic.").into()
-            } else {
-                format!("Installed {name} ({id}) for {}.", role_label(*role)).into()
-            }
+    match session.model_install() {
+        Some(ModelInstall::Installing) => return "Installing…".into(),
+        Some(ModelInstall::Installed { id, name, role }) => {
+            return format!("Installed {name} ({id}) for {}.", role_label(*role)).into();
         }
-        (None, Some(id)) => {
-            let active = session.loaded_demosaic_id().unwrap_or("neural demosaic");
-            format!(
-                "Demosaic in use: {active} ({}).",
-                short_id(&id.sha256_hex())
-            )
-            .into()
-        }
-        (None, None) => session
-            .neural_unavailable()
-            .map_or_else(SharedString::default, |reason| {
-                format!("Demosaic not in use: {reason}.").into()
-            }),
+        None => {}
     }
+    if let Some(reason) = session.neural_unavailable() {
+        return format!("Demosaic not in use: {reason}.").into();
+    }
+    let active = (session.active_demosaic_model()).map_or("", |model| model.id.as_str());
+    match session.neural_model() {
+        Some(id) => format!(
+            "Demosaic in use: {active} ({}).",
+            short_id(&id.sha256_hex())
+        ),
+        // Known once a photo needed the model.
+        None => format!("Demosaic in use: {active}."),
+    }
+    .into()
 }
 
 /// Render all installed models grouped by role, the downloads of Rohditor's own models that are
@@ -430,14 +427,15 @@ fn broken_card(session_entity: &Entity<Session>, broken: &BrokenModel) -> gpui::
         .into_any_element()
 }
 
+/// The status of `model`, the active one of its role.
 fn active_status(session: &Session, model: &InstalledModel) -> (&'static str, gpui::Hsla) {
     let theme = theme();
     match model.role {
         ModelRole::Demosaic => {
-            if session.loaded_demosaic_id() == Some(model.id.as_str()) {
-                ("In use", theme.success)
+            if session.neural_unavailable().is_some() {
+                ("Could not be loaded", theme.warning)
             } else {
-                ("Active (restart to use)", theme.accent)
+                ("In use", theme.success)
             }
         }
         ModelRole::Upscale | ModelRole::InteractiveMask => ("Active", theme.accent),

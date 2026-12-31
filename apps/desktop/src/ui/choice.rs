@@ -52,6 +52,8 @@ pub fn choice_except<T: Copy + PartialEq + 'static, N: AsRef<str>>(
         if unavailable.contains(&value) {
             return segment
                 .aria_description("unavailable")
+                // It can still be what is set, such as a method whose model was removed.
+                .when(selected, |segment| segment.bg(theme.selected))
                 .text_color(theme.faint);
         }
         let on_select = Rc::clone(&on_select);

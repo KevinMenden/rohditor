@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
-use rohditor_core::{
-    CpuPipeline, ExportSettings, PluginSet, PreviewOptions, RenderOptions, ResolvedDemosaic,
-};
+use rohditor_core::{ExportSettings, PluginSet, PreviewOptions, RenderOptions, ResolvedDemosaic};
 use rohditor_edit::EditRecipe;
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 
@@ -18,6 +16,7 @@ use crate::camera_look_cache::CameraLookCache;
 use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_metadata::ExportCredits;
 use crate::luts::LutLibrary;
+use crate::models::ActiveDemosaicModel;
 use crate::noise_cache::NoiseCache;
 use crate::wake::{EventSink, WakeFn};
 
@@ -34,19 +33,21 @@ pub struct RenderCoordinator {
     camera_look_cache: Option<CameraLookCache>,
     /// The installed LUTs, which previews and exports apply.
     luts: LutLibrary,
-    /// Whether the worker's pipeline has a neural demosaic model.
-    neural_loaded: bool,
+    /// The neural demosaic model that the worker develops with.
+    demosaic_model: ActiveDemosaicModel,
 }
 
 impl RenderCoordinator {
-    /// The demosaic that develops `recipe`: its own method, or else the one of `options`.
+    /// The demosaic that develops `recipe`: its own method, or else the one of `options`. Never
+    /// waits for the neural model: until it is known not to load, it counts as there.
     #[must_use]
     pub fn resolve_demosaic(
         &self,
         recipe: &EditRecipe,
         options: RenderOptions,
     ) -> ResolvedDemosaic {
-        rohditor_core::resolve_demosaic(recipe, options.demosaic, self.neural_loaded)
+        let neural_usable = (self.demosaic_model.current()).is_some_and(|model| model.is_usable());
+        rohditor_core::resolve_demosaic(recipe, options.demosaic, neural_usable)
     }
 
     /// Keep noise estimates in `cache` from now on, so a photo is profiled once.
@@ -138,17 +139,17 @@ impl RenderCoordinator {
         Self::new_with_decoder(wake, Arc::new(RawlerDecoder::default()), neural, luts)
     }
 
-    /// Start a worker with an already constructed optics/neural base pipeline. Interactive jobs
-    /// attach their own immutable plugin snapshots, and the LUTs of `luts`, to clones of this pipeline.
-    pub fn with_pipeline(
+    /// Start a worker that develops each photo with the model that `demosaic_model` holds then.
+    /// Interactive jobs attach their own immutable plugin snapshots, and the LUTs of `luts`.
+    pub fn with_demosaic_model(
         wake: WakeFn,
-        pipeline: CpuPipeline,
+        demosaic_model: ActiveDemosaicModel,
         luts: LutLibrary,
     ) -> Result<Self, String> {
-        Self::new_with_decoder_and_pipeline(
+        Self::start(
             wake,
             Arc::new(RawlerDecoder::default()),
-            pipeline,
+            demosaic_model,
             luts,
         )
     }
@@ -159,18 +160,13 @@ impl RenderCoordinator {
         neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
         luts: LutLibrary,
     ) -> Result<Self, String> {
-        Self::new_with_decoder_and_pipeline(
-            wake,
-            decoder,
-            crate::pipeline::session_pipeline(neural),
-            luts,
-        )
+        Self::start(wake, decoder, neural.into(), luts)
     }
 
-    fn new_with_decoder_and_pipeline(
+    fn start(
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
-        pipeline: CpuPipeline,
+        demosaic_model: ActiveDemosaicModel,
         luts: LutLibrary,
     ) -> Result<Self, String> {
         let (request_sender, request_receiver) = mpsc::channel();
@@ -181,7 +177,7 @@ impl RenderCoordinator {
         let sink = EventSink::new(event_sender, wake);
         let stopped_sink = sink.clone();
         let worker_luts = luts.clone();
-        let neural_loaded = pipeline.neural().is_some();
+        let worker_model = demosaic_model.clone();
         let worker = thread::Builder::new()
             .name("rohditor-cpu-worker".to_owned())
             .spawn(move || {
@@ -192,7 +188,7 @@ impl RenderCoordinator {
                         sink,
                         decoder,
                         worker_previews,
-                        pipeline,
+                        worker_model,
                         worker_luts,
                     );
                 }));
@@ -216,7 +212,7 @@ impl RenderCoordinator {
             noise_cache: None,
             camera_look_cache: None,
             luts,
-            neural_loaded,
+            demosaic_model,
         })
     }
 

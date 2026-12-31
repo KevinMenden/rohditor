@@ -3,9 +3,11 @@
 use std::sync::{Arc, Mutex};
 
 use rohditor_edit::EditRecipe;
+use rohditor_engine::models::{ActiveDemosaicModel, ModelListing};
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
+use rohditor_engine::settings::AppSettings;
 use rohditor_engine::style_skills::{StyleSkill, StyleSkills};
 use rohditor_raw::RawDecoder as _;
 use rohditor_sidecar::{PhotoId, load_recipe};
@@ -764,7 +766,7 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
         PhotoId::original(shoot.root.join("a.ARW")),
     ));
     let render_options = Arc::new(Mutex::new(RenderOptions::default()));
-    let model = Arc::new(
+    let demosaic_model = ActiveDemosaicModel::from(Some(Arc::new(
         NeuralDemosaicer::new(
             Box::new(Flat),
             ModelId {
@@ -773,12 +775,13 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
             },
         )
         .with_tiling(Tiling::new(16, 16).unwrap()),
-    );
+    )));
     let host = LiveHost::new(
         Arc::clone(&app) as Arc<dyn LiveApp>,
         Arc::new(FixtureDecoder),
-        session_pipeline(Some(model)),
+        session_pipeline(None),
     )
+    .with_demosaic_model(demosaic_model.clone())
     .with_shared_render_options(Arc::clone(&render_options))
     .with_mask_models(Arc::new(super::masks::StubMasks::default()));
     let client = connect(Arc::new(host)).await;
@@ -811,6 +814,17 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
     )
     .await;
     assert_ne!(tinted.is_error, Some(true), "{tinted:?}");
+
+    // Once the user has removed the model, the next call develops the photo without it.
+    assert!(demosaic_model.choose(&ModelListing::default(), &AppSettings::default(), false));
+    let removed = call(
+        &client,
+        "render_preview",
+        json!({"path": active_path.display().to_string()}),
+    )
+    .await;
+    assert_ne!(removed.is_error, Some(true), "{removed:?}");
+    assert_ne!(removed.content, preview.content);
 
     // Without the neural model loaded, the photo is developed with the fallback.
     let without_neural = LiveHost::new(

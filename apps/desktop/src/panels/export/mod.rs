@@ -27,6 +27,7 @@ use crate::ui::test_id::TestId as _;
 use crate::ui::text_input::TextInput;
 use crate::ui::toggle::toggle;
 use batch::BatchPane;
+pub(super) use batch::{choose_folder, naming_tokens, text_field};
 use fields::Fields;
 use plugin_format::PluginFormats;
 use presets::PresetPane;
@@ -569,7 +570,7 @@ impl Render for ExportDialog {
 }
 
 /// A label with what it names.
-fn row(label: impl Into<SharedString>, content: impl IntoElement) -> Div {
+pub(super) fn row(label: impl Into<SharedString>, content: impl IntoElement) -> Div {
     div()
         .flex()
         .items_start()
