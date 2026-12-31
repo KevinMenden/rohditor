@@ -3,6 +3,8 @@
 //! Applications share this instead of each re-implementing device creation,
 //! failure recovery, and the CPU reference fallback.
 
+use std::time::Instant;
+
 use rohditor_core::{
     CancellationToken, CpuPipeline, DitherMode, ExportColorSpace, ExportRenderResult,
     ExportSettings, GainMapExportImage, GainMapRenderResult, OutputBitDepth, OutputSharpening,
@@ -13,6 +15,7 @@ use rohditor_neural::Upscaler;
 use rohditor_raw::RawFrame;
 use thiserror::Error;
 
+use crate::export_log::{log_gain_map_render, log_render};
 use crate::{
     GpuCapabilities, GpuExportProcessor, GpuExportResult, GpuGainMapResult, GpuPreviewError,
 };
@@ -182,6 +185,7 @@ impl FallbackExporter {
             output
         };
         let rendered = self.render_base(request, base_output, on_fallback)?;
+        log_render(&rendered);
 
         let Some(upscaler) = upscaler else {
             return Ok(rendered);
@@ -191,6 +195,7 @@ impl FallbackExporter {
         }
         on_upscale();
 
+        let started = Instant::now();
         let upscale = |image| {
             upscale_export_image(
                 image,
@@ -202,7 +207,7 @@ impl FallbackExporter {
                 cancelled,
             )
         };
-        Ok(match rendered {
+        let upscaled = match rendered {
             ExportRender::Gpu {
                 mut result,
                 capabilities,
@@ -220,7 +225,12 @@ impl FallbackExporter {
                 result.image = upscale(result.image)?;
                 ExportRender::Cpu { result, gpu_error }
             }
-        })
+        };
+        tracing::info!(
+            upscale_ms = started.elapsed().as_millis(),
+            "export upscaled"
+        );
+        Ok(upscaled)
     }
 
     /// Render `request` encoded as `output` (which differs from the request's settings when an
@@ -310,10 +320,12 @@ impl FallbackExporter {
         })?;
         let gpu_error = match attempt {
             Attempt::Gpu(result, capabilities) => {
-                return Ok(GainMapRender::Gpu {
+                let rendered = GainMapRender::Gpu {
                     result,
                     capabilities,
-                });
+                };
+                log_gain_map_render(&rendered);
+                return Ok(rendered);
             }
             Attempt::Cpu { gpu_error } => gpu_error,
         };
@@ -326,7 +338,9 @@ impl FallbackExporter {
             settings.color_space,
             headroom_log2,
         )?;
-        Ok(GainMapRender::Cpu { result, gpu_error })
+        let rendered = GainMapRender::Cpu { result, gpu_error };
+        log_gain_map_render(&rendered);
+        Ok(rendered)
     }
 
     /// Offer `render` to the GPU under `backend`. When the CPU has to render instead,

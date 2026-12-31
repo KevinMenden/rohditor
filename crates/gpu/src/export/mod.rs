@@ -229,11 +229,20 @@ impl GpuExportProcessor {
     /// Create a hardware device on the platform's primary backend for a headless/background
     /// export. Unavailable hardware is an explicit error for the caller's CPU fallback.
     pub fn headless() -> Result<Self, GpuPreviewError> {
+        let started = Instant::now();
         let (adapter, device, queue) = crate::request_hardware_device("rohditor headless export")
             .map_err(|reason| GpuPreviewError::Unsupported {
             reason: format!("export requires a hardware adapter: {reason}"),
         })?;
-        Self::new(&adapter, &device, &queue)
+        let device_time = started.elapsed();
+        let started = Instant::now();
+        let processor = Self::new(&adapter, &device, &queue)?;
+        tracing::info!(
+            device_ms = device_time.as_millis(),
+            programs_ms = started.elapsed().as_millis(),
+            "GPU export set up"
+        );
+        Ok(processor)
     }
 
     pub fn capabilities(&self) -> &GpuCapabilities {
@@ -328,6 +337,7 @@ impl GpuExportProcessor {
             .capabilities
             .validate_dimensions(width, height)?;
         if self.sensor.is_none() {
+            let started = Instant::now();
             self.sensor = Some(
                 crate::GpuSensorProcessor::new(
                     &self.adapter,
@@ -336,11 +346,16 @@ impl GpuExportProcessor {
                 )?
                 .in_pool(MemoryPool::Export),
             );
+            tracing::info!(
+                programs_ms = started.elapsed().as_millis(),
+                "GPU export sensor programs set up"
+            );
         }
         let variants = crate::full_resolution_detail_variants(recipe)?;
         let mut noise = crate::GpuSensorNoise::default();
         let (full, mut metrics) =
             self.develop_image(cpu, frame, recipe, options, &mut noise, cancellation)?;
+        let started = Instant::now();
         let mut copies = Vec::new();
         for settings in variants {
             let recipe = recipe.with_detail_settings(settings);
@@ -349,6 +364,14 @@ impl GpuExportProcessor {
                 self.develop_image(cpu, frame, &recipe, options, &mut noise, cancellation)?;
             metrics.add_detail_copy(&copy_metrics, resident_bytes);
             copies.push(copy);
+        }
+        if !copies.is_empty() {
+            // On its own, because the metrics count some of the stages of the copies already.
+            tracing::info!(
+                copies = copies.len(),
+                local_detail_ms = started.elapsed().as_millis(),
+                "GPU export local detail copies developed"
+            );
         }
         Ok((full.with_detail_copies(copies)?, metrics))
     }

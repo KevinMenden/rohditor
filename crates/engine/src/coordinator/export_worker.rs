@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rohditor_core::{
     CpuPipeline, DescriptiveMetadata, ExportError, ExportImage, ExportReport, ExportSettings,
@@ -12,9 +12,7 @@ use rohditor_core::{
     export_image_with_plugins,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_gpu::{
-    ExportBackend, ExportRender, ExportRequest, FallbackExporter, GpuCapabilities, GpuExportResult,
-};
+use rohditor_gpu::{ExportBackend, ExportRequest, FallbackExporter};
 use rohditor_neural::{Backend, UpscaleFactor, Upscaler};
 use rohditor_raw::RawFrame;
 use tracing::{info, info_span};
@@ -240,8 +238,10 @@ fn process_export(
         Err(message) => return reporter.failure(message),
     };
     reporter.progress("Encoding and committing output");
+    let encode_started = Instant::now();
     match image.write(&job, descriptive.as_ref(), pipeline.plugins()) {
         Ok(report) => {
+            let encode_time = encode_started.elapsed();
             // One message, because the photo shows only its last warning.
             let warnings: Vec<_> = [
                 lut_warning.map(|warning| format!("Exported without its LUT. {warning}")),
@@ -254,7 +254,7 @@ fn process_export(
             if !warnings.is_empty() {
                 reporter.warning(warnings.join(" "));
             }
-            commit_export(job, reporter.sink, report, processor, started);
+            commit_export(job, reporter.sink, report, processor, encode_time, started);
         }
         Err(error) => reporter.failure(format!("Could not write {file_name}: {error}")),
     }
@@ -286,13 +286,6 @@ fn develop_export(
         )
         .map_err(|error| format!("Full-resolution CPU development failed: {error}"))?;
     let processor = Processor::from(&rendered);
-    if let ExportRender::Gpu {
-        result,
-        capabilities,
-    } = &rendered
-    {
-        log_gpu_export(result, capabilities);
-    }
     Ok((DevelopedExport::Standard(rendered.into_image()), processor))
 }
 
@@ -319,31 +312,19 @@ fn develop_gain_map_export(
     Ok((DevelopedExport::GainMap(image), processor))
 }
 
-fn log_gpu_export(result: &GpuExportResult, capabilities: &GpuCapabilities) {
-    info!(adapter = %capabilities.adapter_name, driver = %capabilities.driver_info, "GPU export device");
-    info!(
-        sensor_backend = if result.sensor_gpu { "GPU" } else { "CPU" },
-        upload_ms = result.upload_time.as_millis(),
-        color_readback_ms = result.color_and_readback_time.as_millis(),
-        gpu_bytes = result.estimated_gpu_bytes,
-        combined_gpu_reserved_bytes = result.combined_gpu_reservations.current_bytes,
-        combined_gpu_peak_reserved_bytes = result.combined_gpu_reservations.peak_bytes,
-        bands = result.submissions,
-        "GPU export color processing complete"
-    );
-}
-
 /// Report the written file of `job`.
 fn commit_export(
     job: ExportJob,
     sink: &EventSink<WorkerEvent>,
     report: ExportReport,
     processor: Processor,
+    encode_time: Duration,
     started: Instant,
 ) {
     let elapsed = started.elapsed();
     info!(
         elapsed_ms = elapsed.as_millis(),
+        encode_ms = encode_time.as_millis(),
         bytes = report.bytes_written,
         hdr_headroom_stops = ?gain_map_headroom(&job.settings),
         processor = %processor,
