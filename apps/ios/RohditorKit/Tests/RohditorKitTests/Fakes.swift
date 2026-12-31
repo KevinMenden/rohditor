@@ -179,10 +179,13 @@ final class ScratchFolder: Sendable {
   deinit { try? FileManager.default.removeItem(atPath: path) }
 }
 
-/// Wait until `condition` is true, which must not take long.
+/// Wait until `condition` is true.
+///
+/// For up to a minute, because the tests that render real photos, in a debug build, can take all of the
+/// processor from the others for seconds.
 @MainActor
 func eventually(_ condition: () -> Bool) async -> Bool {
-  for _ in 0..<500 {
+  for _ in 0..<6000 {
     if condition() { return true }
     try? await Task.sleep(for: .milliseconds(10))
   }
