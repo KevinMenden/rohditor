@@ -9,6 +9,7 @@ mod entries;
 mod library;
 mod models;
 mod plugins;
+mod publish;
 mod sidebar;
 
 use std::collections::HashSet;
@@ -290,6 +291,7 @@ impl SettingsDialog {
             Setting::Plugins => plugins::plugins_list(&self.session, session),
             Setting::CustomAgent => Some(self.custom_agent_fields(cx)),
             Setting::LibraryFolders => library::folders_list(&self.library, self.library.read(cx)),
+            Setting::PublishFolder => publish::folder_line(&self.session, session),
             _ => None,
         };
         let text = div()
@@ -422,6 +424,7 @@ impl SettingsDialog {
             ),
             Setting::DefaultCreator => text_field(&self.credits.creator, "default-creator"),
             Setting::DefaultCopyright => text_field(&self.credits.copyright, "default-copyright"),
+            Setting::PublishFolder => publish::choose_button(&self.session),
             Setting::CpuOnly => self.switch(
                 "cpu-only",
                 setting,

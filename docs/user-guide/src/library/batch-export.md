@@ -40,6 +40,7 @@ The default, `{name}-edited`, turns `River.ARW` into `River-edited.jpg`.
   stay.
 - At the end, a summary lists any photo that failed, and why.
 - To export a whole album, right-click it in the **Albums** tab and choose **Export Photos…**.
+  To keep a folder up to date with it, [publish the album](publish-albums.md) instead.
 - Each photo is exported with its own edits, and one without edits as it looks when you open it.
   To give them the same look first, see
   [Presets and copy/paste](../editing/presets-and-copy-paste.md).

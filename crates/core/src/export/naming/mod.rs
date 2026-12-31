@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 pub use planner::{BatchPlanner, ExportDestination, ExportFolder, ExportNaming, PlannedExport};
+pub use sanitize::sanitize_component;
 pub use template::{FileNameTemplate, PhotoNameInfo};
 
 #[derive(Debug, Error)]

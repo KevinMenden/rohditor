@@ -35,6 +35,7 @@ mod plugin_commands;
 mod plugin_models;
 mod plugins;
 mod presets;
+mod publish;
 mod rating;
 mod retouch;
 mod search;
@@ -185,6 +186,7 @@ impl Harness {
                         demosaic_model,
                         plugins,
                         mcp_socket: Some(config.join("mcp.sock")),
+                        publish_records: Some(config.join("data/publish")),
                         warning: None,
                     };
                     let profiles =

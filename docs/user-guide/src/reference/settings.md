@@ -59,6 +59,7 @@ Each plugin card has a switch to turn it off, **Update…** and **Remove**. See 
 | **Write ratings, labels and keywords to XMP sidecars** | Also saves them in an `.xmp` file next to the photo, for Lightroom, Capture One and darktable. Rohditor always reads such files. | Off |
 | **Write smart previews** | Keeps a small copy (`.rohsmart`) of each photo you open or edit next to the RAW, for the phone app. Each takes about 1 to 3 MB. Opening a folder renews the outdated ones in it, for example after an update. Copies the [LUTs](../editing/luts.md) they use there too. For a whole folder at once, see [From a shoot to your phone](../library/phone.md). | Off |
 | **Default creator**, **Default copyright** | Written into [exported](../library/export.md) photos that do not name their own. | Empty |
+| **Folder for published albums** | The main folder in which a [published album](../library/publish-albums.md) is proposed a folder of its own. | None |
 
 ## Performance
 

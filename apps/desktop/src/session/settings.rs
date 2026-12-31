@@ -33,6 +33,8 @@ pub struct StartupSettings {
     pub plugins: PluginRegistry,
     /// Where the live MCP socket listens when `allow_agent_edits` is enabled.
     pub mcp_socket: Option<PathBuf>,
+    /// Where it is recorded what was published of each album.
+    pub publish_records: Option<PathBuf>,
     /// Why the settings in use are not the saved ones.
     pub warning: Option<String>,
 }
@@ -82,6 +84,7 @@ impl StartupSettings {
             demosaic_model,
             plugins,
             mcp_socket: directories.mcp_socket(),
+            publish_records: directories.publish_records(),
             warning: neural_warning.or(save_warning).or(loaded.warning),
         }
     }
@@ -149,6 +152,7 @@ pub(super) struct SettingsFile {
     /// Inline Remove/capability confirmation; unlike a modal, this does not replace Settings.
     pub(super) plugin_confirmation: Option<PluginConfirmation>,
     mcp_socket: Option<PathBuf>,
+    pub(super) publish_records: Option<PathBuf>,
     pub(super) warning: Option<String>,
 }
 
@@ -179,6 +183,7 @@ impl SettingsFile {
             plugin_operation_serial: 0,
             plugin_confirmation: None,
             mcp_socket: startup.mcp_socket,
+            publish_records: startup.publish_records,
             warning: startup.warning,
         };
         (startup.settings, startup.processor, file)
@@ -285,6 +290,17 @@ impl Session {
     /// The installed plugins and their status.
     pub fn plugins(&self) -> &PluginRegistry {
         &self.settings_file.plugins
+    }
+
+    /// Choose the main folder for published albums, or none. The settings dialog warns when
+    /// `folder` cannot be used.
+    pub fn set_publish_folder(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        let mut set = Ok(());
+        self.change_settings(|settings| set = settings.set_publish_folder(folder), cx);
+        if let Err(error) = set {
+            self.settings_file.warning = Some(error.to_string());
+            cx.notify();
+        }
     }
 
     /// Turn the installed plugin `id` on or off, and save that.

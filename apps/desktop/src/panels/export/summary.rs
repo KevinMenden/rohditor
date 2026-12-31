@@ -1,4 +1,4 @@
-//! What a batch export did, shown when it ends.
+//! What a batch export or the publishing of an album did, shown when it ends.
 
 use gpui::{
     App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Role,
@@ -6,6 +6,7 @@ use gpui::{
 };
 use rohditor_engine::batch_export::{BatchSummary, FileOutcome};
 
+use crate::session::PublishedAlbum;
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::button::button;
 use crate::ui::keys::{Cancel, Confirm};
@@ -14,6 +15,8 @@ use crate::ui::test_id::TestId as _;
 pub struct BatchSummaryDialog {
     focus: FocusHandle,
     summary: BatchSummary,
+    /// The album, when the batch published one.
+    published: Option<PublishedAlbum>,
 }
 
 impl EventEmitter<DismissEvent> for BatchSummaryDialog {}
@@ -25,10 +28,15 @@ impl Focusable for BatchSummaryDialog {
 }
 
 impl BatchSummaryDialog {
-    pub fn new(summary: BatchSummary, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        summary: BatchSummary,
+        published: Option<PublishedAlbum>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             focus: cx.focus_handle(),
             summary,
+            published,
         }
     }
 }
@@ -82,6 +90,21 @@ fn problems(summary: &BatchSummary) -> Vec<String> {
         count(
             summary.not_exported_after_cancel(),
             "not exported because of the cancel",
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The photos of a published album that were left as they are.
+fn left_alone(album: &PublishedAlbum) -> Vec<String> {
+    let count = |number: usize, what: &str| (number > 0).then(|| format!("{number} {what}"));
+    [
+        count(album.up_to_date, "already up to date"),
+        count(
+            album.missing,
+            "missing, for example on a drive that is not connected",
         ),
     ]
     .into_iter()
@@ -146,8 +169,8 @@ impl Render for BatchSummaryDialog {
             .shadow_lg()
             .child(headline(&self.summary))
             .children(
-                problems(&self.summary)
-                    .into_iter()
+                (self.published.iter().flat_map(left_alone))
+                    .chain(problems(&self.summary))
                     .map(|line| div().text_color(theme.muted).child(line)),
             )
             .children(list)
@@ -209,6 +232,23 @@ mod tests {
         assert_eq!(headline(&summary), "Exported 2 of 2 photos");
         assert!(problems(&summary).is_empty());
         assert!(failures(&summary).is_empty());
+    }
+
+    #[test]
+    fn what_a_publish_left_alone_is_counted() {
+        let album = |up_to_date, missing| PublishedAlbum {
+            name: "Norway".to_owned(),
+            up_to_date,
+            missing,
+        };
+        assert!(left_alone(&album(0, 0)).is_empty());
+        assert_eq!(
+            left_alone(&album(5, 1)),
+            [
+                "5 already up to date",
+                "1 missing, for example on a drive that is not connected",
+            ]
+        );
     }
 
     #[test]

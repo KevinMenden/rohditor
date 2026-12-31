@@ -32,7 +32,6 @@ use gpui::{
 };
 
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_engine::batch_export::BatchSummary;
 use rohditor_engine::open_document::file_name;
 use rohditor_engine::tools::{MaskToolSession, ToolKind};
 
@@ -43,7 +42,7 @@ use crate::actions::{
 use crate::agent::AgentBridge;
 use crate::library::Library;
 use crate::panels::agent::AgentPanel;
-use crate::panels::albums::{AlbumCommands, AlbumsPanel};
+use crate::panels::albums::{AlbumCommands, AlbumsPanel, EXPORT_RUNNING};
 use crate::panels::command_palette::command_palette;
 use crate::panels::crop::CropPanel;
 use crate::panels::develop::DevelopPanel;
@@ -149,8 +148,8 @@ impl Workspace {
         cx.subscribe_in(
             &session,
             window,
-            |this, _, BatchEnded(result), window, cx| {
-                this.batch_ended(result, window, cx);
+            |this, _, ended: &BatchEnded, window, cx| {
+                this.batch_ended(ended, window, cx);
             },
         )
         .detach();
@@ -196,6 +195,7 @@ impl Workspace {
         .detach();
         let album_commands = AlbumCommands {
             library: library.clone(),
+            session: session.clone(),
             overlays: overlays.clone(),
         };
         // Why the settings in use are not the saved ones, for example a missing neural model.
@@ -207,7 +207,7 @@ impl Workspace {
         }
         Self {
             agent: AgentBridge::new(session.clone(), library.clone(), cx),
-            albums: cx.new(|cx| AlbumsPanel::new(album_commands.clone(), session.clone(), cx)),
+            albums: cx.new(|cx| AlbumsPanel::new(album_commands.clone(), cx)),
             album_commands,
             agent_panel: cx
                 .new(|cx| AgentPanel::new(session.clone(), library.clone(), overlays.clone(), cx)),
@@ -477,7 +477,7 @@ impl Workspace {
         let problem = if photos.is_empty() {
             Some("No photos are selected.")
         } else if self.session.read(cx).batch().is_some() {
-            Some("A batch export is already running.")
+            Some(EXPORT_RUNNING)
         } else {
             None
         };
@@ -503,15 +503,18 @@ impl Workspace {
     }
 
     /// Tell what a batch did, or why it did not start.
-    fn batch_ended(
-        &mut self,
-        result: &Result<BatchSummary, String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn batch_ended(&mut self, ended: &BatchEnded, window: &mut Window, cx: &mut Context<Self>) {
+        let BatchEnded { result, published } = ended;
         self.overlays.update(cx, |overlays, cx| match result {
             Ok(summary) => {
-                let dialog = cx.new(|cx| BatchSummaryDialog::new(summary.clone(), cx));
+                if let Some(album) = published
+                    && summary.total == 0
+                {
+                    let (kind, text) = batch_status::nothing_published(album, summary.cancelled);
+                    return overlays.toast(kind, text, cx);
+                }
+                let (summary, published) = (summary.clone(), published.clone());
+                let dialog = cx.new(|cx| BatchSummaryDialog::new(summary, published, cx));
                 overlays.show_dialog(dialog, window, cx);
             }
             Err(error) => {

@@ -336,7 +336,7 @@ To **Export** the photos of an **Album** that are new or changed since the last 
 _Avoid_: sync, upload, share
 
 **Publish target**:
-The link from an **Album** to where it is published: the folder, an **Export preset** by name, a file name template of its own, and an id that never changes (`PublishTarget` in `rohditor-engine`). It is stored in the album's file, so it survives a rename. The preset gives the format, size, color and metadata; its folder and file naming are not used.
+The link from an **Album** to where it is published: the folder, an **Export preset** by name, a file name template of its own, and an id that never changes (`PublishTarget` in `rohditor-engine`). It is stored in the album's file, so it survives a rename. The preset gives the format, size, color and metadata; its folder and file naming are not used. The desktop proposes a folder in the main folder of the settings, and calls the target the album's link.
 _Avoid_: destination (alone), published folder (that is only its folder)
 
 **Publish record**:
