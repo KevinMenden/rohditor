@@ -169,6 +169,15 @@ impl DocumentPreview {
             && gpu_supports_recipe(recipe)
     }
 
+    /// Another neural model develops the photo from now on, or none does any more. The caller must
+    /// queue a preview; until it arrives, the shown frame stays.
+    pub fn neural_model_changed(&mut self) {
+        self.neural_ready = false;
+        if let Some(gpu) = &mut self.gpu {
+            gpu.demosaic.neural_model_changed();
+        }
+    }
+
     /// Why the GPU cannot take `recipe`, if it said so for the same memory needs before.
     pub(super) fn gpu_refusal_reason(&self, recipe: &EditRecipe) -> Option<&str> {
         self.gpu_refusal

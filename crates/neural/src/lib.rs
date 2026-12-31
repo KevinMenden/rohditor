@@ -21,6 +21,7 @@ mod grain;
 mod highlights;
 mod interactive;
 mod layout;
+mod lazy;
 mod manifest;
 mod model;
 #[cfg(feature = "onnx-runtime")]
@@ -43,6 +44,7 @@ pub use interactive::{
     SAM2_INPUT_SIZE, SAM2_LOW_RES_MASK_SIZE,
 };
 pub use layout::{SIZE_MULTIPLE, Tiling};
+pub use lazy::LazyDemosaicer;
 pub use manifest::{
     BayerContract, BayerEdgePad, BayerOrientation, BayerVariant, CONFIG_FILE_NAME,
     InteractiveMaskArch, InteractiveMaskSpec, LinearColorSpace, LinearDenoiseContract,

@@ -96,9 +96,7 @@ impl Harness {
             },
             PathBuf::from,
         );
-        let model = rohditor_neural::NeuralDemosaicer::load(&path, rohditor_neural::Backend::Gpu)
-            .expect("the neural model loads");
-        Self::start_with(window, device::engine_context, Some(Arc::new(model)), None)
+        Self::start_with(window, device::engine_context, Some(&path), None)
     }
 
     /// Previews render on the device of `gpu`, or on the CPU without one.
@@ -111,7 +109,7 @@ impl Harness {
     fn start_with(
         window: Size<Pixels>,
         gpu: fn() -> Option<WgpuContext>,
-        neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+        neural: Option<&Path>,
         mask_models: Option<Arc<dyn MaskModelProvider>>,
     ) -> Self {
         Self::start_in(scratch_config(), window, gpu, neural, mask_models)
@@ -129,7 +127,7 @@ impl Harness {
         config: PathBuf,
         window: Size<Pixels>,
         gpu: fn() -> Option<WgpuContext>,
-        neural: Option<Arc<rohditor_neural::NeuralDemosaicer>>,
+        neural: Option<&Path>,
         mask_models: Option<Arc<dyn MaskModelProvider>>,
     ) -> Self {
         let mut cx = HeadlessAppContext::with_platform(
@@ -141,6 +139,11 @@ impl Harness {
         cx.allow_parking();
         cx.update(actions::bind_keys);
         let luts = rohditor_engine::luts::LutLibrary::new(Some(&config));
+        if let Some(model) = neural {
+            let models = config.join("data/models");
+            std::fs::create_dir_all(&models).expect("scratch");
+            std::fs::copy(model, models.join("neural-demosaic.onnx")).expect("the neural model");
+        }
         let mut created = None;
         let size = window;
         let window = cx
@@ -150,10 +153,8 @@ impl Harness {
                     if neural.is_some() {
                         settings.set_demosaic(rohditor_demosaic::DemosaicAlgorithm::Neural);
                     }
-                    let model_id = neural
-                        .as_ref()
-                        .map(|model| model.model_id())
-                        .ok_or_else(|| "no model is installed".to_owned());
+                    let demosaic_model =
+                        rohditor_engine::models::ActiveDemosaicModel::new(settings.cpu_only());
                     let plugins = rohditor_engine::plugins::PluginRegistry::discover(
                         Some(&config.join("data/plugins")),
                         Some(&config.join("plugin-cache")),
@@ -167,7 +168,7 @@ impl Harness {
                         )
                     });
                     let workers = SessionWorkers::start_with_plugins(
-                        neural.clone(),
+                        demosaic_model.clone(),
                         mask_models,
                         Some(config.join("noise")),
                         Some(config.join("camera-looks")),
@@ -181,7 +182,7 @@ impl Harness {
                         config: Some(config.clone()),
                         // The neural model is installed next to the settings.
                         data: Some(config.join("data")),
-                        neural: model_id,
+                        demosaic_model,
                         plugins,
                         mcp_socket: Some(config.join("mcp.sock")),
                         warning: None,

@@ -18,12 +18,14 @@
 //! listed. Every model serves one [`ModelRole`]; for the selectable roles, the settings remember
 //! which model is active (see [`ModelRegistry::active`]).
 
+mod active_demosaic;
 mod archive;
 mod download;
 mod install;
 pub use install::ModelLifecycleError;
 pub(crate) mod plugin_packs;
 
+pub use active_demosaic::ActiveDemosaicModel;
 pub use plugin_packs::{PluginModelSource, PluginModels};
 #[cfg(test)]
 mod tests;

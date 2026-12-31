@@ -302,8 +302,7 @@ impl Setting {
             }
             Self::NeuralModel => {
                 "Download Rohditor's Sky mask and upscale models, or install .dtmodel packages or \
-                 ONNX models, and choose which one each task uses. Demosaic changes take effect \
-                 after a restart."
+                 ONNX models, and choose which one each task uses."
             }
             Self::Plugins => {
                 "Install plugin folders or .zip and .tar.gz archives, review their capabilities, \

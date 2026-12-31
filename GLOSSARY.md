@@ -107,7 +107,7 @@ _Avoid_: highlight reconstruction, highlight recovery
 Sensor or output values at their maximum, shown to the user as the "clipping overlay".
 
 **Demosaic**:
-Turn a **Mosaic** into **Camera-native RGB**. A **Recipe** can name the method (`DemosaicMethod` in `rohditor-edit`: Malvar-He-Cutler, RCD, AMaZE or Neural); without one, the app's setting is the **default demosaic**. `resolve_demosaic` in `rohditor-core` decides between them for every render, and lets AMaZE take the place of Neural while no model is loaded (`DemosaicWarning`), without changing the recipe.
+Turn a **Mosaic** into **Camera-native RGB**. A **Recipe** can name the method (`DemosaicMethod` in `rohditor-edit`: Malvar-He-Cutler, RCD, AMaZE or Neural); without one, the app's setting is the **default demosaic**. `resolve_demosaic` in `rohditor-core` decides between them for every render, and lets AMaZE take the place of Neural while there is no model that loads (`DemosaicWarning`), without changing the recipe.
 
 **Capture sharpening**:
 Optional deconvolution on **Camera-native RGB**, distinct from output sharpening and the Presence sliders.
@@ -370,7 +370,7 @@ An installed directory (or `.dtmodel` archive) containing a `config.json` manife
 A static `graph.json` and `weights.bin` conversion of a built-in segmentation ONNX model (`ml/rohditor_ml/masks/graph_export.py`), executed on the app's wgpu device by `WgslRunner` (`rohditor-neural-gpu`) as an optional fast path alongside permanent ONNX Runtime support. It records its source `model.onnx` SHA-256 and is only loaded when the installed file still matches, under its own `ModelId` namespace (`WGSL_GRAPH_CONTRACT_VERSION`), so cached masks from WGSL and ONNX Runtime never mix.
 
 **Model registry**:
-The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` **Model packages** under `<data_dir>/models/`, plus enabled plugins' read-only **Model packs**, keyed by `ModelRole` (`Demosaic`, `Upscale`, `InteractiveMask`, `SubjectMask`, `SkyMask`). The active model per selectable role is stored in `AppSettings` (`ModelRegistry`, `ModelRole` in `rohditor-engine`).
+The task-indexed collection of installed Rohditor `.onnx` models and `.dtmodel` **Model packages** under `<data_dir>/models/`, plus enabled plugins' read-only **Model packs**, keyed by `ModelRole` (`Demosaic`, `Upscale`, `InteractiveMask`, `SubjectMask`, `SkyMask`). The active model per selectable role is stored in `AppSettings` (`ModelRegistry`, `ModelRole` in `rohditor-engine`). Everything that develops photos in a session shares the active demosaic model (`ActiveDemosaicModel`): choosing, installing or removing one counts from the next photo or preview on, and it is loaded in the background when a photo first needs it (`LazyDemosaicer` in `rohditor-neural`).
 
 **Model download**:
 Fetching one of Rohditor's own models (the Subject and Sky mask models, the default upscale model) into the **Model registry** when the user asks for it in Settings, never on first use. Each file is pinned to a URL and SHA-256 and is checked and loaded before it is moved into place (`ModelDownload`, `ModelRegistry::download` in `rohditor-engine`).

@@ -28,7 +28,7 @@ impl DevelopPanel {
         let methods = DemosaicMethod::ALL.into_iter().map(|method| {
             let current = recipe.demosaic == Some(method);
             match &refusal {
-                // Like the setting, it can only be chosen once its model is loaded.
+                // Like the setting, it can only be chosen when there is a model.
                 Some(text) if method == DemosaicMethod::Neural => {
                     let (overlays, text) = (self.overlays.clone(), text.clone());
                     MenuEntry::new(method.label(), move |_, cx| {

@@ -60,12 +60,11 @@ fn main() -> Result<ExitCode> {
     if let Some(cli::Mode::Mcp) = arguments.mode {
         return Ok(mcp_mode::run());
     }
-    // Before the workers: the render worker takes the neural model.
     let directories = AppDirs::locate();
     if directories.cache.is_none() {
         log::warn!("no cache directory is available; catalog thumbnails will not be cached");
     }
-    let (settings, neural) = StartupSettings::load(&directories, arguments.startup_choices());
+    let settings = StartupSettings::load(&directories, arguments.startup_choices());
     let mask_models = rohditor_engine::mask_inference::installed_mask_models_with_plugins(
         settings.data.as_deref(),
         settings.settings.cpu_only(),
@@ -74,7 +73,7 @@ fn main() -> Result<ExitCode> {
     let luts = LutLibrary::new(directories.config.as_deref());
     let workers = Workers {
         session: SessionWorkers::start_with_plugins(
-            neural,
+            settings.demosaic_model.clone(),
             mask_models,
             directories.noise_cache(),
             directories.camera_look_cache(),

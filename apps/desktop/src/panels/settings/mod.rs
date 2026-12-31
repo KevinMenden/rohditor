@@ -19,7 +19,6 @@ use gpui::{
 };
 use rohditor_core::OutputPolicy;
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_engine::models::ModelRole;
 use rohditor_engine::settings::{AppSettings, ColorTheme};
 
 use crate::assets::Icon;
@@ -277,26 +276,8 @@ impl SettingsDialog {
                     )
                 },
                 |reason| {
-                    if matches!(
-                        session.model_install(),
-                        Some(ModelInstall::Installed {
-                            role: ModelRole::Demosaic,
-                            ..
-                        })
-                    ) || session
-                        .models()
-                        .for_role(ModelRole::Demosaic)
-                        .next()
-                        .is_some()
-                    {
-                        "Neural can be chosen after Rohditor restarts with the installed model."
-                            .into()
-                    } else {
-                        format!(
-                            "Neural is unavailable: {reason}. Install a model in Neural Models."
-                        )
+                    format!("Neural is unavailable: {reason}. Install a model in Neural Models.")
                         .into()
-                    }
                 },
             )),
             Setting::NeuralModel => Some(models::summary_note(session)),

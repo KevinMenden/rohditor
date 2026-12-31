@@ -12,6 +12,7 @@ use rohditor_raw::RawDecoder;
 use super::scheduler::{PreviewCompletion, PreviewMailbox, ScheduledPreview};
 use crate::document::PreviewLane;
 use crate::luts::LutLibrary;
+use crate::models::ActiveDemosaicModel;
 use crate::preview_cache::PreviewCache;
 use crate::wake::EventSink;
 
@@ -112,8 +113,10 @@ pub enum WorkerRequest {
     FitCameraLook(Box<CameraLookJob>),
     EstimateNoise(Box<NoiseProfileJob>),
     Export(Box<ExportJob>),
-    /// Sent by the neural worker thread, not by frontends.
+    /// Sent by the neural worker thread, not by frontends, like the next one.
     NeuralFinished(Box<NeuralResult>),
+    /// A neural model was loaded, or could not be.
+    NeuralModelLoaded,
     AbandonDocument(u64),
     /// Drop the cached levels of the document's comparison lane.
     ReleaseComparison(u64),
@@ -126,9 +129,10 @@ fn worker_loop(
     sink: EventSink<WorkerEvent>,
     decoder: Arc<dyn RawDecoder>,
     previews: Arc<PreviewMailbox>,
-    pipeline: CpuPipeline,
+    demosaic_model: ActiveDemosaicModel,
     luts: LutLibrary,
 ) {
+    let mut pipeline = crate::pipeline::session_pipeline(None);
     // Every document the frontend has closed. Document ids are never reused,
     // so an id stays for the whole session (one `u64` per closed document).
     // Requests that still arrive for it, such as a neural result that finished
@@ -140,15 +144,23 @@ fn worker_loop(
     // device: the comparison renders on the CPU.
     let mut candidate_cache = PreviewCache::default();
     let requests_to_self = requests.clone();
-    let mut neural = neural_worker::NeuralStage::start(&pipeline, requests);
+    let mut neural = neural_worker::NeuralStage::new(requests);
     let noise_profiles = noise_worker::start(pipeline.clone(), sink.clone());
-    let exports = export_worker::start(pipeline.clone(), luts.clone(), sink.clone());
+    let exports = export_worker::start(
+        pipeline.clone(),
+        demosaic_model.clone(),
+        luts.clone(),
+        sink.clone(),
+    );
     let camera_looks = camera_look_worker::start(pipeline.clone(), decoder.clone(), sink.clone());
 
     while let Ok(request) = receiver.recv() {
         if request_belongs_to_abandoned_document(&request, &abandoned) {
             continue;
         }
+
+        // One model for the whole request, whatever the frontend chooses meanwhile.
+        pipeline = pipeline.with_neural_model(demosaic_model.current());
 
         // Sampling jobs use the neural camera source only when it is already
         // cached; unlike previews they never start the background pass.
@@ -195,40 +207,40 @@ fn worker_loop(
                 }
             }
             WorkerRequest::SampleWhiteBalance(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 process_white_balance_sample(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::SampleColorMixer(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 mixer_sample::process_mixer_sample(&job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::SampleTone(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 tone_sample::process_tone_sample(&job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::SampleColorRange(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 range_jobs::process_color_sample(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::FindRetouchSource(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 retouch_source::process_retouch_source(&job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::RenderMaskOverlay(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 range_jobs::process_mask_overlay(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::RenderHeadroomOverlay(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 let pipeline = pipeline.clone().with_luts(luts.load_for(&job.recipe).0);
                 headroom_job::process_headroom_overlay(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::RenderMaskProxy(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 mask_proxy::process_mask_proxy(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::RunCommand(mut job) => {
-                neural.route_job(&mut *job, &preview_cache, false);
+                neural.route_job(&pipeline, &mut *job, &preview_cache, false);
                 command_job::process_command(*job, &sink, &pipeline, &mut preview_cache);
             }
             WorkerRequest::FitCameraLook(job) => {
@@ -238,6 +250,9 @@ fn worker_loop(
             WorkerRequest::Export(job) => export_worker::submit(&exports, job, &sink),
             WorkerRequest::NeuralFinished(result) => {
                 neural.finish(*result, &mut preview_cache, &sink);
+            }
+            WorkerRequest::NeuralModelLoaded => {
+                neural.model_loaded(&pipeline, &preview_cache, &sink);
             }
             WorkerRequest::AbandonDocument(document_id) => {
                 neural.abandon(document_id);
@@ -272,7 +287,7 @@ fn run_scheduled_preview(
         cancellation,
     } = scheduled;
     let candidate = job.photo_id != job.ticket.document_id;
-    neural.route_job(&mut job, preview_cache, !abandoned && !candidate);
+    neural.route_job(pipeline, &mut job, preview_cache, !abandoned && !candidate);
     // The base stays shared and immutable; this job alone gets its request's plugin snapshot.
     // The same attached pipeline supplies the adjusted key and every render stage below.
     let pipeline = pipeline.clone().with_plugins(job.plugins.clone());
@@ -321,7 +336,10 @@ impl WorkerRequest {
             Self::RenderMaskProxy(job) => Some(job.ticket.document_id),
             Self::RunCommand(job) => Some(job.ticket.document_id),
             Self::NeuralFinished(result) => Some(result.document_id()),
-            Self::PreviewAvailable | Self::Shutdown | Self::CaptureDevice { .. } => None,
+            Self::PreviewAvailable
+            | Self::NeuralModelLoaded
+            | Self::Shutdown
+            | Self::CaptureDevice { .. } => None,
         }
     }
 }

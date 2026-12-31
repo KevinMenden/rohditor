@@ -427,7 +427,7 @@ impl Workspace {
         });
     }
 
-    /// Use and save a demosaic algorithm. Neural without a loaded model is refused with a toast,
+    /// Use and save a demosaic algorithm. Neural without a model is refused with a toast,
     /// as the settings dialog does not offer it then.
     fn set_demosaic(&mut self, algorithm: DemosaicAlgorithm, cx: &mut Context<Self>) {
         if algorithm == DemosaicAlgorithm::Neural
