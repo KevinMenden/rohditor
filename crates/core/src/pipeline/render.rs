@@ -25,7 +25,7 @@ use crate::{
     OutputSharpening, OutputSize, PipelineError, local_detail_variants,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_neural::{ModelId, NeuralDemosaicer};
+use rohditor_neural::{LazyDemosaicer, ModelId, NeuralDemosaicer};
 use rohditor_optics::{OpticsProvenance, OpticsService};
 use rohditor_raw::RawFrame;
 use std::mem::size_of;
@@ -36,9 +36,9 @@ use std::time::Instant;
 #[derive(Debug, Clone)]
 pub struct CpuPipeline {
     optics: Option<Arc<OpticsService>>,
-    /// Loaded model for [`DemosaicAlgorithm::Neural`]; without one, that
+    /// Model for [`DemosaicAlgorithm::Neural`], loaded on first use; without one, that
     /// algorithm fails with [`PipelineError::NeuralUnavailable`].
-    neural: Option<Arc<NeuralDemosaicer>>,
+    neural: Option<LazyDemosaicer>,
     /// Plugins and LUTs of recipes; none unless the app runtime loaded some.
     pub(super) assets: LoadedAssets,
 }
@@ -72,9 +72,21 @@ impl CpuPipeline {
 
     /// Enable [`DemosaicAlgorithm::Neural`] with a loaded model.
     #[must_use]
-    pub fn with_neural(mut self, neural: Arc<NeuralDemosaicer>) -> Self {
-        self.neural = Some(neural);
+    pub fn with_neural(self, neural: Arc<NeuralDemosaicer>) -> Self {
+        self.with_neural_model(Some(neural.into()))
+    }
+
+    /// Use `model` for [`DemosaicAlgorithm::Neural`]. It is loaded when a photo first needs it.
+    #[must_use]
+    pub fn with_neural_model(mut self, model: Option<LazyDemosaicer>) -> Self {
+        self.neural = model;
         self
+    }
+
+    /// The model of [`Self::with_neural_model`], loaded or not.
+    #[must_use]
+    pub const fn neural_model(&self) -> Option<&LazyDemosaicer> {
+        self.neural.as_ref()
     }
 
     /// Run the plugin edits of recipes with `plugins`. Without them, plugin edits are kept in
@@ -105,16 +117,18 @@ impl CpuPipeline {
         &self.assets.luts
     }
 
-    /// The neural demosaic model, when one is loaded.
+    /// The neural demosaic model, if there is one that loads. The first call loads it, so ask only
+    /// for a photo that needs it.
     #[must_use]
     pub fn neural(&self) -> Option<&NeuralDemosaicer> {
-        self.neural.as_deref()
+        self.neural.as_ref()?.get().ok()
     }
 
-    /// Identity of the loaded neural model, for cache keys over its results.
+    /// Identity of the neural model, for cache keys over its results. Loads it like
+    /// [`Self::neural`].
     #[must_use]
     pub fn neural_model_id(&self) -> Option<ModelId> {
-        self.neural.as_ref().map(|neural| neural.model_id())
+        self.neural().map(NeuralDemosaicer::model_id)
     }
 
     /// The shared optics service, when this processor has one.

@@ -4,7 +4,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher as _;
 use std::path::{Path, PathBuf};
 
-use rohditor_core::{FileNameTemplate, NamingError};
+use rohditor_core::{FileNameTemplate, NamingError, sanitize_component};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -59,6 +59,12 @@ impl PublishTarget {
         template: &str,
     ) -> Result<Self, PublishTargetError> {
         Self::checked(self.id.clone(), folder, preset, template)
+    }
+
+    /// The folder to propose for `album`: one of its own in the main folder for published albums.
+    #[must_use]
+    pub fn proposed_folder(main: &Path, album: &str) -> PathBuf {
+        main.join(sanitize_component(album))
     }
 
     fn checked(

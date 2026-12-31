@@ -59,7 +59,7 @@ impl ComparedDevelopment {
         sink: &EventSink<WorkerEvent>,
     ) -> ComparedRoute {
         let options = job.options;
-        let route = neural.route_compared(job, &self.cache);
+        let route = neural.route_compared(pipeline, job, &self.cache);
         if matches!(route, ComparedRoute::Running) {
             // A finished pass is only kept for the photo that the cache holds.
             let keys = PreviewCacheKeys::new_for_pipeline(

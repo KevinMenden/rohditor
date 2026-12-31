@@ -29,6 +29,9 @@ public final class ViewedPhoto: Identifiable {
   private var source: (any OpenPhotoProtocol)?
   private var loadError: String?
 
+  /// The LUT that the last change, a paste, had to leave out.
+  private var leftOutLut: String?
+
   /// Whether the other version was asked for and is not open yet.
   private var isSwitching = false
 
@@ -60,6 +63,9 @@ public final class ViewedPhoto: Identifiable {
 
   /// Whether one of the versions can be chosen: only when the one on disk is on the screen.
   public var canChooseVersion: Bool { !isSwitching && renderer.isCurrent && error == nil }
+
+  /// Whether the edit changes how the photo looks, so that there is something to copy.
+  public var canCopyEdit: Bool { edit != nil && source?.hasLook() == true }
 
   // MARK: - Loading
 
@@ -156,6 +162,7 @@ public final class ViewedPhoto: Identifiable {
   private func show(_ source: any OpenPhotoProtocol) {
     self.source = source
     loadError = nil
+    leftOutLut = nil
     updateEdit()
     updateNotices()
     renderer.show(source)
@@ -170,7 +177,8 @@ public final class ViewedPhoto: Identifiable {
     notices = ViewerNotice.all(
       of: photo,
       lock: source.editLock(),
-      missingLut: source.missingLut()
+      missingLut: source.missingLut(),
+      leftOutLut: leftOutLut
     )
   }
 
@@ -201,13 +209,40 @@ public final class ViewedPhoto: Identifiable {
     change { $0.redo() }
   }
 
+  func copyEdit() -> CopiedEdit? {
+    canCopyEdit ? source?.copyEdit() : nil
+  }
+
+  /// Give the photo the look of `copied`, as one undo step.
+  public func paste(_ copied: CopiedEdit) async {
+    guard let source, edit != nil else { return }
+    // Already now, so that a sync that is looked at meanwhile does not replace the photo.
+    revision += 1
+    // It may read a LUT.
+    let leftOutLut = await RustQueue.run { source.paste(edit: copied) }
+    // Another edit came just before. That one stays.
+    guard source === self.source else { return }
+    changed(source, leftOutLut: leftOutLut)
+  }
+
   /// Make a change and show it. It is saved unless more follows.
   private func change(isDragging: Bool = false, _ change: (any OpenPhotoProtocol) -> Void) {
     guard let source, edit != nil else { return }
     change(source)
+    changed(source, isDragging: isDragging)
+  }
+
+  private func changed(
+    _ source: any OpenPhotoProtocol,
+    isDragging: Bool = false,
+    leftOutLut: String? = nil
+  ) {
     revision += 1
     self.isDragging = isDragging
+    self.leftOutLut = leftOutLut
     updateEdit()
+    // A paste or its undo changes the LUT.
+    if !isDragging { updateNotices() }
     renderer.editChanged(isDragging: isDragging)
     if !isDragging { writer.write { try source.save() } }
   }

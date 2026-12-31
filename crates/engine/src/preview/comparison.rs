@@ -471,6 +471,13 @@ impl ComparisonPreview {
         current
     }
 
+    /// Another neural model develops the photo from now on, or none does any more. Clears the
+    /// last request so the next follow renders again with the new model.
+    pub fn neural_model_changed(&mut self) {
+        self.request = None;
+        self.failure = None;
+    }
+
     /// The worker stopped: nothing is in flight any more.
     pub fn worker_stopped(&mut self) {
         self.preview.status = None;

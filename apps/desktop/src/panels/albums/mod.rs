@@ -1,21 +1,23 @@
 //! Left dock: the albums, with their photos listed below them while expanded.
 
 mod commands;
+mod publish;
 mod row;
 
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, IntoElement, KeyBinding, Modifiers, MouseButton,
-    Pixels, Point, Render, Role, ScrollStrategy, UniformListScrollHandle, Window, actions, div,
-    prelude::*, uniform_list,
+    Action, App, Context, FocusHandle, IntoElement, KeyBinding, Modifiers, MouseButton, Pixels,
+    Point, Render, Role, ScrollStrategy, UniformListScrollHandle, Window, actions, div, prelude::*,
+    uniform_list,
 };
 use rohditor_engine::albums::AlbumTreeRow;
 use rohditor_engine::catalog::folder_tree::TreeNavigation;
 use rohditor_sidecar::PhotoId;
 
 pub use commands::AlbumCommands;
+pub use publish::EXPORT_RUNNING;
+use publish::PublishCounts;
 
 use crate::actions::{ExportPhotos, NewAlbum};
-use crate::session::Session;
 use crate::theme::{SMALL_FONT_SIZE, theme};
 use crate::ui::button::button;
 use crate::ui::keys::{Confirm, SelectNext, SelectPrevious};
@@ -38,7 +40,8 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct AlbumsPanel {
     commands: AlbumCommands,
-    session: Entity<Session>,
+    /// What is known about the linked albums.
+    publish: PublishCounts,
     /// The open photo, which stands out.
     open: Option<PhotoId>,
     focus: FocusHandle,
@@ -46,10 +49,17 @@ pub struct AlbumsPanel {
 }
 
 impl AlbumsPanel {
-    pub fn new(commands: AlbumCommands, session: Entity<Session>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&commands.library, |_, _, cx| cx.notify())
-            .detach();
-        cx.observe(&session, |panel, session, cx| {
+    pub fn new(commands: AlbumCommands, cx: &mut Context<Self>) -> Self {
+        cx.observe(&commands.library, |panel, _, cx| {
+            panel.count_shown_album(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe(&commands.session, |panel, _, ended, cx| {
+            panel.publish_ended(ended, cx);
+        })
+        .detach();
+        cx.observe(&commands.session, |panel, session, cx| {
             let open = session
                 .read(cx)
                 .document()
@@ -62,7 +72,7 @@ impl AlbumsPanel {
         .detach();
         Self {
             commands,
-            session,
+            publish: PublishCounts::default(),
             open: None,
             focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
@@ -87,7 +97,8 @@ impl AlbumsPanel {
             library.click_album_photo(album, &photo, modifiers, cx)
         });
         if open {
-            self.session
+            self.commands
+                .session
                 .update(cx, |session, cx| session.open_photo(photo, cx));
         }
     }
@@ -128,35 +139,38 @@ impl AlbumsPanel {
     }
 
     fn show_album_menu(
-        &self,
+        &mut self,
         album: &str,
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.count_unpublished(album, cx);
         let entry = |label, run: fn(&AlbumCommands, String, &mut Window, &mut App)| {
             let (commands, album) = (self.commands.clone(), album.to_owned());
             MenuEntry::new(label, move |window, cx| {
                 run(&commands, album.clone(), window, cx);
             })
         };
-        let photos = self
-            .commands
-            .library
-            .read(cx)
-            .albums()
-            .iter()
-            .find(|candidate| candidate.name() == album)
+        let found = self.commands.library.read(cx).album(album);
+        let photos = found
             .map(|album| album.photos().to_vec())
             .unwrap_or_default();
+        let linked = found.is_some_and(|album| album.publish_target().is_some());
         let export = MenuEntry::new("Export Photos…", move |window, cx| {
             window.dispatch_action(ExportPhotos(photos.clone()).boxed_clone(), cx);
         });
-        let entries = vec![
-            export,
+        let mut entries = vec![export];
+        if linked {
+            entries.push(entry("Publish", AlbumCommands::publish));
+            entries.push(entry("Publish Settings…", AlbumCommands::publish_settings));
+        } else {
+            entries.push(entry("Publish…", AlbumCommands::publish));
+        }
+        entries.extend([
             entry("Rename…", AlbumCommands::rename).key(Some("F2".into())),
             entry("Delete…", AlbumCommands::delete).key(Some("Delete".into())),
-        ];
+        ]);
         self.commands.overlays.update(cx, |overlays, cx| {
             overlays.show_menu(at, entries, window, cx);
         });

@@ -12,6 +12,7 @@ struct RohditorApp: App {
         .environment(model.backgroundSync)
         .environment(model.thumbnails)
         .environment(model.writer)
+        .environment(model.clipboard)
         .environment(model.speed)
         // Beside photos nothing has a color. The main action of a page asks for the accent.
         .tint(Look.text)

@@ -26,6 +26,7 @@ rohditor-neural = { path = "../neural", default-features = false }
 rohditor-raw = { path = "../raw" }
 rohditor-retouch = { path = "../retouch" }
 thiserror.workspace = true
+tracing.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]

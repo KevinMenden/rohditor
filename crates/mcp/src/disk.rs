@@ -18,6 +18,7 @@ use rohditor_engine::camera_look::fit_missing_look;
 use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::luts::LutStore;
 use rohditor_engine::mask_inference::MaskModelProvider;
+use rohditor_engine::models::ActiveDemosaicModel;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 use rohditor_sidecar::{PhotoId, SidecarError, load_marks, load_recipe, save_recipe};
@@ -35,6 +36,8 @@ use crate::roots::{Roots, copy_exists};
 pub(crate) struct DiskStore {
     decoder: Arc<dyn RawDecoder>,
     pipeline: CpuPipeline,
+    /// The neural model of a live frontend, which may change; without it, that of `pipeline`.
+    demosaic_model: Option<ActiveDemosaicModel>,
     /// The configuration directory whose `luts` folder holds the installed LUTs.
     config_directory: Option<PathBuf>,
     /// Render options of the host, shared with a live frontend so settings changes apply to the
@@ -99,6 +102,7 @@ impl DiskStore {
         Self {
             decoder,
             pipeline,
+            demosaic_model: None,
             config_directory: None,
             render_options: Arc::new(Mutex::new(render_options)),
             developing: Mutex::new(()),
@@ -138,21 +142,28 @@ impl DiskStore {
         self
     }
 
-    pub(crate) fn render_options(&self) -> RenderOptions {
-        *lock(&self.render_options)
+    /// Share the neural model with a live frontend, so another choice applies to subsequent calls.
+    pub(crate) fn with_demosaic_model(mut self, model: ActiveDemosaicModel) -> Self {
+        self.demosaic_model = Some(model);
+        self
     }
 
-    /// The render options that develop `recipe`: with its own demosaic, if it names one.
-    fn options_for(&self, recipe: &EditRecipe) -> RenderOptions {
-        self.pipeline.options_for(recipe, self.render_options())
+    pub(crate) fn render_options(&self) -> RenderOptions {
+        *lock(&self.render_options)
     }
 
     pub(crate) fn decoder(&self) -> &Arc<dyn RawDecoder> {
         &self.decoder
     }
 
-    pub(crate) fn pipeline(&self) -> &CpuPipeline {
-        &self.pipeline
+    /// The pipeline with the neural model that is active now. Take it once per photo, so that all
+    /// of it is developed with one model.
+    pub(crate) fn pipeline(&self) -> CpuPipeline {
+        let pipeline = self.pipeline.clone();
+        match &self.demosaic_model {
+            Some(model) => pipeline.with_neural_model(model.current()),
+            None => pipeline,
+        }
     }
 
     pub(crate) const fn camera_look_cache(&self) -> Option<&CameraLookCache> {
@@ -303,12 +314,12 @@ impl DiskStore {
         );
         checkpoint(cancel)?;
         let recipe = &recipe;
+        let pipeline = self.pipeline().with_luts(self.luts(recipe));
         let options = PreviewOptions {
-            render: self.options_for(recipe),
+            render: pipeline.options_for(recipe, self.render_options()),
             max_long_edge,
         };
         let develop_failed = pipeline_error("could not develop", path);
-        let pipeline = self.pipeline.clone().with_luts(self.luts(recipe));
         let PreviewVariant::Mask { layer } = variant else {
             let rendered =
                 (pipeline.render_preview(frame, recipe, options)).map_err(develop_failed)?;
@@ -368,14 +379,10 @@ impl DiskStore {
         cancel: &CancellationToken,
     ) -> Result<RasterMask, HostError> {
         let proxy = self.with_frame(id, frame, recipe_override, cancel, |frame, recipe| {
-            mask_proxy(
-                &self.pipeline,
-                frame,
-                recipe,
-                self.options_for(recipe),
-                cancel,
-            )
-            .map_err(pipeline_error("could not render the proxy of", id.path()))
+            let pipeline = self.pipeline();
+            let options = pipeline.options_for(recipe, self.render_options());
+            mask_proxy(&pipeline, frame, recipe, options, cancel)
+                .map_err(pipeline_error("could not render the proxy of", id.path()))
         })?;
         // The model runs outside the develop lock: previews need not wait for it.
         checkpoint(cancel)?;
@@ -393,11 +400,12 @@ impl DiskStore {
         cancel: &CancellationToken,
     ) -> Result<Option<WhiteBalance>, HostError> {
         let estimate = |frame: &RawFrame, recipe: &EditRecipe| {
+            let pipeline = self.pipeline();
             let options = PreviewOptions {
-                render: self.options_for(recipe),
+                render: pipeline.options_for(recipe, self.render_options()),
                 ..PreviewOptions::default()
             };
-            let reconstructed = (self.pipeline)
+            let reconstructed = pipeline
                 .prepare_preview_reconstruction(frame, recipe, options, cancel)
                 .map_err(pipeline_error("could not develop", id.path()))?;
             Ok(auto_white_balance(
@@ -419,7 +427,7 @@ impl DiskStore {
     ) -> Result<Option<EditRecipe>, HostError> {
         let meter = ToneMeter {
             decoder: Arc::clone(&self.decoder),
-            pipeline: self.pipeline.clone(),
+            pipeline: self.pipeline(),
             render_options: self.render_options(),
             camera_look_cache: self.camera_look_cache.clone(),
         };

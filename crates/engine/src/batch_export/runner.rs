@@ -238,6 +238,8 @@ impl BatchRunner {
         self.check_format()?;
 
         progress(BatchStage::Decoding);
+        // The render's log lines do not name the photo, and the one before may still be encoding.
+        tracing::info!(file = %source.path().display(), "developing batch photo");
         let mut session = (self.decoder.open(source.path()))
             .map_err(|error| Stop::failed("could not decode the RAW", error))?;
         let frame =

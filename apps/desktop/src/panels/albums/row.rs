@@ -80,6 +80,7 @@ impl AlbumsPanel {
                 if shown { theme.accent } else { theme.muted },
             ))
             .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+            .children(self.publish_mark(&label, cx))
             .child(
                 div()
                     .flex_none()

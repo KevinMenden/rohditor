@@ -88,6 +88,18 @@ public final class PhotoViewer {
     }
   }
 
+  /// Give the open photo the look of `edit`.
+  public func paste(_ edit: CopiedEdit) async {
+    await open.paste(edit)
+    reportChanges()
+  }
+
+  /// Undo the last change of the open photo.
+  public func undo() {
+    open.undo()
+    reportChanges()
+  }
+
   /// Let the library and the sync know of the changes since the last time, once they are saved.
   public func reportChanges() {
     guard writer.takeNews() else { return }

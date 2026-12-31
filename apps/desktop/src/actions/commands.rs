@@ -139,6 +139,7 @@ fn library_commands() -> Vec<Command> {
             None,
             RemoveFromAlbum,
         ),
+        command("album: publish the shown album", None, PublishAlbum),
     ]
 }
 

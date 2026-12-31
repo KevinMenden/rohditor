@@ -15,16 +15,16 @@ use crate::actions::{
     ExportSelection, FlipCrop, FlipHorizontal, FlipVertical, FocusAdjustments, FocusPhoto,
     ImportCameraProfile, ImportLightroomPresets, ImportLuts, KeystoneGuides, LockCrop, MergePhotos,
     MoveCursor, NewAgentThread, NewAlbum, NewSnapshot, NextPhoto, OpenFile, OpenFolder,
-    OpenSettings, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, Quit,
-    RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RemoveLut, RescanIndex, ResetAdjustments,
-    ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset, SearchAdjustments,
-    SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic, SetHdrHeadroom,
-    SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums, ShowEditor,
-    ShowFiles, ShowGallery, SortPhotos, StraightenLine, SwitchComparedPhoto, SyncSettings,
-    TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleBlackAndWhite, ToggleClipping,
-    ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles, ToggleFilmstrip,
-    ToggleHdrHeadroom, ToggleLinkedZoom, Undo, UseComparedDemosaic, WriteSmartPreviews,
-    WriteSmartPreviewsOf, ZoomToFit,
+    OpenSettings, PasteSettings, PickMixerColor, PickWhiteBalance, PreviousPhoto, PublishAlbum,
+    Quit, RebuildIndex, Redo, RefreshFolders, RemoveFromAlbum, RemoveLut, RescanIndex,
+    ResetAdjustments, ResetCrop, ResetSection, RotateLeft, RotateRight, Save, SavePreset,
+    SearchAdjustments, SearchLibrary, SelectAllPhotos, SetColorTheme, SetCropAspect, SetDemosaic,
+    SetHdrHeadroom, SetHighlightMethod, SetLensProfile, SetRendering, SetWhiteBalance, ShowAlbums,
+    ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine, SwitchComparedPhoto,
+    SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleBlackAndWhite,
+    ToggleClipping, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
+    ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo, UseComparedDemosaic,
+    WriteSmartPreviews, WriteSmartPreviewsOf, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::controls::FocusControls as _;
@@ -102,6 +102,9 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, _: &RemoveFromAlbum, _, cx| {
                 this.album_commands.remove_selected(cx);
+            }))
+            .on_action(cx.listener(|this, _: &PublishAlbum, window, cx| {
+                this.album_commands.publish_shown(window, cx);
             }))
     }
 

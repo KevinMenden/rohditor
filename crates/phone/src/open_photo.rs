@@ -4,8 +4,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use rohditor_core::{
-    CancellationToken, OutputPolicy, PipelineError, before_recipe, render_from_smart_preview,
-    smart_preview_dimensions, unedited_recipe,
+    CancellationToken, LutSet, OutputPolicy, PipelineError, before_recipe,
+    render_from_smart_preview, smart_preview_dimensions, unedited_recipe,
 };
 use rohditor_edit::EditRecipe;
 use rohditor_image::{DisplayRgbImage, ImageError, allocate_zeroed_u8};
@@ -15,11 +15,11 @@ use rohditor_smartpreview::{
     smart_preview_path,
 };
 
-use crate::adjustments;
 use crate::api::{Adjustment, EditLock, EditState, RenderedPhoto};
+use crate::copied_edit::{self, CopiedEdit};
 use crate::edit_history::EditHistory;
 use crate::library::{StoredEdit, stored_edit};
-use crate::lut::PhotoLut;
+use crate::{adjustments, lut};
 
 /// Why a photo cannot be shown.
 #[derive(Debug, thiserror::Error)]
@@ -45,8 +45,8 @@ pub struct OpenPhoto {
     /// What a reset goes back to. Only the settings the phone can change matter.
     defaults: EditRecipe,
     edit_lock: Option<EditLock>,
-    /// The phone cannot change the LUT, so this stays the one of the edit.
-    lut: PhotoLut,
+    /// The LUTs of the edit and of those pasted over it, as far as they are here.
+    luts: Mutex<LutSet>,
     history: Mutex<EditHistory>,
     /// The edit in the sidecar, as this photo last read or wrote it. Held while writing, so that a later save never ends up below an
     /// earlier one.
@@ -66,7 +66,7 @@ impl OpenPhoto {
             defaults: adjustments::defaults(&preview.metadata().camera, &recipe),
             preview,
             edit_lock: lock,
-            lut: PhotoLut::load(id, &recipe),
+            luts: Mutex::new(lut::add(LutSet::default(), id, &recipe)),
             saved: Mutex::new(recipe.clone()),
             history: Mutex::new(EditHistory::new(recipe)),
             // A smart preview is at most 2560 pixels long.
@@ -88,7 +88,14 @@ impl OpenPhoto {
         metadata != *self.preview.metadata()
             || stored.recipe != *saved
             || stored.lock != self.edit_lock
-            || (self.lut.missing.is_some() && PhotoLut::load(&self.id, &saved).missing.is_none())
+            || self.has_lut_arrived(&saved)
+    }
+
+    /// Whether the LUT of `recipe` is here now, but not in this photo yet.
+    fn has_lut_arrived(&self, recipe: &EditRecipe) -> bool {
+        let is_missing = |luts: &LutSet| lut::missing(luts, recipe).is_some();
+        is_missing(&locked(&self.luts))
+            && !is_missing(&lut::add(LutSet::default(), &self.id, recipe))
     }
 
     /// Returns whether they were deleted, which needs that this edit is still the one on disk.
@@ -124,12 +131,14 @@ impl OpenPhoto {
         recipe: &EditRecipe,
         long_edge: u32,
     ) -> Result<DisplayRgbImage<u8>, PhotoError> {
+        // A copy of the references to them, to not hold the lock.
+        let luts = locked(&self.luts).clone();
         Ok(render_from_smart_preview(
             &self.preview,
             recipe,
             long_edge as usize,
             OutputPolicy::default(),
-            &self.lut.set,
+            &luts,
             &CancellationToken::new(),
         )?)
     }
@@ -146,8 +155,28 @@ impl OpenPhoto {
         self.edit_lock
     }
 
-    pub(crate) fn missing_lut_name(&self) -> Option<&str> {
-        self.lut.missing.as_deref()
+    pub(crate) fn missing_lut_name(&self) -> Option<String> {
+        let history = locked(&self.history);
+        lut::missing(&locked(&self.luts), history.recipe()).map(str::to_owned)
+    }
+
+    pub(crate) fn has_own_look(&self) -> bool {
+        copied_edit::has_look(locked(&self.history).recipe(), &self.defaults)
+    }
+
+    pub(crate) fn copied_edit(&self) -> CopiedEdit {
+        CopiedEdit::of(locked(&self.history).recipe(), &self.defaults)
+    }
+
+    /// Give the photo the look of `edit` as one undo step, and return the name of the LUT that had to be
+    /// left out.
+    pub(crate) fn paste_edit(&self, edit: &CopiedEdit) -> Option<String> {
+        // Read without the lock, because it may take long.
+        let luts = edit.add_lut(locked(&self.luts).clone(), &self.id);
+        // Before the edit that needs it.
+        locked(&self.luts).clone_from(&luts);
+        self.change(|history, _| history.set(edit.paste_onto(history.recipe(), &luts)));
+        edit.left_out_lut(&luts)
     }
 
     pub(crate) fn current_edit_state(&self) -> EditState {
@@ -449,7 +478,7 @@ mod tests {
         };
         save_recipe(&id, &recipe).expect("save");
         let without = OpenPhoto::load(&id).expect("open");
-        assert_eq!(without.missing_lut_name(), Some("Night"));
+        assert_eq!(without.missing_lut_name().as_deref(), Some("Night"));
         assert!(mean(&without.render_rgba(100).expect("render")) > 64.0);
 
         let file = shared_lut_path(folder.path(), &look.content_hash);

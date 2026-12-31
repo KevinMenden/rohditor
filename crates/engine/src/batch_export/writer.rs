@@ -69,7 +69,13 @@ impl WriteContext<'_, '_> {
             {
                 (guard.before_replacing(index, destination)).map_err(Stop::Failed)?;
             }
+            let encode_started = Instant::now();
             let report = self.encode(&photo)?;
+            tracing::info!(
+                file = %destination.display(),
+                encode_ms = encode_started.elapsed().as_millis(),
+                "batch photo encoded"
+            );
             if let Some(guard) = self.guard {
                 (guard.written(index, destination)).map_err(Stop::Failed)?;
             }

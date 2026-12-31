@@ -193,11 +193,10 @@ impl ExportDialog {
             .items_center()
             .gap_2()
             .child(text_field(&batch.folder, "batch-folder"))
-            .child(button(
-                "choose-folder",
-                "Choose…",
-                cx.listener(|this, _, _, cx| this.choose_folder(cx)),
-            ));
+            .child(button("choose-folder", "Choose…", {
+                let input = batch.folder.clone();
+                move |_, _, cx| choose_folder(input.clone(), cx)
+            }));
         let example = match batch.read(cx) {
             Ok(naming) => naming
                 .example(&batch.first, &self.options.extension())
@@ -219,40 +218,10 @@ impl ExportDialog {
                     "File name",
                     text_field(&batch.template, "batch-template"),
                 ))
-                .child(row(
-                    "",
-                    div()
-                        .text_size(SMALL_FONT_SIZE)
-                        .text_color(theme.faint)
-                        .child("{name} {seq} {seq:4} {date} {camera}"),
-                ))
+                .child(row("", naming_tokens()))
                 .child(row("Example", example.test_id("batch-example")))
                 .child(row("If it exists", collision)),
         )
-    }
-
-    /// Let the user pick the destination folder in the system's dialog.
-    fn choose_folder(&mut self, cx: &mut Context<Self>) {
-        let Some(folder) = self.batch.as_ref().map(|batch| batch.folder.clone()) else {
-            return;
-        };
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: None,
-        });
-        cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(paths))) = chosen.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                // The dialog may have been closed meanwhile.
-                folder.update(cx, |input, cx| {
-                    input.set_text(path.display().to_string(), cx);
-                });
-            }
-        })
-        .detach();
     }
 
     /// Start the batch, or say what is wrong. `options` are the checked export options.
@@ -276,8 +245,37 @@ impl ExportDialog {
     }
 }
 
+/// Let the user pick a folder in the system's dialog, and put its path into `input`.
+pub fn choose_folder(input: Entity<TextInput>, cx: &mut App) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: None,
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(Ok(Some(paths))) = chosen.await
+            && let Some(path) = paths.into_iter().next()
+        {
+            // The dialog may have been closed meanwhile.
+            input.update(cx, |input, cx| {
+                input.set_text(path.display().to_string(), cx);
+            });
+        }
+    })
+    .detach();
+}
+
+/// What a file name template can hold besides text, for below its field.
+pub fn naming_tokens() -> impl IntoElement {
+    div()
+        .text_size(SMALL_FONT_SIZE)
+        .text_color(theme().faint)
+        .child("{name} {seq} {seq:4} {date} {camera}")
+}
+
 /// A text input as wide as the dialog allows.
-fn text_field(input: &Entity<TextInput>, id: &'static str) -> impl IntoElement + use<> {
+pub fn text_field(input: &Entity<TextInput>, id: &'static str) -> impl IntoElement + use<> {
     div()
         .test_id(id)
         .flex()

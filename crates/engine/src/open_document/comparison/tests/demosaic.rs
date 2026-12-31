@@ -395,3 +395,69 @@ fn an_edit_that_waits_for_its_own_pass_says_what_it_is_shown_with() {
     assert_eq!(document.neural_stand_in(&coordinator, options), Some(AMAZE));
     gate.open();
 }
+
+#[test]
+fn an_unloaded_model_is_loaded_in_the_background_before_showing_the_comparison() {
+    use crate::models::ActiveDemosaicModel;
+    use rohditor_neural::LazyDemosaicer;
+
+    let gate = Gate::default();
+    let load_gate = gate.clone();
+    let id = ModelId {
+        contract_version: 1,
+        sha256: [4; 32],
+    };
+    let lazy = LazyDemosaicer::new(move || {
+        Ok(Arc::new(NeuralDemosaicer::new(
+            Box::new(load_gate.clone()),
+            id,
+        )))
+    });
+    let active = ActiveDemosaicModel::new(true);
+    active.set(Some(lazy));
+    let coordinator =
+        RenderCoordinator::with_demosaic_model(crate::wake::noop(), active, Default::default())
+            .unwrap();
+    let mut document = edited(detailed_frame(), AMAZE);
+    compare(&mut document, NEURAL);
+    wait_for_pass(&mut document, &coordinator);
+
+    gate.open();
+    let shown = pixels(show(&mut document, &coordinator));
+    assert_eq!(shown, rendered(&document, NEURAL, false));
+    assert_eq!(algorithm(&document), DemosaicAlgorithm::Neural);
+}
+
+#[test]
+fn an_unloaded_model_that_fails_to_load_is_reported_on_the_other_side() {
+    use crate::models::ActiveDemosaicModel;
+    use rohditor_neural::LazyDemosaicer;
+
+    let active = ActiveDemosaicModel::new(true);
+    active.set(Some(LazyDemosaicer::new(|| Err("damaged".to_owned()))));
+    let coordinator =
+        RenderCoordinator::with_demosaic_model(crate::wake::noop(), active, Default::default())
+            .unwrap();
+    let mut document = edited(detailed_frame(), AMAZE);
+    compare(&mut document, NEURAL);
+    document.follow_comparison(&coordinator, PreviewOptions::default());
+
+    let deadline = Instant::now() + TIMEOUT;
+    while !matches!(
+        document.compared_demosaic_state(),
+        Some(ComparedDemosaic::Failed(_))
+    ) {
+        assert!(
+            Instant::now() < deadline,
+            "the load failure was not reported"
+        );
+        for event in coordinator.try_events() {
+            if let ComparisonEvent::Other(event) = document.comparison_worker_event(event) {
+                drop(document.worker_event(*event, &coordinator, RenderOptions::default()));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(document.error.is_none());
+    render_edit(&mut document, &coordinator);
+}

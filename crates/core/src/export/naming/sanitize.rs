@@ -16,7 +16,8 @@ const RESERVED_NAMES: [&str; 22] = [
 const FALLBACK_STEM: &str = "export";
 
 /// A file stem or folder name that is valid as a single path component.
-pub(super) fn sanitize_component(raw: &str) -> String {
+#[must_use]
+pub fn sanitize_component(raw: &str) -> String {
     let replaced: String = raw
         .chars()
         .map(|c| {

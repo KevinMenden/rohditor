@@ -116,6 +116,14 @@ impl OpenDocument {
         }
     }
 
+    /// Another neural model develops the photo from now on, or none does any more.
+    pub fn neural_model_changed(&mut self) {
+        self.preview.neural_model_changed();
+        if let Some(comparison) = &mut self.comparison {
+            comparison.neural_model_changed();
+        }
+    }
+
     /// Bring the other side up to date, rendering it when it changed: the before
     /// with the current edit, or the candidate once it is decoded. Cheap while it
     /// is unchanged, so call it after every preview operation of the edit.

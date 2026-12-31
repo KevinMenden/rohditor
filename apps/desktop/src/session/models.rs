@@ -2,8 +2,7 @@
 //!
 //! Models go into `<data directory>/models`, shared with the CLI. Rohditor's own Sky mask and upscale
 //! models can be downloaded from their pinned sources; nothing is downloaded unless the user asks.
-//! The render worker takes its demosaic model at startup, so installing, selecting, or removing a demosaic model takes effect
-//! after a restart.
+//! Another demosaic model is used from the next preview or export on.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -81,7 +80,8 @@ impl Session {
             let _ = this.update(cx, |session, cx| match installed {
                 Ok((model, listing)) => {
                     let name = model.name().to_owned();
-                    session.set_model_listing(listing);
+                    let demosaic = model.role == ModelRole::Demosaic;
+                    session.set_model_listing(listing, demosaic, cx);
                     // A mask model may have been replaced: load it afresh for the next mask.
                     session.masks.models_changed();
                     session.settings_file.model_install = Some(ModelInstall::Installed {
@@ -94,7 +94,7 @@ impl Session {
                 Err((error, listing)) => {
                     // Even a failed result can follow a committed replacement or an uncertain
                     // rollback. Refresh from disk instead of assuming the old files remain.
-                    session.set_model_listing(listing);
+                    session.set_model_listing(listing, error.changed, cx);
                     session.masks.models_changed();
                     session.settings_file.model_install =
                         if error.changed { None } else { previous };
@@ -154,7 +154,7 @@ impl Session {
     ) {
         let remains = listing.models.iter().any(|model| model.id == removed_id)
             || listing.broken.iter().any(|model| model.id == removed_id);
-        self.set_model_listing(listing);
+        self.set_model_listing(listing, false, cx);
         self.masks.models_changed();
         if !remains {
             if matches!(
@@ -259,7 +259,7 @@ impl Session {
             DownloadEvent::Progress(progress) => state.progress = progress,
             DownloadEvent::Done(result, listing) => {
                 self.settings_file.downloads.remove(&role);
-                self.set_model_listing(listing);
+                self.set_model_listing(listing, false, cx);
                 match result {
                     Ok(model) => self.finish_model_download(model, cx),
                     Err(DownloadError::Committed { model, error }) => {
