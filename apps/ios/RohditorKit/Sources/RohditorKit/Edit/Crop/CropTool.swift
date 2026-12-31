@@ -98,28 +98,24 @@ public final class CropTool {
 
   /// Move the frame by a step, for each `1` to the right or down.
   public func move(right: Double = 0, down: Double = 0) {
-    change { crop in
-      let step = (
-        x: right * Self.step * crop.canvas.width, y: down * Self.step * crop.canvas.height
-      )
-      return crop.rect.frame(in: crop.canvas).offsetBy(dx: step.x, dy: step.y)
-    }
+    guard let crop = photo.crop else { return }
+    let frame = crop.rect.frame(in: crop.canvas).offsetBy(
+      dx: right * Self.step * crop.canvas.width,
+      dy: down * Self.step * crop.canvas.height
+    )
+    photo.dragCrop(to: CropRect(frame, in: crop.canvas), moveTogether: false)
+    photo.finishDrag()
   }
 
   /// Make the frame larger or smaller by a step around its middle, or away from the edge of the photo.
   public func resize(larger: Bool) {
-    change(moveTogether: true) { crop in
-      let frame = crop.rect.frame(in: crop.canvas)
-      let scale = larger ? 1 + 2 * Self.step : 1 / (1 + 2 * Self.step)
-      let next = frame.scaled(by: scale, around: CGPoint(x: 0.5, y: 0.5)).moved(into: crop.canvas)
-      let shortest = 2 * Self.step * min(crop.canvas.width, crop.canvas.height)
-      return larger || min(next.width, next.height) >= shortest ? next : frame
-    }
-  }
-
-  private func change(moveTogether: Bool = false, _ change: (CropState) -> CGRect) {
     guard let crop = photo.crop else { return }
-    photo.dragCrop(to: CropRect(change(crop), in: crop.canvas), moveTogether: moveTogether)
-    photo.finishDrag()
+    let scale = larger ? 1 + 2 * Self.step : 1 / (1 + 2 * Self.step)
+    let frame = crop.rect.frame(in: crop.canvas)
+      .scaled(by: scale, around: CGPoint(x: 0.5, y: 0.5))
+      .moved(into: crop.canvas)
+    let shortest = 2 * Self.step * min(crop.canvas.width, crop.canvas.height)
+    guard larger || min(frame.width, frame.height) >= shortest else { return }
+    photo.setCrop(CropRect(frame, in: crop.canvas))
   }
 }

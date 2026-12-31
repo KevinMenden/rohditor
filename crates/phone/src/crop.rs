@@ -68,13 +68,26 @@ impl<'a> CropCanvas<'a> {
         self.with(crop)
     }
 
-    /// The crop at `target`, shrunk at the same aspect until it is inside the photo.
+    /// The crop at `target`, or as close to it as a crop of that size fits inside the photo. One that is
+    /// too large for that is shrunk at the same aspect.
     pub(crate) fn fitted(self, target: CropRect) -> GeometryAdjustments {
-        if target.is_valid() {
-            self.with(self.canvas.fit(target.into()))
-        } else {
-            self.geometry.clone()
+        if !target.is_valid() {
+            return self.geometry.clone();
         }
+        let target = NormalizedCropRect::from(target);
+        let half_width = (target.right - target.left) / 2.0;
+        let half_height = (target.bottom - target.top) / 2.0;
+        let centred = NormalizedCropRect {
+            left: 0.5 - half_width,
+            top: 0.5 - half_height,
+            right: 0.5 + half_width,
+            bottom: 0.5 + half_height,
+        };
+        self.with(if self.canvas.contains(centred, 0.0) {
+            self.canvas.furthest_fitting(centred, target)
+        } else {
+            self.canvas.fit(target)
+        })
     }
 
     /// All of the photo that fits, as without a crop of the user's own.
@@ -91,6 +104,13 @@ impl<'a> CropCanvas<'a> {
     }
 
     fn with(self, crop: NormalizedCropRect) -> GeometryAdjustments {
+        // Rounding must not put an edge outside the canvas, where no recipe may have it.
+        let crop = NormalizedCropRect {
+            left: crop.left.clamp(0.0, 1.0),
+            top: crop.top.clamp(0.0, 1.0),
+            right: crop.right.clamp(0.0, 1.0),
+            bottom: crop.bottom.clamp(0.0, 1.0),
+        };
         GeometryAdjustments {
             crop: (!crop.is_close_to(NormalizedCropRect::FULL_FRAME)).then_some(crop),
             ..self.geometry.clone()
@@ -190,6 +210,19 @@ mod tests {
             assert_eq!(dragged.straighten_degrees, 10.0);
         }
         assert!(inside(&canvas.fitted(rect(-0.5, 0.0, 1.5, 1.0))));
+    }
+
+    #[test]
+    fn a_crop_at_a_turned_edge_moves_inside_and_keeps_its_size() {
+        let geometry = GeometryAdjustments::default().straightened(SIZE, 5.0);
+        let canvas = CropCanvas::new(&geometry, SIZE);
+        // 180 by 120 pixels beyond the right edge of the turned photo.
+        let fitted = canvas.fitted(rect(0.7, 0.2, 1.0, 0.5));
+        let crop = fitted.crop.expect("a crop");
+        assert!(geometry.canvas(SIZE).contains(crop, 2e-9), "{crop:?}");
+        assert!((crop.right - crop.left - 0.3).abs() < 1e-9, "{crop:?}");
+        assert!((crop.bottom - crop.top - 0.3).abs() < 1e-9, "{crop:?}");
+        assert!(crop.right > 0.9, "no further than it has to: {crop:?}");
     }
 
     #[test]

@@ -552,7 +552,8 @@ impl OpenPhoto {
         });
     }
 
-    /// Crop to `rect`, or to a smaller one with the same aspect if that is not all inside the photo. Quick.
+    /// Crop to `rect`. If that is not all inside the photo, it is moved there, and shrunk at the same aspect if
+    /// it is too large. Quick.
     pub fn set_crop(&self, rect: CropRect) {
         self.change_crop(EditHistory::set, |canvas| canvas.fitted(rect));
     }

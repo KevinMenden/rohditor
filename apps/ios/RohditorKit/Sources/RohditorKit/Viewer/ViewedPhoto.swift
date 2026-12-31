@@ -203,7 +203,7 @@ public final class ViewedPhoto: Identifiable {
     change(isDragging: true) { $0.dragCrop(rect: rect, moveTogether: moveTogether) }
   }
 
-  /// Crop the photo to `rect`, or to less with the same aspect if that is not all inside the photo.
+  /// Crop the photo to `rect`, moved inside the photo, and with the same aspect only as large as that.
   func setCrop(_ rect: CropRect) {
     change { $0.setCrop(rect: rect) }
   }
