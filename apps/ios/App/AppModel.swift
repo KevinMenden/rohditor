@@ -10,6 +10,7 @@ struct AppModel {
   let backgroundSync: BackgroundSync
   let thumbnails: Thumbnails
   let writer = SidecarWriter()
+  let clipboard = EditClipboard()
   let speed = SpeedMeter()
 
   init() {

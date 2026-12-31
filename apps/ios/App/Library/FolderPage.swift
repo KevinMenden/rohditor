@@ -15,6 +15,7 @@ struct FolderPage: View {
   @Environment(OneDriveAccount.self) private var account
   @Environment(PhotoSync.self) private var sync
   @Environment(SidecarWriter.self) private var writer
+  @Environment(EditClipboard.self) private var clipboard
   @State private var reader: FolderReader
   @State private var isOneDriveOpen = false
 
@@ -56,6 +57,9 @@ struct FolderPage: View {
       }
     }
     .overlay { placeholder }
+    .safeAreaInset(edge: .bottom) {
+      if let job = clipboard.job { PasteCard(job: job) }
+    }
     .background(Look.page)
     .navigationTitle(title)
     .navigationSubtitle(selection == nil ? subtitle : "")
@@ -106,6 +110,20 @@ struct FolderPage: View {
         .disabled(selected.isEmpty)
       }
       ToolbarSpacer(.flexible, placement: .bottomBar)
+      ToolbarItem(placement: .bottomBar) {
+        Button("Paste Edit", systemImage: "doc.on.clipboard", action: pasteEdit)
+          .disabled(selected.isEmpty || !clipboard.canPaste)
+      }
+    }
+  }
+
+  /// Paste the copied edit to the selected photos, and end the selecting to show how they look.
+  private func pasteEdit() {
+    let photos = selected
+    selection = nil
+    Task {
+      await clipboard.paste(to: photos, sync: sync, writer: writer)
+      if let job = clipboard.job { AccessibilityNotification.Announcement(job.title).post() }
     }
   }
 

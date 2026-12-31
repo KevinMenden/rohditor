@@ -71,11 +71,7 @@ public final class ShareJob: Identifiable {
 
   /// Returns the file, and the name of the LUT that is not on the phone.
   private func write(_ photo: Photo, into folder: URL) async throws -> (URL, String?) {
-    if !photo.canOpen, let explanation = PhotoNotice(photo)?.explanation {
-      throw PhoneError.Failed(message: explanation)
-    }
-    // Another one may have had to make room for it, so this also gets back those that were here.
-    try await sync.fetchPreview(of: photo)
+    try await sync.requirePreview(of: photo)
     let (files, path) = (files, folder.path(percentEncoded: false))
     return try await RustQueue.run {
       let open = try files.open(photo)
@@ -86,29 +82,23 @@ public final class ShareJob: Identifiable {
 
 /// What came of preparing photos for another app.
 public struct PreparedPhotos: Equatable, Sendable {
-  public struct Problem: Hashable, Sendable {
-    public let photo: String
-    public let reason: String
-  }
-
   /// The JPEGs to share, in the order of the photos.
   public internal(set) var files: [URL] = []
 
   /// The photos that cannot be shared.
-  var leftOut: [Problem] = []
+  var leftOut: [PhotoProblem] = []
 
   /// The photos that are shared, but look different.
-  var withoutLut: [Problem] = []
+  var withoutLut: [PhotoProblem] = []
 
   /// What the user should know before the photos are shared.
-  public var problems: [Problem] { leftOut + withoutLut }
+  public var problems: [PhotoProblem] { leftOut + withoutLut }
 
   /// What the ``problems`` are, in a few words.
   public var title: String {
-    func photos(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count) photos" }
-    return leftOut.isEmpty
-      ? "\(photos(withoutLut.count)) will look different"
-      : "\(photos(leftOut.count)) can’t be shared"
+    leftOut.isEmpty
+      ? "\(photoCount(withoutLut.count)) will look different"
+      : "\(photoCount(leftOut.count)) can’t be shared"
   }
 
   /// The button that shares what there is.

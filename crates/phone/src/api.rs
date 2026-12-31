@@ -11,6 +11,7 @@ use rohditor_cloud::{ItemId, OneDrive};
 use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
+pub use crate::copied_edit::{CopiedEdit, PastedEdit};
 pub use crate::open_photo::OpenPhoto;
 use crate::thumbnail::KeptThumbnails;
 use crate::{cloud_folders, folder, library, share, thumbnail};
@@ -461,7 +462,7 @@ impl OpenPhoto {
     /// The name of the LUT of the edit if it is not on the phone. The photo is then shown without it.
     /// Quick.
     pub fn missing_lut(&self) -> Option<String> {
-        self.missing_lut_name().map(str::to_owned)
+        self.missing_lut_name()
     }
 
     /// Delete the other versions of the photo, of which the user knows `other_versions`. Nothing is
@@ -505,6 +506,22 @@ impl OpenPhoto {
         self.reset(&Adjustment::ALL);
     }
 
+    /// Whether the edit changes how the photo looks, so that there is something to copy. Quick.
+    pub fn has_look(&self) -> bool {
+        self.has_own_look()
+    }
+
+    /// Copy how the photo looks now, also if that is not saved yet. Quick.
+    pub fn copy_edit(&self) -> Arc<CopiedEdit> {
+        Arc::new(self.copied_edit())
+    }
+
+    /// Give the photo the look of `edit`, which is one undo step. Returns the name of its LUT if that is
+    /// not in the folder of this photo: it is left out then.
+    pub fn paste(&self, edit: &CopiedEdit) -> Option<String> {
+        self.paste_edit(edit)
+    }
+
     /// Quick.
     pub fn undo(&self) {
         self.change(|history, _| history.undo());
@@ -518,5 +535,32 @@ impl OpenPhoto {
     /// Write the edit to the photo's sidecar if it changed since it was last written.
     pub fn save(&self) -> Result<(), PhoneError> {
         self.write_sidecar().map_err(PhoneError::new)
+    }
+}
+
+/// Give a photo that is not open the look of `edit`, and save that. Its smart preview has to be here.
+#[cfg_attr(feature = "uniffi", uniffi::export)]
+pub fn paste_edit(
+    raw_file: String,
+    copy: Option<u32>,
+    edit: &CopiedEdit,
+) -> Result<Arc<PastedEdit>, PhoneError> {
+    PastedEdit::paste(library::photo_id(raw_file, copy), edit)
+        .map(Arc::new)
+        .map_err(PhoneError::new)
+}
+
+#[cfg_attr(feature = "uniffi", uniffi::export)]
+impl PastedEdit {
+    /// The name of the LUT of the copied edit if it is not in the folder of this photo, which then was
+    /// left out. Quick.
+    pub fn left_out_lut(&self) -> Option<String> {
+        self.left_out_lut_name().map(str::to_owned)
+    }
+
+    /// Put back the edit that the photo had before. Returns `false` and changes nothing if the photo was
+    /// edited since.
+    pub fn undo(&self) -> Result<bool, PhoneError> {
+        self.revert().map_err(PhoneError::new)
     }
 }
