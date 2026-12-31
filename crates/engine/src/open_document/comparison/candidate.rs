@@ -9,7 +9,7 @@ use rohditor_core::{OutputGeometry, PluginSet, PreviewOptions};
 
 use super::OpenDocument;
 use crate::coordinator::{JobKind, RenderCoordinator, WorkerEvent, WorkerImage};
-use crate::preview::{ComparisonPreview, PreviewSource};
+use crate::preview::{ComparisonPreview, DocumentPreview, PreviewSource};
 use crate::view::{CandidateFrame, SourceScaleFrame};
 
 impl OpenDocument {
@@ -103,10 +103,18 @@ impl OpenDocument {
 
     /// Where the candidate's source-scale frame is; `None` unless it is to be shown at Source 1:1.
     pub fn candidate_source_scale(&self) -> Option<SourceScaleFrame> {
-        let candidate = self.candidate.as_ref()?;
+        self.source_scale_like(&self.candidate.as_ref()?.preview)
+    }
+
+    /// Where the source-scale frame of the other side is when it is shown like `shown_like`;
+    /// `None` unless that is at Source 1:1.
+    pub(super) fn source_scale_like(
+        &self,
+        shown_like: &DocumentPreview,
+    ) -> Option<SourceScaleFrame> {
         let comparison = self.comparison.as_ref()?;
         let shown = comparison.preview().source;
-        candidate.preview.source_scale_requested.then(|| {
+        shown_like.source_scale_requested.then(|| {
             if comparison.source_scale_refused() {
                 SourceScaleFrame::Refused
             } else if shown.is_some_and(PreviewSource::is_source_scale) {
@@ -117,8 +125,8 @@ impl OpenDocument {
         })
     }
 
-    /// A render of the comparison failed. Returns whether it was the candidate's source-scale
-    /// frame: that is only a warning, and the candidate is shown fitted instead.
+    /// A render of the comparison failed. Returns whether it was a source-scale frame: that is
+    /// only a warning, and the other side is shown fitted instead.
     pub(super) fn source_scale_failed(&mut self, revision: Option<u64>, reason: &str) -> bool {
         let refused = self
             .comparison
@@ -126,7 +134,7 @@ impl OpenDocument {
             .is_some_and(|comparison| comparison.refuse_source_scale(revision));
         if refused {
             self.warning = Some(format!(
-                "The compared photo is shown softer at 1:1, from its fitted preview: {reason}"
+                "The other side is shown softer at 1:1, from its fitted preview: {reason}"
             ));
         }
         refused

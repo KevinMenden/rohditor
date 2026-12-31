@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    Action, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, IntoElement, Pixels,
-    Render, Role, ScrollHandle, SharedString, Window, div, prelude::*, px,
+    Action, AnyElement, App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable,
+    IntoElement, Pixels, Render, Role, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 
 use crate::actions::Command;
@@ -24,7 +24,8 @@ pub struct MenuEntry {
     key: Option<SharedString>,
     /// The current choice of a dropdown.
     checked: bool,
-    run: Run,
+    /// `None` for a heading, which cannot be chosen.
+    run: Option<Run>,
 }
 
 impl MenuEntry {
@@ -36,7 +37,17 @@ impl MenuEntry {
             label: label.into(),
             key: None,
             checked: false,
-            run: Rc::new(run),
+            run: Some(Rc::new(run)),
+        }
+    }
+
+    /// The name of the group of entries below it.
+    pub fn heading(label: impl Into<SharedString>) -> Self {
+        Self {
+            label: label.into(),
+            key: None,
+            checked: false,
+            run: None,
         }
     }
 
@@ -47,6 +58,12 @@ impl MenuEntry {
             window.dispatch_action(action.boxed_clone(), cx);
         });
         entry.key(command.key_label().map(Into::into))
+    }
+
+    /// With a shorter name than the command's, where the rest of the menu says what it is about.
+    pub fn labelled(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = label.into();
+        self
     }
 
     pub fn key(mut self, key: Option<SharedString>) -> Self {
@@ -96,15 +113,23 @@ impl Menu {
     }
 
     fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        let next = self.selected.map_or(0, |index| index + 1);
-        self.select(next % self.entries.len(), cx);
-        self.reveal_selected();
+        let count = self.entries.len();
+        let first = self.selected.map_or(0, |index| index + 1);
+        self.select_first((0..count).map(|step| (first + step) % count), cx);
     }
 
     fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
         let count = self.entries.len();
-        self.select((self.selected.unwrap_or(0) + count - 1) % count, cx);
-        self.reveal_selected();
+        let first = self.selected.unwrap_or(0) + count - 1;
+        self.select_first((0..count).map(|step| (first + count - step) % count), cx);
+    }
+
+    /// Select the first of `indices` that is no heading.
+    fn select_first(&mut self, mut indices: impl Iterator<Item = usize>, cx: &mut Context<Self>) {
+        if let Some(index) = indices.find(|index| self.entries[*index].run.is_some()) {
+            self.select(index, cx);
+            self.reveal_selected();
+        }
     }
 
     /// Not for the mouse, whose entries must not move under it.
@@ -116,14 +141,30 @@ impl Menu {
 
     /// Close first, so that the entry runs with the focus back where it was.
     fn run(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let run = Rc::clone(&self.entries[index].run);
+        let Some(run) = self.entries[index].run.clone() else {
+            return;
+        };
         cx.emit(DismissEvent);
         window.defer(cx, move |window, cx| run(window, cx));
     }
 
-    fn entry(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn heading(label: &SharedString) -> AnyElement {
+        div()
+            .px_2()
+            .pt_2()
+            .pb_1()
+            .text_size(SMALL_FONT_SIZE)
+            .text_color(theme().faint)
+            .child(label.clone())
+            .into_any_element()
+    }
+
+    fn entry(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = theme();
         let entry = &self.entries[index];
+        if entry.run.is_none() {
+            return Self::heading(&entry.label);
+        }
         let selected = self.selected == Some(index);
         div()
             .id(index)
@@ -154,6 +195,7 @@ impl Menu {
                 }
             }))
             .on_click(cx.listener(move |this, _, window, cx| this.run(index, window, cx)))
+            .into_any_element()
     }
 }
 

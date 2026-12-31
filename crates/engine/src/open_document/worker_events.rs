@@ -445,7 +445,7 @@ impl OpenDocument {
                 if self
                     .comparison
                     .as_mut()
-                    .is_some_and(|comparison| comparison.job_report(revision, None))
+                    .is_some_and(|comparison| comparison.render_failed(revision, &message))
                 {
                     self.warn_about_comparison(&message);
                 }

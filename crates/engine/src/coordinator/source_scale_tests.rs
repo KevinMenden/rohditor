@@ -82,6 +82,7 @@ impl Harness {
         let job = PreviewJob {
             ticket: PreviewTicket::edited(1, self.revision, self.revision),
             photo_id: 1,
+            development: Development::Edit,
             frame: Arc::clone(&self.frame),
             recipe: recipe.clone(),
             options: PreviewOptions::default(),

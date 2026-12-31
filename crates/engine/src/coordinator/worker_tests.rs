@@ -51,6 +51,7 @@ fn preview_queue_keeps_only_the_newest_revision_for_one_document() {
     let job = |document_id, revision| PreviewJob {
         ticket: PreviewTicket::edited(document_id, revision, revision),
         photo_id: document_id,
+        development: Development::Edit,
         frame: Arc::clone(&frame),
         recipe: EditRecipe::default(),
         options: PreviewOptions::default(),
@@ -88,6 +89,7 @@ fn a_newer_preview_cancels_the_active_revision() {
     let job = |revision| PreviewJob {
         ticket: PreviewTicket::edited(4, revision, revision),
         photo_id: 4,
+        development: Development::Edit,
         frame: Arc::clone(&frame),
         recipe: EditRecipe::default(),
         options: PreviewOptions::default(),
@@ -158,6 +160,7 @@ fn local_adjustment_edits_reuse_the_demosaiced_preview_base() {
         let job = PreviewJob {
             ticket: PreviewTicket::edited(11, revision, revision),
             photo_id: 11,
+            development: Development::Edit,
             frame: Arc::clone(&frame),
             recipe,
             options,
@@ -255,6 +258,7 @@ fn downstream_edits_reuse_the_demosaiced_preview_base() {
     let initial = PreviewJob {
         ticket: PreviewTicket::edited(9, 0, 0),
         photo_id: 9,
+        development: Development::Edit,
         frame: Arc::clone(&frame),
         recipe: initial_recipe.clone(),
         options,
@@ -279,6 +283,7 @@ fn downstream_edits_reuse_the_demosaiced_preview_base() {
     let adjusted = PreviewJob {
         ticket: PreviewTicket::edited(9, 1, 1),
         photo_id: 9,
+        development: Development::Edit,
         frame,
         recipe: {
             let mut recipe = initial_recipe;
@@ -365,6 +370,7 @@ fn downstream_edits_reuse_the_demosaiced_preview_base() {
     let white_balance_job = PreviewJob {
         ticket: PreviewTicket::edited(9, 2, 2),
         photo_id: 9,
+        development: Development::Edit,
         frame: Arc::clone(&adjusted.frame),
         recipe: white_balance_recipe,
         options,
@@ -422,6 +428,7 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
     let job = PreviewJob {
         ticket: PreviewTicket::edited(12, 3, 3),
         photo_id: 12,
+        development: Development::Edit,
         frame: Arc::new(fake_frame()),
         recipe: EditRecipe::default(),
         options,
@@ -474,6 +481,7 @@ fn gpu_preview_request_hands_a_resident_source_to_the_ui_without_cpu_display_con
         PreviewJob {
             ticket: source_ticket,
             photo_id: source_ticket.document_id,
+            development: Development::Edit,
             frame: Arc::new(fake_frame()),
             recipe: EditRecipe::default(),
             options,
@@ -691,6 +699,7 @@ fn source_scale_request_returns_full_crop_and_marks_one_to_one_diagnostics() {
     let job = PreviewJob {
         ticket: PreviewTicket::edited(13, 4, 4),
         photo_id: 13,
+        development: Development::Edit,
         frame: Arc::new(fake_frame()),
         recipe: EditRecipe::default(),
         options,
@@ -1299,6 +1308,7 @@ fn private_cached_cpu_preview_reports_bounded_memory_and_stage_skips() -> Result
     let initial = PreviewJob {
         ticket: PreviewTicket::edited(71, 0, 0),
         photo_id: 71,
+        development: Development::Edit,
         frame: Arc::clone(&frame),
         recipe: EditRecipe::default(),
         options,
@@ -1331,6 +1341,7 @@ fn private_cached_cpu_preview_reports_bounded_memory_and_stage_skips() -> Result
         let job = PreviewJob {
             ticket: PreviewTicket::edited(71, revision, revision),
             photo_id: 71,
+            development: Development::Edit,
             frame: Arc::clone(&frame),
             recipe,
             options,

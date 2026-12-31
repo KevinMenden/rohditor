@@ -41,7 +41,7 @@ use rohditor_raw::{RawFileInfo, RawFrame};
 pub use ai_masks::{AiMaskFailure, AiMaskStatus, AiMaskTarget};
 pub use camera_look::CameraLookState;
 pub use commands::CommandAnswer;
-pub use comparison::{BeforeBaseline, ComparisonEvent};
+pub use comparison::{BeforeBaseline, ComparedDemosaic, ComparisonEvent};
 pub use headroom_overlay::HeadroomUpdate;
 pub use lens::LensProfiles;
 pub use mask_tint::TintUpdate;

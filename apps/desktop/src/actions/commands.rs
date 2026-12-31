@@ -2,7 +2,7 @@
 
 use gpui::{Action, SharedString};
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
-use rohditor_edit::{AiMaskKind, LensProfileSelection, WhiteBalancePreset};
+use rohditor_edit::{AiMaskKind, DemosaicMethod, LensProfileSelection, WhiteBalancePreset};
 use rohditor_engine::catalog::library::LibrarySort;
 use rohditor_engine::open_document::BeforeBaseline;
 use rohditor_engine::tools::CropAspect;
@@ -57,6 +57,15 @@ fn command(
         context: KeyContext::Workspace,
         action: Box::new(action),
     }
+}
+
+/// Compare the edit with itself, developed with `method`.
+fn compare_demosaic(method: DemosaicMethod) -> Command {
+    command(
+        format!("view: compare with the {} demosaic", method.label()),
+        None,
+        CompareWith(BeforeBaseline::Demosaic(method)),
+    )
 }
 
 impl Command {
@@ -331,6 +340,15 @@ fn view_commands() -> Vec<Command> {
             "view: compare with the photo as opened",
             None,
             CompareWith(BeforeBaseline::AtOpen),
+        ),
+        compare_demosaic(DemosaicMethod::Amaze),
+        compare_demosaic(DemosaicMethod::Rcd),
+        compare_demosaic(DemosaicMethod::MalvarHeCutler),
+        compare_demosaic(DemosaicMethod::Neural),
+        command(
+            "view: use the compared demosaic method",
+            None,
+            UseComparedDemosaic,
         ),
         command("view: toggle files panel", Some("secondary-b"), ToggleFiles),
         command("view: files", None, ShowFiles),

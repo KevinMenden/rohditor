@@ -32,7 +32,7 @@ use gpui::{
 };
 
 use rohditor_demosaic::DemosaicAlgorithm;
-use rohditor_engine::open_document::file_name;
+use rohditor_engine::open_document::{BeforeBaseline, file_name};
 use rohditor_engine::tools::{MaskToolSession, ToolKind};
 
 use crate::actions::{
@@ -425,6 +425,21 @@ impl Workspace {
                 overlays.show_dialog(palette, window, cx);
             }
         });
+    }
+
+    /// Choose what the edit is compared with. A demosaic that the photo cannot use is refused with
+    /// a toast: the menu does not offer it, but the command palette does.
+    fn compare_with(&mut self, baseline: BeforeBaseline, cx: &mut Context<Self>) {
+        if let BeforeBaseline::Demosaic(method) = baseline
+            && let Some(text) = self.session.read(cx).demosaic_comparison_refusal(method)
+        {
+            self.overlays.update(cx, |overlays, cx| {
+                overlays.toast(ToastKind::Error, text, cx);
+            });
+            return;
+        }
+        self.session
+            .update(cx, |session, cx| session.compare_with(baseline, cx));
     }
 
     /// Use and save a demosaic algorithm. Neural without a model is refused with a toast,

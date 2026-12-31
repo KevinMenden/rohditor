@@ -111,6 +111,7 @@ actions!(
         ComparePhotos,
         SwitchComparedPhoto,
         ToggleLinkedZoom,
+        UseComparedDemosaic,
         ToggleFiles,
         ShowFiles,
         ShowAlbums,
@@ -180,7 +181,7 @@ pub struct SetCropAspect(pub CropAspect);
 #[action(namespace = rohditor, no_json)]
 pub struct ToggleComparison(pub ComparisonMode);
 
-/// Choose what the before of a comparison shows.
+/// Choose what the edit is compared with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct CompareWith(pub BeforeBaseline);

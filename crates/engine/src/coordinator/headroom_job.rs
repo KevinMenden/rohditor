@@ -18,7 +18,7 @@ use rohditor_image::RgbPrimaries;
 use rohditor_raw::RawFrame;
 
 use super::{
-    PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent,
+    Development, PreviewBackend, PreviewJob, PreviewResolution, WorkerEvent,
     preview_job::{cache_invariant, ensure_preview_base},
 };
 use crate::document::PreviewTicket;
@@ -184,6 +184,7 @@ fn render_from_cache(
     let preview_job = PreviewJob {
         ticket: job.ticket,
         photo_id: job.ticket.document_id,
+        development: Development::Edit,
         frame: Arc::clone(&job.frame),
         recipe: job.recipe.clone(),
         options: job.options,

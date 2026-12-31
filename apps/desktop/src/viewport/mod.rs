@@ -554,8 +554,7 @@ impl Render for Viewport {
                     marks_of,
                 ))
             }
-            None => comparison::marks(session.comparison(), session.before_baseline())
-                .filter(|_| !empty),
+            None => comparison::marks(session.comparison(), session).filter(|_| !empty),
         };
         let headroom_legend = (!empty
             && session.hdr_headroom_shown()

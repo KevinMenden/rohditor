@@ -9,7 +9,7 @@ is the best for every photo, and the differences are small: look for them in fin
 
 1. Open a photo and zoom to full size (<kbd>Ctrl</kbd>+<kbd>1</kbd>).
 2. In the [Develop panel](develop-panel.md), find **Demosaic** under **Detail**.
-3. Choose a **Method**, and compare fine patterns such as fabric, hair or leaves.
+3. Choose a **Method**, and look at fine patterns such as fabric, hair or leaves.
 
 | Method | Good for |
 | --- | --- |
@@ -18,6 +18,15 @@ is the best for every photo, and the differences are small: look for them in fin
 | **RCD** | Round shapes and thin lines, with fewer artifacts in noisy photos |
 | **Malvar-He-Cutler** | Speed |
 | **Neural** | High ISO: it removes noise at the same time |
+
+## Compare two methods
+
+1. Open the **Compare** menu at the bottom right and choose a method under **Demosaic**.
+2. In the same menu, choose a view such as **Compare split**.
+3. Zoom to full size. Each side is labelled with its method and has all your edits.
+4. To keep the other method, choose **Use this method** in the menu.
+
+The other side is developed separately, so it takes a moment to appear, and longer with **Neural**.
 
 ## Tips
 

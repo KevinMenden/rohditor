@@ -58,6 +58,7 @@ impl Lanes {
                 ..PreviewTicket::edited(DOCUMENT, 0, 0)
             },
             photo_id: DOCUMENT,
+            development: Development::Edit,
             frame: Arc::clone(&self.frame),
             recipe: recipe.clone(),
             options: self.options,

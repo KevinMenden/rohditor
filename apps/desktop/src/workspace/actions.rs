@@ -23,8 +23,8 @@ use crate::actions::{
     ShowEditor, ShowFiles, ShowGallery, SortPhotos, StraightenLine, SwitchComparedPhoto,
     SyncSettings, TargetTone, TargetToneSliders, ToggleAgentPanel, ToggleBlackAndWhite,
     ToggleClipping, ToggleComparison, ToggleDevelop, ToggleDiagnostics, ToggleFiles,
-    ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo, WriteSmartPreviews,
-    WriteSmartPreviewsOf, ZoomToFit,
+    ToggleFilmstrip, ToggleHdrHeadroom, ToggleLinkedZoom, Undo, UseComparedDemosaic,
+    WriteSmartPreviews, WriteSmartPreviewsOf, ZoomToFit,
 };
 use crate::library::Library;
 use crate::panels::controls::FocusControls as _;
@@ -289,6 +289,7 @@ impl Workspace {
         let root = on_session!(root, cx,
             ToggleClipping => |session, cx| session.toggle_clipping(cx),
             ToggleHdrHeadroom => |session, cx| session.toggle_hdr_headroom(cx),
+            UseComparedDemosaic => |session, cx| session.use_compared_demosaic(cx),
         );
         root.on_action(cx.listener(|this, _: &ZoomToFit, _, cx| {
             this.viewport.update(cx, Viewport::zoom_to_fit);
@@ -307,9 +308,7 @@ impl Workspace {
                 .update(cx, |session, cx| session.toggle_comparison(mode, cx));
         }))
         .on_action(cx.listener(|this, action: &CompareWith, _, cx| {
-            let baseline = action.0;
-            this.session
-                .update(cx, |session, cx| session.compare_with(baseline, cx));
+            this.compare_with(action.0, cx);
         }))
         .on_action(cx.listener(|this, _: &ComparePhotos, _, cx| this.toggle_photo_pair(cx)))
         .on_action(cx.listener(|this, _: &SwitchComparedPhoto, _, cx| {

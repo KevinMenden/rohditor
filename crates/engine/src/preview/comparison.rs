@@ -1,4 +1,5 @@
-//! The other side of a comparison: the edit's before, or a candidate photo.
+//! The other side of a comparison: the edit's before, the edit with another demosaic method, or a
+//! candidate photo.
 //!
 //! A [`ComparisonPreview`] is a second preview lane of a document
 //! ([`PreviewLane::Comparison`]) with its own tickets and revisions, so none of
@@ -13,11 +14,12 @@
 //! the worker's cache keeps a level set for each lane, so a before that shares the
 //! edit's sensor work finds it there and a render of the before never evicts the
 //! edit's levels. A candidate is another photo, which always takes the CPU worker
-//! and is cached separately.
+//! and is cached separately. So is the edit with another demosaic method, which needs a sensor
+//! development of its own.
 //!
-//! The before is always the fitted preview. A candidate follows Source 1:1 with a
-//! source-scale frame of its own, so that the sharpness of two photos can be
-//! compared; when that cannot be rendered it goes back to the fitted preview.
+//! The before is always the fitted preview. The others follow Source 1:1 with a
+//! source-scale frame of their own, so that the sharpness of two photos or demosaics can be
+//! compared; when that cannot be rendered they go back to the fitted preview.
 
 use std::sync::Arc;
 
@@ -31,7 +33,9 @@ use super::{
     CopyPoll, DocumentPreview, DocumentPreviewDiagnostics, PreviewRequest, PreviewRuntime,
     PreviewSource,
 };
-use crate::coordinator::{PreviewResolution, RenderCoordinator, WorkerPreviewDiagnostics};
+use crate::coordinator::{
+    DEVELOPING_NEURAL, Development, PreviewResolution, RenderCoordinator, WorkerPreviewDiagnostics,
+};
 use crate::document::{PreviewIntent, PreviewLane, PreviewTicket};
 
 /// Which processor renders the comparison.
@@ -42,15 +46,25 @@ pub enum ComparisonRoute {
     /// The GPU rendered it from the edit's resident source.
     Gpu,
     /// The CPU worker renders it. `reason` says why the edit's GPU source could not serve it;
-    /// `None` where there is none to share: for a candidate, or without a GPU.
+    /// `None` where there is none to share: for a candidate or another demosaic, or without a GPU.
     Cpu { reason: Option<String> },
+}
+
+/// What a comparison shows next to the edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OtherSide {
+    /// The before, which shares the edit's development.
+    Before,
+    /// The edit with another demosaic method.
+    Demosaic,
+    /// The photo with this document id.
+    Candidate(u64),
 }
 
 /// The frame a comparison shows next to the edit and the request behind it.
 pub struct ComparisonPreview {
     preview: DocumentPreview,
-    /// The photo the frame shows: the document's own (the before), or the candidate.
-    photo_id: u64,
+    side: OtherSide,
     /// What the shown or pending before frame was asked for. Its revision
     /// counts the comparison's own changes.
     request: Option<PreviewRequest>,
@@ -66,35 +80,55 @@ pub struct ComparisonPreview {
     /// The edit is being dragged and the before would change with it: the shown
     /// frame is kept (and reported as not current) until the drag ends.
     held_back: bool,
-    /// The candidate's source-scale frame could not be rendered: it is shown
+    /// The source-scale frame could not be rendered: the other side is shown
     /// fitted until Source 1:1 is left.
     source_scale_refused: bool,
+    /// Why the latest request could not be rendered.
+    failure: Option<String>,
 }
 
 impl ComparisonPreview {
     /// A comparison of `document_id` whose request revisions start at
     /// `first_revision`.
     pub fn new(document_id: u64, first_revision: u64) -> Self {
-        Self::of_candidate(document_id, document_id, first_revision)
+        Self::showing(document_id, OtherSide::Before, first_revision)
+    }
+
+    /// Like [`Self::new`], showing the edit with another demosaic method instead of its before.
+    /// The recipe of [`Self::update`] names the method.
+    pub fn of_demosaic(document_id: u64, first_revision: u64) -> Self {
+        Self::showing(document_id, OtherSide::Demosaic, first_revision)
     }
 
     /// Like [`Self::new`], showing the candidate photo `photo_id` next to the document
     /// instead of its before.
     pub fn of_candidate(document_id: u64, photo_id: u64, first_revision: u64) -> Self {
+        Self::showing(document_id, OtherSide::Candidate(photo_id), first_revision)
+    }
+
+    fn showing(document_id: u64, side: OtherSide, first_revision: u64) -> Self {
         Self {
             preview: DocumentPreview::for_lane(document_id, PreviewLane::Comparison),
-            photo_id,
+            side,
             request: None,
-            route: if photo_id == document_id {
-                ComparisonRoute::Awaiting
-            } else {
-                ComparisonRoute::Cpu { reason: None }
+            route: match side {
+                OtherSide::Before => ComparisonRoute::Awaiting,
+                OtherSide::Demosaic | OtherSide::Candidate(_) => {
+                    ComparisonRoute::Cpu { reason: None }
+                }
             },
             plugin_provenance: String::new(),
             first_revision,
             held_back: false,
             source_scale_refused: false,
+            failure: None,
         }
+    }
+
+    /// The revision that the requests of this comparison start at, which tells it apart from the
+    /// others of the document.
+    pub const fn first_revision(&self) -> u64 {
+        self.first_revision
     }
 
     /// The revision a following comparison of the document must start at.
@@ -111,11 +145,25 @@ impl ComparisonPreview {
         &self.route
     }
 
-    const fn shows_candidate(&self) -> bool {
-        self.photo_id != self.preview.document_id()
+    /// Whether it has a sensor development of its own, instead of the edit's.
+    const fn has_own_development(&self) -> bool {
+        !matches!(self.side, OtherSide::Before)
     }
 
-    /// Whether the candidate is shown fitted at Source 1:1 because its
+    /// Why the latest request could not be rendered, if it failed.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
+    /// Whether the latest request waits for the background neural pass.
+    pub fn awaits_neural(&self) -> bool {
+        self.preview
+            .status
+            .as_ref()
+            .is_some_and(|(_, detail)| detail == DEVELOPING_NEURAL)
+    }
+
+    /// Whether the other side is shown fitted at Source 1:1 because its
     /// source-scale frame could not be rendered.
     pub const fn source_scale_refused(&self) -> bool {
         self.source_scale_refused
@@ -133,7 +181,7 @@ impl ComparisonPreview {
     /// Whether to render at source scale when shown like `edited`. The before
     /// never is.
     const fn wants_source_scale(&self, edited: &DocumentPreview) -> bool {
-        self.shows_candidate() && edited.source_scale_requested && !self.source_scale_refused
+        self.has_own_development() && edited.source_scale_requested && !self.source_scale_refused
     }
 
     /// The comparison lane's preview state: its frame, source and status.
@@ -208,9 +256,9 @@ impl ComparisonPreview {
     }
 
     /// Show `recipe` as the before, presented like `edited` (with or without
-    /// the crop; a candidate also at source scale or fitted). Returns whether it
+    /// the crop; one with its own development also at source scale or fitted). Returns whether it
     /// must be rendered again: a new request was made, for [`Self::render_before`]
-    /// or, for a candidate, [`Self::queue`].
+    /// or, with its own development, [`Self::queue`].
     pub fn update(
         &mut self,
         edited: &DocumentPreview,
@@ -243,6 +291,7 @@ impl ComparisonPreview {
             .request_full_frame(edited.full_frame_requested());
         self.preview.source_scale_requested = self.wants_source_scale(edited);
         self.preview.neural_ready = edited.neural_ready;
+        self.failure = None;
         let revision = self.next_revision();
         self.plugin_provenance = plugins.cache_provenance(&recipe);
         self.request = Some(PreviewRequest {
@@ -356,10 +405,20 @@ impl ComparisonPreview {
             "comparison queued on the CPU worker"
         );
         let plugins = request.plugins.clone();
+        let photo_id = match self.side {
+            OtherSide::Before | OtherSide::Demosaic => ticket.document_id,
+            OtherSide::Candidate(photo_id) => photo_id,
+        };
+        let development = if self.has_own_development() {
+            Development::Compared(self.first_revision)
+        } else {
+            Development::Edit
+        };
         coordinator
             .comparison_preview(
                 ticket,
-                self.photo_id,
+                photo_id,
+                development,
                 frame,
                 request.recipe,
                 request.options,
@@ -399,7 +458,24 @@ impl ComparisonPreview {
         self.preview.diagnostics = Some(DocumentPreviewDiagnostics::cpu(diagnostics));
         self.preview.cpu_frame_installed(histogram, ticket.revision);
         self.preview.status = None;
+        self.failure = None;
         true
+    }
+
+    /// A render of the comparison failed for good. Returns whether it was the latest request.
+    pub fn render_failed(&mut self, revision: Option<u64>, reason: &str) -> bool {
+        let current = self.job_report(revision, None);
+        if current {
+            self.failure = Some(reason.to_owned());
+        }
+        current
+    }
+
+    /// Another neural model develops the photo from now on, or none does any more. Clears the
+    /// last request so the next follow renders again with the new model.
+    pub fn neural_model_changed(&mut self) {
+        self.request = None;
+        self.failure = None;
     }
 
     /// The worker stopped: nothing is in flight any more.

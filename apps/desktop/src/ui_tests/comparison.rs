@@ -1,7 +1,8 @@
 //! The before/after comparison: the toggle, the split and the before that follows the edit.
 
 use gpui::KeyDownEvent;
-use rohditor_engine::open_document::BeforeBaseline;
+use rohditor_edit::DemosaicMethod;
+use rohditor_engine::open_document::{BeforeBaseline, ComparedDemosaic, OpenDocument};
 use rohditor_engine::view::ComparisonMode;
 
 use super::*;
@@ -578,4 +579,82 @@ fn the_top_bottom_split_shows_the_before_above_the_edit() {
     harness.keys("y");
     assert_eq!(mode(&mut harness), None);
     assert!(no_before_left(&mut harness));
+}
+
+fn compared_demosaic(harness: &mut Harness) -> Option<ComparedDemosaic> {
+    harness.with_session(|session, _| session.document()?.compared_demosaic_state())
+}
+
+/// Choose `entry` in the comparison's menu.
+fn choose(harness: &mut Harness, entry: &str) {
+    harness.click("dropdown:compare");
+    harness.click(&format!("menu:{entry}"));
+}
+
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_edit_is_compared_with_other_demosaic_methods() {
+    let Some((first, _)) = scratch_photos("comparison-demosaic") else {
+        return;
+    };
+    let mut harness = Harness::with_neural_model(WINDOW);
+    harness.open(first);
+    harness.with_session(|session, cx| {
+        session.set_photo_demosaic(Some(DemosaicMethod::Amaze), cx);
+    });
+    harness.click("dropdown:compare");
+    harness.capture("comparison-demosaic-menu");
+    assert!(
+        harness.lookup("menu:AMaZE").is_none(),
+        "the edit's own method"
+    );
+    harness.click("menu:RCD");
+    let shown = |session: &Session| {
+        compared(session)
+            && session
+                .document()
+                .and_then(OpenDocument::compared_demosaic_state)
+                == Some(ComparedDemosaic::Shown)
+    };
+    for (mode, name) in [
+        (ComparisonMode::Before, "before"),
+        (ComparisonMode::Split, "split"),
+        (ComparisonMode::SplitTopBottom, "split-top-bottom"),
+        (ComparisonMode::SideBySide, "side-by-side"),
+    ] {
+        harness.with_session(|session, cx| session.toggle_comparison(mode, cx));
+        harness.wait_until("the other method", shown);
+        harness.find("comparison-label:Before");
+        harness.capture(&format!("comparison-demosaic-{name}"));
+    }
+    harness.keys("secondary-1");
+    harness.wait_until("both sides at 1:1", |session| {
+        shown(session)
+            && session.document().is_some_and(|document| {
+                document
+                    .preview
+                    .source
+                    .is_some_and(PreviewSource::is_source_scale)
+            })
+    });
+    harness.capture("comparison-demosaic-1to1");
+
+    // Another method takes the frame of the last one away until its own is there.
+    choose(&mut harness, "Neural");
+    assert_eq!(
+        compared_demosaic(&mut harness),
+        Some(ComparedDemosaic::Developing)
+    );
+    assert!(harness.with_session(|session, _| session.before_display().is_none()));
+    harness.capture("comparison-demosaic-developing");
+    harness.wait_until("the neural method", shown);
+    harness.capture("comparison-demosaic-neural");
+
+    let method = |harness: &mut Harness| {
+        harness.with_session(|session, _| session.document()?.edits.recipe().demosaic)
+    };
+    choose(&mut harness, "Use this method (Neural)");
+    assert_eq!(method(&mut harness), Some(DemosaicMethod::Neural));
+    harness.keys("secondary-z");
+    assert_eq!(method(&mut harness), Some(DemosaicMethod::Amaze));
 }

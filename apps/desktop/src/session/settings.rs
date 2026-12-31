@@ -236,7 +236,7 @@ impl Session {
             files_changed,
         );
         if changed && let Some(document) = &mut self.document {
-            document.preview.neural_model_changed();
+            document.neural_model_changed();
         }
         changed
     }

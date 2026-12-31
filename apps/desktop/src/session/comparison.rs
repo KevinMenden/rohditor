@@ -8,6 +8,7 @@
 //! always side by side, and ends when either photo is left.
 
 use gpui::Context;
+use rohditor_edit::DemosaicMethod;
 use rohditor_engine::coordinator::WorkerEvent;
 use rohditor_engine::open_document::{BeforeBaseline, ComparisonEvent, OpenDocument};
 use rohditor_engine::view::{
@@ -151,13 +152,13 @@ impl Session {
         self.display.before()
     }
 
-    /// What the before shows, for its label; `None` unless comparing.
+    /// What the edit is compared with, for the label; `None` unless comparing.
     pub fn before_baseline(&self) -> Option<BeforeBaseline> {
         let document = self.document.as_ref()?;
         document.is_comparing().then(|| document.before_baseline())
     }
 
-    /// What the before shows when comparing, also while not comparing.
+    /// What the edit is compared with, also while not comparing.
     pub const fn compared_with(&self) -> BeforeBaseline {
         self.compared_with
     }
@@ -171,11 +172,67 @@ impl Session {
             .as_mut()
             .filter(|document| document.is_comparing())
         {
-            document.set_before_baseline(baseline);
+            document.set_before_baseline(&self.renderer.coordinator, baseline);
             self.renderer.follow_comparison(document, &mut self.display);
         }
         // The GPU may have rendered it already.
         self.tick(cx);
+    }
+
+    /// The methods that the edit can be compared with: those that can develop the open photo but
+    /// do not now. Neural only with a loaded model.
+    pub fn other_demosaics(&self) -> Vec<DemosaicMethod> {
+        let (coordinator, options) = (&self.renderer.coordinator, self.settings().render_options());
+        self.document.as_ref().map_or_else(Vec::new, |document| {
+            let current = document.demosaic_method(coordinator, options);
+            DemosaicMethod::ALL
+                .into_iter()
+                .filter(|method| Some(*method) != current)
+                .filter(|method| document.can_compare_demosaic(coordinator, options, *method))
+                .collect()
+        })
+    }
+
+    /// Why the edit cannot be compared with `method`, to tell the user who chose it.
+    pub fn demosaic_comparison_refusal(&self, method: DemosaicMethod) -> Option<String> {
+        if method == DemosaicMethod::Neural
+            && let Some(refusal) = self.neural_refusal()
+        {
+            return Some(refusal);
+        }
+        let options = self.settings().render_options();
+        let document = self.document.as_ref()?;
+        let usable = document.can_compare_demosaic(&self.renderer.coordinator, options, method);
+        (!usable && document.frame.is_some()).then(|| {
+            "This photo is already demosaiced, so there is no method to choose.".to_owned()
+        })
+    }
+
+    /// The method that is compared with the edit's, unless the edit uses it already.
+    pub fn usable_demosaic(&self) -> Option<DemosaicMethod> {
+        let document = self.document.as_ref()?;
+        let current =
+            document.demosaic_method(&self.renderer.coordinator, self.settings().render_options());
+        document
+            .compared_demosaic()
+            .filter(|method| Some(*method) != current)
+    }
+
+    /// Develop the photo with the method it is compared with, as one undo step. The comparison
+    /// goes on, so that undo shows both methods again.
+    pub fn use_compared_demosaic(&mut self, cx: &mut Context<Self>) {
+        if let Some(method) = self.usable_demosaic() {
+            self.set_photo_demosaic(Some(method), cx);
+        }
+    }
+
+    /// The method that develops the edit, and the one shown in its place while its neural pass has
+    /// not finished.
+    pub fn edit_demosaic(&self) -> Option<(DemosaicMethod, Option<DemosaicMethod>)> {
+        let (coordinator, options) = (&self.renderer.coordinator, self.settings().render_options());
+        let document = self.document.as_ref()?;
+        let method = document.demosaic_method(coordinator, options)?;
+        Some((method, document.neural_stand_in(coordinator, options)))
     }
 
     /// Show `mode`, or stop comparing when it is shown already. The zoom stays as it is: the

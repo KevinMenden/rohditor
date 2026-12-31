@@ -143,6 +143,10 @@ impl Renderer {
         );
         if let Some(comparison) = document.comparison() {
             display.sync_before(comparison.preview());
+            // Another demosaic was chosen: the frame of the last one must not stay under its name.
+            if comparison.preview().source.is_none() {
+                display.clear_before();
+            }
         }
     }
 
