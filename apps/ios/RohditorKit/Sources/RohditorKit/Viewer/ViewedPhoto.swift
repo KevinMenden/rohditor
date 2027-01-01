@@ -268,8 +268,8 @@ public final class ViewedPhoto: Identifiable {
     // A paste or its undo changes the LUT.
     if !isDragging { updateNotices() }
     // All of the photo looks the same whatever its crop is, but not whatever its color mode is.
-    let lookChanged = edit?.adjustments != before?.adjustments ||
-      edit?.blackAndWhite != before?.blackAndWhite
+    let lookChanged =
+      edit?.adjustments != before?.adjustments || edit?.blackAndWhite != before?.blackAndWhite
     if !renderer.showsUncropped || before == nil || lookChanged {
       renderer.editChanged(isDragging: isDragging)
     }
