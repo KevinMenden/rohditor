@@ -193,8 +193,17 @@ mod tests {
         assert_ne!(edited, first);
         assert!(!first.exists(), "the new one takes its place");
 
+        recipe.color.black_and_white.enabled = true;
+        save_recipe(&id, &recipe).expect("black and white");
+        let monochrome = cached(&id, long_edge, &cache).expect("black and white");
+        assert_ne!(monochrome, edited);
+        assert!(!edited.exists());
+
         fs::write(shared_lut_path(folder.path(), &"0a".repeat(32)), "").expect("its LUT arrives");
-        assert_ne!(cached(&id, long_edge, &cache).expect("with LUT"), edited);
+        assert_ne!(
+            cached(&id, long_edge, &cache).expect("with LUT"),
+            monochrome
+        );
     }
 
     #[test]

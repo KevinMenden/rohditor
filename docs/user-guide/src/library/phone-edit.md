@@ -23,8 +23,10 @@ They do the same as in the [Develop panel](../editing/develop-panel.md).
 
 - On an iPhone you can also [crop the photo](phone-crop.md).
 - The ring around a button shows how far you moved it from its starting value.
-- Double-tap the dial to reset one of them. **Reset All** resets everything in the table. It is under
-  the round arrow on an iPhone, and under the three dots on Android.
+- Double-tap the dial to reset one of them. **Reset All** resets the visible adjustments in the table.
+  It is under the round arrow on an iPhone, and under the three dots on Android.
+- On an iPhone, **Black and White** turns [black and white mode](../editing/black-and-white.md) on and
+  off. Saturation and Vibrance are hidden while it is on; their values and the mixer stay as they are.
 - The arrows at the top undo and redo.
 - Everything else you did on the computer stays as it is, such as masks and the shape of the
   vignette.

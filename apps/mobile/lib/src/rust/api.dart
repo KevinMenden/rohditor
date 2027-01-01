@@ -222,18 +222,23 @@ enum EditLock { newerVersion, unreadable }
 
 class EditState {
   final List<AdjustmentState> adjustments;
+  final bool blackAndWhite;
   final bool canUndo;
   final bool canRedo;
 
   const EditState({
     required this.adjustments,
+    required this.blackAndWhite,
     required this.canUndo,
     required this.canRedo,
   });
 
   @override
   int get hashCode =>
-      adjustments.hashCode ^ canUndo.hashCode ^ canRedo.hashCode;
+      adjustments.hashCode ^
+      blackAndWhite.hashCode ^
+      canUndo.hashCode ^
+      canRedo.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -241,6 +246,7 @@ class EditState {
       other is EditState &&
           runtimeType == other.runtimeType &&
           adjustments == other.adjustments &&
+          blackAndWhite == other.blackAndWhite &&
           canUndo == other.canUndo &&
           canRedo == other.canRedo;
 }

@@ -1431,12 +1431,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditState dco_decode_edit_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return EditState(
       adjustments: dco_decode_list_adjustment_state(arr[0]),
-      canUndo: dco_decode_bool(arr[1]),
-      canRedo: dco_decode_bool(arr[2]),
+      blackAndWhite: dco_decode_bool(arr[1]),
+      canUndo: dco_decode_bool(arr[2]),
+      canRedo: dco_decode_bool(arr[3]),
     );
   }
 
@@ -1909,10 +1910,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EditState sse_decode_edit_state(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_adjustments = sse_decode_list_adjustment_state(deserializer);
+    var var_blackAndWhite = sse_decode_bool(deserializer);
     var var_canUndo = sse_decode_bool(deserializer);
     var var_canRedo = sse_decode_bool(deserializer);
     return EditState(
       adjustments: var_adjustments,
+      blackAndWhite: var_blackAndWhite,
       canUndo: var_canUndo,
       canRedo: var_canRedo,
     );
@@ -2635,6 +2638,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_edit_state(EditState self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_adjustment_state(self.adjustments, serializer);
+    sse_encode_bool(self.blackAndWhite, serializer);
     sse_encode_bool(self.canUndo, serializer);
     sse_encode_bool(self.canRedo, serializer);
   }

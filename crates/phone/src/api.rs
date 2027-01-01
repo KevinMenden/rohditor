@@ -128,6 +128,8 @@ pub struct AdjustmentState {
 pub struct EditState {
     /// In the order to show them.
     pub adjustments: Vec<AdjustmentState>,
+    /// Whether black and white mode replaces saturation and vibrance.
+    pub black_and_white: bool,
     pub can_undo: bool,
     pub can_redo: bool,
 }
@@ -537,6 +539,11 @@ impl OpenPhoto {
     /// Put all adjustments back. Edits that the phone has no controls for stay. Quick.
     pub fn reset_adjustments(&self) {
         self.reset(&Adjustment::ALL);
+    }
+
+    /// Turn black and white mode on or off as one undo step. Other color settings stay. Quick.
+    pub fn set_black_and_white(&self, enabled: bool) {
+        self.change_black_and_white(enabled);
     }
 
     /// What the crop controls show. Ask again after every change. Quick.

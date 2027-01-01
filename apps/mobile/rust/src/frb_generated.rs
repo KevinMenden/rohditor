@@ -1190,6 +1190,7 @@ const _: fn() = || {
     {
         let EditState = None::<crate::api::EditState>.unwrap();
         let _: Vec<crate::api::AdjustmentState> = EditState.adjustments;
+        let _: bool = EditState.black_and_white;
         let _: bool = EditState.can_undo;
         let _: bool = EditState.can_redo;
     }
@@ -1587,10 +1588,12 @@ impl SseDecode for crate::api::EditState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_adjustments = <Vec<crate::api::AdjustmentState>>::sse_decode(deserializer);
+        let mut var_blackAndWhite = <bool>::sse_decode(deserializer);
         let mut var_canUndo = <bool>::sse_decode(deserializer);
         let mut var_canRedo = <bool>::sse_decode(deserializer);
         return crate::api::EditState {
             adjustments: var_adjustments,
+            black_and_white: var_blackAndWhite,
             can_undo: var_canUndo,
             can_redo: var_canRedo,
         };
@@ -2193,6 +2196,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::EditState> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.0.adjustments.into_into_dart().into_dart(),
+            self.0.black_and_white.into_into_dart().into_dart(),
             self.0.can_undo.into_into_dart().into_dart(),
             self.0.can_redo.into_into_dart().into_dart(),
         ]
@@ -2597,6 +2601,7 @@ impl SseEncode for crate::api::EditState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::AdjustmentState>>::sse_encode(self.adjustments, serializer);
+        <bool>::sse_encode(self.black_and_white, serializer);
         <bool>::sse_encode(self.can_undo, serializer);
         <bool>::sse_encode(self.can_redo, serializer);
     }
@@ -3113,6 +3118,7 @@ mod io {
         fn cst_decode(self) -> crate::api::EditState {
             crate::api::EditState {
                 adjustments: self.adjustments.cst_decode(),
+                black_and_white: self.black_and_white.cst_decode(),
                 can_undo: self.can_undo.cst_decode(),
                 can_redo: self.can_redo.cst_decode(),
             }
@@ -3342,6 +3348,7 @@ mod io {
         fn new_with_null_ptr() -> Self {
             Self {
                 adjustments: core::ptr::null_mut(),
+                black_and_white: Default::default(),
                 can_undo: Default::default(),
                 can_redo: Default::default(),
             }
@@ -3931,6 +3938,7 @@ mod io {
     #[derive(Clone, Copy)]
     pub struct wire_cst_edit_state {
         adjustments: *mut wire_cst_list_adjustment_state,
+        black_and_white: bool,
         can_undo: bool,
         can_redo: bool,
     }
@@ -4200,14 +4208,15 @@ mod web {
                 .unwrap();
             assert_eq!(
                 self_.length(),
-                3,
-                "Expected 3 elements, got {}",
+                4,
+                "Expected 4 elements, got {}",
                 self_.length()
             );
             crate::api::EditState {
                 adjustments: self_.get(0).cst_decode(),
-                can_undo: self_.get(1).cst_decode(),
-                can_redo: self_.get(2).cst_decode(),
+                black_and_white: self_.get(1).cst_decode(),
+                can_undo: self_.get(2).cst_decode(),
+                can_redo: self_.get(3).cst_decode(),
             }
         }
     }

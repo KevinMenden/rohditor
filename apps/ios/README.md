@@ -30,6 +30,8 @@ Swift's `async` functions share.
 
 An adjustment is made in Rust, with its range and order. Swift only adds its name, symbol and number format,
 in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not compile without them.
+Black and white mode is changed in Rust too. Its state is in `EditState`, which also leaves out adjustments
+whose recipe section has no effect, such as Saturation and Vibrance in black and white mode.
 
 A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/` and `Crop/`, and a case of
 `EditTool`, which the bar at the bottom of `EditPage` chooses from. All tools change the same `ViewedPhoto`,
