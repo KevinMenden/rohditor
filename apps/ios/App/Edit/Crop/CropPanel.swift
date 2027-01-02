@@ -19,34 +19,39 @@ struct CropPanel: View {
         onReset: tool.resetStraighten
       )
       HStack(spacing: 0) {
-        Button(
-          "Rotate Counterclockwise",
-          systemImage: "rotate.left",
-          action: tool.rotateCounterclockwise
-        )
-        .frame(minWidth: 44, minHeight: 44)
-        Button(
+        button("Rotate Counterclockwise", "rotate.left", action: tool.rotateCounterclockwise)
+        button(
           "Mirror",
-          systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right",
+          "arrow.left.and.right.righttriangle.left.righttriangle.right",
           action: tool.mirror
         )
-        .frame(minWidth: 44, minHeight: 44)
         Spacer()
-        Button(
+        button(
           "Switch Between Landscape and Portrait",
-          systemImage: "rectangle.portrait.rotate",
+          "rectangle.portrait.rotate",
           action: tool.turn
         )
-        .frame(minWidth: 44, minHeight: 44)
         .disabled(!tool.aspect.canTurn)
-        Button("Reset Crop and Rotation", systemImage: "arrow.counterclockwise", action: tool.reset)
-          .frame(minWidth: 44, minHeight: 44)
+        button("Reset Crop and Rotation", "arrow.counterclockwise", action: tool.reset)
           .disabled(!crop.isChanged)
       }
       .labelStyle(.iconOnly)
       .opacity(isDragging ? 0 : 1)
       .overlay { numbers }
       .padding(.horizontal, Look.margin)
+    }
+  }
+
+  /// A finger can also tap it beside its small symbol.
+  private func button(
+    _ name: String,
+    _ symbol: String,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Label(name, systemImage: symbol)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(.rect)
     }
   }
 
