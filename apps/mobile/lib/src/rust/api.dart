@@ -9,7 +9,7 @@ import 'open_photo.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `fmt`, `from`
 
 String version() => RustLib.instance.api.crateApiVersion();
 
@@ -72,6 +72,8 @@ Future<CloudSync> prepareCloudSync({
 Future<OpenPhoto> openPhoto({required String rawFile, int? copy}) =>
     RustLib.instance.api.crateApiOpenPhoto(rawFile: rawFile, copy: copy);
 
+/// The adjustments that this app has controls for. Those that only the iPhone app has are not among them,
+/// so that a new one there changes nothing here.
 enum Adjustment {
   exposure,
   contrast,

@@ -16,6 +16,10 @@ struct AdjustPanel: View {
   @Environment(\.verticalSizeClass) private var height
   @State private var dragged: Adjustment?
 
+  /// Whether the Color section shows the color mixer in place of its other sliders.
+  @State private var opensMixer = false
+  @State private var mixerColor = MixerColor.red
+
   var body: some View {
     ZStack(alignment: .bottom) {
       // Every section is as high as the one with the most sliders, so that the photo keeps its size. Beside
@@ -39,6 +43,7 @@ struct AdjustPanel: View {
     HStack {
       switch section {
       case .light: autoButton
+      case .color where showsMixer: mixerBackButton
       case .color:
         Toggle(
           "Black and White",
@@ -78,20 +83,40 @@ struct AdjustPanel: View {
 
   private var sliders: some View {
     VStack(spacing: Self.spacing) {
+      if showsMixer {
+        MixerColorPicker(
+          changed: Set(mixer.filter(\.changed).compactMap(\.adjustment.mixerColor)),
+          color: $mixerColor
+        )
+      }
       ForEach(shown, id: \.adjustment, content: slider)
+      if !showsMixer, !mixer.isEmpty {
+        ColorMixerRow(isChanged: mixer.contains(where: \.changed)) { opensMixer = true }
+      }
     }
   }
 
   private var roomForAll: some View {
     VStack(spacing: Self.spacing) {
       Color.clear.frame(height: Self.headerHeight)
-      ForEach(Adjustment.allCases.filter { $0.section == .light }, id: \.self) { _ in
+      ForEach(adjustments.filter { $0.adjustment.section == .light }, id: \.adjustment) { _ in
         Color.clear.frame(height: AdjustmentSlider.height)
       }
     }
   }
 
-  private var shown: [AdjustmentState] { adjustments.filter { $0.adjustment.section == section } }
+  private var ofSection: [AdjustmentState] {
+    adjustments.filter { $0.adjustment.section == section }
+  }
+
+  /// Empty in the other sections, and in black and white mode.
+  private var mixer: [AdjustmentState] { ofSection.filter { $0.adjustment.mixerColor != nil } }
+
+  private var showsMixer: Bool { opensMixer && !mixer.isEmpty }
+
+  private var shown: [AdjustmentState] {
+    ofSection.filter { $0.adjustment.mixerColor == (showsMixer ? mixerColor : nil) }
+  }
 
   private func slider(_ state: AdjustmentState) -> some View {
     AdjustmentSlider(
@@ -118,10 +143,26 @@ struct AdjustPanel: View {
     .accessibilityHint("Sets Exposure, Highlights, Shadows and Blacks")
   }
 
+  private var mixerBackButton: some View {
+    Button {
+      opensMixer = false
+    } label: {
+      Label("Color Mixer", systemImage: "chevron.left")
+        .font(.subheadline)
+        .frame(minWidth: 44, minHeight: Self.headerHeight)
+        .contentShape(.rect)
+    }
+    .accessibilityLabel("Close Color Mixer")
+  }
+
   private var resetMenu: some View {
     Menu {
-      Button("Reset \(section.name)") { photo.reset(shown.map(\.adjustment)) }
-        .disabled(!shown.contains(where: \.changed))
+      if showsMixer {
+        resetButton(mixerColor.name, shown)
+        resetButton("Color Mixer", mixer)
+      } else {
+        resetButton(section.name, ofSection)
+      }
       Button("Reset All", role: .destructive, action: photo.resetAll)
     } label: {
       Label("Reset", systemImage: "arrow.counterclockwise")
@@ -130,5 +171,10 @@ struct AdjustPanel: View {
         .contentShape(.rect)
     }
     .disabled(!adjustments.contains(where: \.changed))
+  }
+
+  private func resetButton(_ name: String, _ states: [AdjustmentState]) -> some View {
+    Button("Reset \(name)") { photo.reset(states.map(\.adjustment)) }
+      .disabled(!states.contains(where: \.changed))
   }
 }

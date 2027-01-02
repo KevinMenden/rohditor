@@ -31,7 +31,7 @@ Swift's `async` functions share.
 An adjustment is made in Rust, with its range and order. Swift only adds its name, section and number format,
 in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not compile without them.
 Black and white mode is changed in Rust too. Its state is in `EditState`, which also leaves out adjustments
-whose recipe section has no effect, such as Saturation and Vibrance in black and white mode.
+whose recipe section has no effect, such as Saturation, Vibrance and the color mixer in black and white mode.
 
 The Auto button sets the light with `rohditor_core::auto_tone`, from a small render of the photo
 (`set_auto_tone` in `crates/phone/src/open_photo.rs`).
@@ -40,7 +40,8 @@ A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/` an
 `EditTool`, which the bar at the bottom of `EditPage` chooses from. All tools change the same `ViewedPhoto`,
 which has the undo steps and saves.
 
-The tool `Adjust/` has a place in that bar for each `AdjustmentSection`. An `AdjustmentSlider` looks like one of
+The tool `Adjust/` has a place in that bar for each `AdjustmentSection`. The color mixer (`ColorMixer.swift`)
+takes the place of the other color sliders while it is open, so that the photo keeps its size. An `AdjustmentSlider` looks like one of
 the desktop app. `App/Edit/Dial.swift` is for a value that needs a finer hand, such as the angle that
 straightens the photo. Both move with a `DialDrag`, which catches at the value that a reset gives.
 

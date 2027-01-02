@@ -105,6 +105,34 @@ pub enum Adjustment {
     Dehaze,
     /// Only the amount. Its other values stay as the edit has them.
     Vignette,
+    /// One setting of one color of the color mixer.
+    Mixer {
+        color: MixerColor,
+        setting: MixerSetting,
+    },
+}
+
+/// A color of the color mixer. It stands for all colors of the photo near it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum MixerColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Aqua,
+    Blue,
+    Purple,
+    Magenta,
+}
+
+/// What the color mixer changes about a color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum MixerSetting {
+    Hue,
+    Saturation,
+    Luminance,
 }
 
 /// The value of an adjustment, and the values it can have.
@@ -129,7 +157,7 @@ pub struct AdjustmentState {
 pub struct EditState {
     /// In the order to show them.
     pub adjustments: Vec<AdjustmentState>,
-    /// Whether black and white mode replaces saturation and vibrance.
+    /// Whether black and white mode replaces saturation, vibrance and the color mixer.
     pub black_and_white: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -545,7 +573,7 @@ impl OpenPhoto {
 
     /// Put all adjustments back. Edits that the phone has no controls for stay. Quick.
     pub fn reset_all_adjustments(&self) {
-        self.reset(&Adjustment::ALL);
+        self.reset(&Adjustment::all());
     }
 
     /// Set Exposure, Highlights, Shadows and Blacks to what suits the photo (**Auto tone**), as

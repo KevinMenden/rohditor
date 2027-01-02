@@ -353,7 +353,7 @@ mod tests {
     use rohditor_core::default_recipe;
     use rohditor_edit::{
         EdgeRefinement, LocalAdjustments, LocalSettings, LutLook, MaskLayer, NormalizedCropRect,
-        WhiteBalance,
+        Parameter, WhiteBalance,
     };
     use rohditor_lut::{content_hash, shared_lut_path};
     use rohditor_sidecar::marks::{ColorLabel, PhotoMarks, PickFlag};
@@ -430,7 +430,7 @@ mod tests {
 
         let photo = OpenPhoto::load(&id).expect("open");
         photo.drag(Adjustment::Exposure, 1.0);
-        photo.reset(&Adjustment::ALL);
+        photo.reset(&Adjustment::all());
         photo.drag(Adjustment::Exposure, 2.0);
         photo.write_sidecar().expect("save");
         let saved = load_recipe(&id).expect("load").expect("an edit");
@@ -517,7 +517,7 @@ mod tests {
             (Adjustment::Dehaze, 0.0625),
             (Adjustment::Vignette, -0.375),
         ];
-        assert_eq!(values.len(), Adjustment::ALL.len());
+        assert_eq!(values.len(), Adjustment::WITHOUT_MIXER.len());
         for (adjustment, value) in values {
             photo.drag(adjustment, value);
             photo.change(|history, _| history.finish_drag());
@@ -896,12 +896,12 @@ mod tests {
         assert!(!state(&photo, Adjustment::Exposure).changed);
         assert!(state(&photo, Adjustment::Contrast).changed);
 
-        for adjustment in Adjustment::ALL {
+        for adjustment in Adjustment::all() {
             photo.drag(adjustment, state(&photo, adjustment).maximum);
         }
         let sliders = photo.current_edit_state();
         assert!(sliders.adjustments.iter().all(|slider| slider.changed));
-        photo.reset(&Adjustment::ALL);
+        photo.reset(&Adjustment::all());
         let sliders = photo.current_edit_state();
         assert!(sliders.adjustments.iter().all(|slider| !slider.changed));
         photo.write_sidecar().expect("save");
@@ -962,6 +962,7 @@ mod tests {
         let mut initial = default_recipe(None);
         initial.color.saturation = 0.65;
         initial.color.vibrance = 0.35;
+        initial.color.hsl.channels[4].hue = 0.25;
         initial.color.black_and_white.enabled = true;
         initial.color.black_and_white.mixer[2] = -0.4;
         save_recipe(&id, &initial).expect("save");
@@ -969,16 +970,21 @@ mod tests {
 
         let edit_state = photo.current_edit_state();
         assert!(edit_state.black_and_white);
-        assert_eq!(edit_state.adjustments.len(), Adjustment::ALL.len() - 2);
+        // The mixer is hidden too.
+        assert_eq!(
+            edit_state.adjustments.len(),
+            Adjustment::WITHOUT_MIXER.len() - 2
+        );
         assert!(edit_state.adjustments.iter().all(|state| !matches!(
             state.adjustment,
             Adjustment::Saturation | Adjustment::Vibrance
         )));
 
-        photo.reset(&Adjustment::ALL);
+        photo.reset(&Adjustment::all());
         let reset = locked(&photo.history).recipe().clone();
         assert_eq!(reset.color.saturation, initial.color.saturation);
         assert_eq!(reset.color.vibrance, initial.color.vibrance);
+        assert_eq!(reset.color.hsl, initial.color.hsl);
         assert_eq!(reset.color.black_and_white, initial.color.black_and_white);
 
         photo.change_black_and_white(false);
@@ -1004,7 +1010,7 @@ mod tests {
         let id = PhotoId::original(folder.path().join("a.ARW"));
         write_smart_preview(&id);
         let mut recipe = default_recipe(None);
-        for adjustment in Adjustment::ALL {
+        for adjustment in Adjustment::WITHOUT_MIXER {
             // The blacks only change what is dark, and the whites what is bright.
             let is_dark = adjustment == Adjustment::Blacks;
             recipe.light.exposure_ev = if is_dark { -2.0 } else { 2.0 };
@@ -1016,6 +1022,35 @@ mod tests {
             // Without all the pixels in the message.
             assert!(after != before, "{adjustment:?}");
         }
+    }
+
+    #[test]
+    fn every_mixer_slider_changes_its_own_color_as_the_desktop_names_it() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let photo = OpenPhoto::load(&id).expect("open");
+        let before = photo.render_rgba(4000).expect("render").rgba;
+        let names: Vec<_> = Parameter::all()
+            .filter(|parameter| parameter.name().starts_with("color.hsl."))
+            .collect();
+        let mixer = Adjustment::all().split_off(Adjustment::WITHOUT_MIXER.len());
+        assert_eq!(mixer.len(), names.len());
+        for (index, (&adjustment, parameter)) in mixer.iter().zip(&names).enumerate() {
+            let Adjustment::Mixer { color, setting } = adjustment else {
+                panic!("{adjustment:?} is not of the mixer");
+            };
+            let name = format!("color.hsl.{color:?}.{setting:?}").to_lowercase();
+            assert_eq!(parameter.name(), name);
+            let value = (index + 1) as f64 / 32.0;
+            photo.drag(adjustment, value);
+            let recipe = locked(&photo.history).recipe().clone();
+            assert_eq!(f64::from(parameter.get(&recipe, &photo.defaults)), value);
+        }
+        assert!(photo.render_rgba(4000).expect("render").rgba != before);
+
+        photo.reset(&mixer);
+        assert!(photo.render_rgba(4000).expect("render").rgba == before);
     }
 
     #[test]
@@ -1121,7 +1156,7 @@ mod tests {
             assert_eq!(photo.lock_reason(), Some(lock));
             assert_eq!(state(&photo, Adjustment::Exposure).value, exposure);
             photo.drag(Adjustment::Exposure, 2.0);
-            photo.reset(&Adjustment::ALL);
+            photo.reset(&Adjustment::all());
             photo.reset_crop();
             photo.change_black_and_white(true);
             assert_eq!(state(&photo, Adjustment::Exposure).value, exposure);
