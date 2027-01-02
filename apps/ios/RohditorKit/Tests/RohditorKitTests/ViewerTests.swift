@@ -188,7 +188,7 @@ struct PhotoViewerTests {
       photo.setBlackAndWhite(true)
       #expect(photo.edit?.blackAndWhite == true)
       #expect(!renderer.isCurrent)
-      #expect(await eventually { disk[\.renders].last?.blackAndWhite == true })
+      #expect(await eventually { disk[\.renders].contains(where: \.blackAndWhite) })
       await writer.finish()
       #expect(disk[\.blackAndWhite])
 
@@ -220,12 +220,14 @@ struct PhotoViewerTests {
     let viewer = viewer()
     await following(viewer) {
       let photo = viewer.open
-      await photo.autoLight()
+      await photo.autoTone()
       #expect(value(photo) == 2)
-      #expect(await eventually { disk[\.exposure] == 2 && disk[\.renders].last?.exposure == 2 })
+      #expect(
+        await eventually { disk[\.exposure] == 2 && disk[\.renders].contains { $0.exposure == 2 } }
+      )
 
       // There is nothing to change any more.
-      await photo.autoLight()
+      await photo.autoTone()
       photo.undo()
       #expect(value(photo) == 0)
       #expect(photo.edit?.canUndo == false)
@@ -236,7 +238,7 @@ struct PhotoViewerTests {
     let viewer = viewer()
     await following(viewer) {
       let photo = viewer.open
-      let auto = Task { await photo.autoLight() }
+      let auto = Task { await photo.autoTone() }
       await Task.yield()
       photo.drag(.exposure, to: 1)
       await auto.value

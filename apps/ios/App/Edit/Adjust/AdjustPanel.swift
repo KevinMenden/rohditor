@@ -67,7 +67,7 @@ struct AdjustPanel: View {
 
   private var autoButton: some View {
     Button("Auto", systemImage: "wand.and.sparkles") {
-      Task { await photo.autoLight() }
+      Task { await photo.autoTone() }
     }
     .labelStyle(.iconOnly)
     .frame(minWidth: 44, minHeight: 44)

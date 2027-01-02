@@ -206,13 +206,13 @@ public final class ViewedPhoto: Identifiable {
   }
 
   /// Set the light to what suits the photo, as one undo step.
-  public func autoLight() async {
+  public func autoTone() async {
     guard let source, edit != nil else { return }
     // Already now, as for a paste.
     revision += 1
     do {
       // It renders the photo to measure it.
-      guard try await RustQueue.run({ try source.autoLight() }) else { return }
+      guard try await RustQueue.run({ try source.autoTone() }) else { return }
     } catch {
       Log.failure("setting the light", error)
       return

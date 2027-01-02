@@ -22,7 +22,7 @@ use crate::edit_history::EditHistory;
 use crate::library::{StoredEdit, stored_edit};
 use crate::{adjustments, lut};
 
-/// Size at which Auto measures the photo, the same as on the desktop.
+/// Size at which Auto tone measures the photo, the same as for presets on the desktop.
 const MEASURED_LONG_EDGE: u32 = 1024;
 
 /// Why a photo cannot be shown.
@@ -262,7 +262,10 @@ impl OpenPhoto {
     /// Set the light from a small render of the photo, as one undo step. Returns whether that changed the
     /// edit: not if there is nothing to measure, as in a black photo, or if the edit was changed while it
     /// was measured.
-    pub(crate) fn set_auto_light(&self) -> Result<bool, PhotoError> {
+    ///
+    /// The photo is measured as the phone shows it. An edit without a fitted **Camera look** has the typical
+    /// one here, while the desktop fits it first and may so come to other values.
+    pub(crate) fn set_auto_tone(&self) -> Result<bool, PhotoError> {
         if self.edit_lock.is_some() {
             return Ok(false);
         }
@@ -270,17 +273,20 @@ impl OpenPhoto {
         let luts = locked(&self.luts).clone();
         let image = self.render_recipe(&measured, MEASURED_LONG_EDGE)?;
         let toned = auto_tone(&measured, &Histogram::from_display_rgb8(&image), &luts);
-        let Some(toned) = toned.filter(|toned| *toned != measured) else {
-            return Ok(false);
-        };
+        Ok(toned.is_some_and(|toned| self.replace_edit(&measured, toned)))
+    }
+
+    /// Change the edit from `measured` to `next` as one undo step, unless it is another one by now. Returns
+    /// whether the edit changed.
+    fn replace_edit(&self, measured: &EditRecipe, next: EditRecipe) -> bool {
         let mut is_changed = false;
         self.change(|history, _| {
-            if *history.recipe() == measured {
-                history.set(toned);
+            if history.recipe() == measured && next != *measured {
+                history.set(next);
                 is_changed = true;
             }
         });
-        Ok(is_changed)
+        is_changed
     }
 
     /// Save the edit if it changed. An edit that somebody else wrote to the sidecar since, such as
@@ -588,7 +594,7 @@ mod tests {
         save_recipe(&id, &edit).expect("save");
         let photo = OpenPhoto::load(&id).expect("open");
 
-        assert!(photo.set_auto_light().expect("auto"));
+        assert!(photo.set_auto_tone().expect("auto"));
         let toned = locked(&photo.history).recipe().clone();
         assert!(toned.light.exposure_ev > -1.0, "{:?}", toned.light);
         // Nothing else.
@@ -599,11 +605,31 @@ mod tests {
         expected.light.blacks = toned.light.blacks;
         assert_eq!(toned, expected);
 
-        assert!(!photo.set_auto_light().expect("auto"));
+        assert!(!photo.set_auto_tone().expect("auto"));
         assert_eq!(*locked(&photo.history).recipe(), toned);
         photo.undo();
         assert_eq!(*locked(&photo.history).recipe(), edit);
         assert!(!photo.current_edit_state().can_undo, "one step");
+    }
+
+    #[test]
+    fn a_change_made_while_auto_measures_wins() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let photo = OpenPhoto::load(&id).expect("open");
+        let measured = locked(&photo.history).recipe().clone();
+        let mut toned = measured.clone();
+        toned.light.exposure_ev = 1.0;
+
+        photo.drag(Adjustment::Contrast, 0.5);
+        let dragged = locked(&photo.history).recipe().clone();
+        assert!(!photo.replace_edit(&measured, toned.clone()));
+        assert_eq!(*locked(&photo.history).recipe(), dragged);
+        photo.undo();
+        photo.undo();
+        assert!(photo.replace_edit(&measured, toned.clone()));
+        assert_eq!(*locked(&photo.history).recipe(), toned);
     }
 
     #[test]
@@ -623,7 +649,7 @@ mod tests {
         save_recipe(&id, &edit).expect("save");
         let photo = OpenPhoto::load(&id).expect("open");
 
-        assert!(!photo.set_auto_light().expect("auto"));
+        assert!(!photo.set_auto_tone().expect("auto"));
         assert_eq!(*locked(&photo.history).recipe(), edit);
         assert!(!photo.current_edit_state().can_undo);
     }
