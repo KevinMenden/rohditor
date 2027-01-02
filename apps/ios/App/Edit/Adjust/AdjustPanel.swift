@@ -2,8 +2,8 @@ import RohditorKit
 import RohditorPhone
 import SwiftUI
 
-/// The sliders of one adjustment section, below a row with what acts on more than one of them. While a slider is
-/// dragged, that row shows its value, which may be under the finger.
+/// The sliders of one adjustment section, below a row with what acts on more than one of them. While a slider
+/// is dragged, that row shows its value, which may be under the finger.
 struct AdjustPanel: View {
   private static let spacing = 4.0
   private static let headerHeight = 44.0
