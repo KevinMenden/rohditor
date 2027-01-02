@@ -66,11 +66,15 @@ struct AdjustPanel: View {
   }
 
   private var autoButton: some View {
-    Button("Auto", systemImage: "wand.and.sparkles") {
+    Button {
       Task { await photo.autoTone() }
+    } label: {
+      Label("Auto", systemImage: "wand.and.sparkles")
+        .labelStyle(.iconOnly)
+        // In the label, so that all of it can be tapped.
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(.rect)
     }
-    .labelStyle(.iconOnly)
-    .frame(minWidth: 44, minHeight: 44)
     .accessibilityHint("Sets Exposure, Highlights, Shadows and Blacks")
   }
 
