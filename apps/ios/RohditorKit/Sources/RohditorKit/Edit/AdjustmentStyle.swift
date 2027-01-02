@@ -20,15 +20,21 @@ extension Adjustment {
     case .clarity: "Clarity"
     case .dehaze: "Dehaze"
     case .vignette: "Vignette"
+    case .mixer(let color, let setting): "\(color.name) \(setting.name)"
     }
   }
 
   public var section: AdjustmentSection {
     switch self {
     case .exposure, .contrast, .highlights, .shadows, .whites, .blacks: .light
-    case .temperature, .tint, .saturation, .vibrance: .color
+    case .temperature, .tint, .saturation, .vibrance, .mixer: .color
     case .texture, .clarity, .dehaze, .vignette: .effects
     }
+  }
+
+  /// The color that a slider of the color mixer changes, or `nil` for another adjustment.
+  public var mixerColor: MixerColor? {
+    if case .mixer(let color, _) = self { color } else { nil }
   }
 
   var format: AdjustmentFormat {
@@ -36,8 +42,33 @@ extension Adjustment {
     case .exposure: .stops
     case .temperature: .kelvins
     case .contrast, .highlights, .shadows, .whites, .blacks, .tint, .saturation, .vibrance,
-      .texture, .clarity, .dehaze, .vignette:
+      .texture, .clarity, .dehaze, .vignette, .mixer:
       .percent
+    }
+  }
+}
+
+extension MixerColor {
+  public var name: String {
+    switch self {
+    case .red: "Red"
+    case .orange: "Orange"
+    case .yellow: "Yellow"
+    case .green: "Green"
+    case .aqua: "Aqua"
+    case .blue: "Blue"
+    case .purple: "Purple"
+    case .magenta: "Magenta"
+    }
+  }
+}
+
+extension MixerSetting {
+  var name: String {
+    switch self {
+    case .hue: "Hue"
+    case .saturation: "Saturation"
+    case .luminance: "Luminance"
     }
   }
 }

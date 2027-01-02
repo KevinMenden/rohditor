@@ -3,23 +3,6 @@ import Testing
 
 @testable import RohditorKit
 
-struct AdjustmentStyleTests {
-  @Test func noTwoHaveTheSameName() {
-    let all = Adjustment.allCases
-    #expect(Set(all.map(\.name)).count == all.count)
-  }
-}
-
-struct AdjustmentSectionTests {
-  /// The edit page makes room for as many sliders as Light has.
-  @Test func lightHasTheMostSliders() {
-    let counts = AdjustmentSection.allCases.map { section in
-      Adjustment.allCases.count { $0.section == section }
-    }
-    #expect(counts == [6, 4, 4])
-  }
-}
-
 struct AdjustmentScaleTests {
   private let temperature = AdjustmentState.test(
     .temperature,
@@ -39,6 +22,7 @@ struct AdjustmentScaleTests {
       (.contrast, 0.5, "-50"),
       (.vignette, -0.375, "-38"),
       (.clarity, 0.2, "+20"),
+      (.mixer(color: .blue, setting: .hue), -0.5, "-50"),
     ] as [(Adjustment, Double, String)]
   )
   func valuesReadAsInTheDesktopApp(

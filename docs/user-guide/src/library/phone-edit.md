@@ -16,7 +16,7 @@ Change the light and color of a photo with one finger. Rohditor on your computer
 | | |
 | --- | --- |
 | **Light** | Exposure, Contrast, Highlights, Shadows, Whites, Blacks |
-| **Color** | Temperature, Tint, Saturation, Vibrance |
+| **Color** | Temperature, Tint, Saturation, Vibrance, on an iPhone also the [color mixer](phone-color-mixer.md) |
 | **Effects** | Texture, Clarity, Dehaze, Vignette |
 
 They do the same as in the [Develop panel](../editing/develop-panel.md).
@@ -29,8 +29,8 @@ They do the same as in the [Develop panel](../editing/develop-panel.md).
 - Double-tap a slider or the dial to reset it. The round arrow on an iPhone resets a section or all
   of them, **Reset All** under the three dots on Android all of them.
 - On an iPhone, **Black and White** under **Color** turns
-  [black and white mode](../editing/black-and-white.md) on and off. It hides Saturation and Vibrance, and
-  keeps their values.
+  [black and white mode](../editing/black-and-white.md) on and off. It hides Saturation, Vibrance and the
+  color mixer, and keeps their values.
 - The arrows at the top undo and redo.
 - Everything else you did on the computer stays, such as masks.
 - A photo that was changed on both sides is explained in

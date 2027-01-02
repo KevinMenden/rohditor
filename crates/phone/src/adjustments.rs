@@ -2,14 +2,14 @@
 //! that a change shows at once and never makes the smart preview out of date.
 
 use rohditor_core::{default_recipe, resolve_camera_color};
-use rohditor_edit::{EditRecipe, Parameter, WhiteBalance};
+use rohditor_edit::{EditRecipe, HSL_CHANNEL_COUNT, Parameter, WhiteBalance};
 use rohditor_image::CameraCalibration;
 
-use crate::api::{Adjustment, AdjustmentState};
+use crate::api::{Adjustment, AdjustmentState, MixerColor, MixerSetting};
 
 impl Adjustment {
-    /// In the order to show them.
-    pub(crate) const ALL: [Self; 14] = [
+    /// All but those of the color mixer, in the order to show them.
+    pub(crate) const WITHOUT_MIXER: [Self; 14] = [
         Self::Exposure,
         Self::Contrast,
         Self::Highlights,
@@ -25,6 +25,14 @@ impl Adjustment {
         Self::Dehaze,
         Self::Vignette,
     ];
+
+    /// In the order to show them.
+    pub(crate) fn all() -> Vec<Self> {
+        let mixer = MixerColor::ALL
+            .into_iter()
+            .flat_map(|color| MixerSetting::ALL.map(|setting| Self::Mixer { color, setting }));
+        Self::WITHOUT_MIXER.into_iter().chain(mixer).collect()
+    }
 
     const fn parameter(self) -> Parameter {
         match self {
@@ -42,6 +50,15 @@ impl Adjustment {
             Self::Clarity => Parameter::Clarity,
             Self::Dehaze => Parameter::Dehaze,
             Self::Vignette => Parameter::VignetteAmount,
+            Self::Mixer { color, setting } => {
+                // The colors are in the order of the recipe's channels.
+                let channel = color as usize;
+                match setting {
+                    MixerSetting::Hue => Parameter::HslHue(channel),
+                    MixerSetting::Saturation => Parameter::HslSaturation(channel),
+                    MixerSetting::Luminance => Parameter::HslLuminance(channel),
+                }
+            }
         }
     }
 
@@ -56,6 +73,23 @@ impl Adjustment {
         let value = (value as f32).clamp(range.minimum, range.maximum);
         self.parameter().with_value(recipe, defaults, value)
     }
+}
+
+impl MixerColor {
+    const ALL: [Self; HSL_CHANNEL_COUNT] = [
+        Self::Red,
+        Self::Orange,
+        Self::Yellow,
+        Self::Green,
+        Self::Aqua,
+        Self::Blue,
+        Self::Purple,
+        Self::Magenta,
+    ];
+}
+
+impl MixerSetting {
+    const ALL: [Self; 3] = [Self::Hue, Self::Saturation, Self::Luminance];
 }
 
 /// The recipe the adjustments of a photo go back to: that of an unedited photo, whose white balance is
@@ -73,7 +107,7 @@ pub(crate) fn defaults(camera: &CameraCalibration, recipe: &EditRecipe) -> EditR
 }
 
 pub(crate) fn states(recipe: &EditRecipe, defaults: &EditRecipe) -> Vec<AdjustmentState> {
-    Adjustment::ALL
+    Adjustment::all()
         .into_iter()
         .filter(|adjustment| adjustment.parameter().section().has_effect(recipe))
         .map(|adjustment| {

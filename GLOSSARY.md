@@ -538,7 +538,7 @@ _Avoid_: mobile client, companion app
 The row of small thumbnails below the open photo in the viewer of the **Phone app** (`Filmstrip` in `apps/mobile/lib/viewer` and in `apps/ios/App/Viewer`), with the open photo larger in the middle. It moves along with a swipe, and dragging it or tapping a thumbnail goes to another photo. A photo whose **Smart preview** is still in the cloud is only downloaded once it stays open for a moment.
 
 **Adjustment section**:
-One of the parts that the iPhone app shows its adjustments in, each with a place in the bar of the edit page (`AdjustmentSection` in `RohditorKit`): Light (exposure, contrast, highlights, shadows, whites, blacks), Color (temperature, tint, saturation, vibrance, and the switch for black and white) and Effects (texture, clarity, dehaze, vignette). It is only for the layout and its reset, and not a **Section** of the **Recipe**: the **Effects** there have no presence sliders.
+One of the parts that the iPhone app shows its adjustments in, each with a place in the bar of the edit page (`AdjustmentSection` in `RohditorKit`): Light (exposure, contrast, highlights, shadows, whites, blacks), Color (temperature, tint, saturation, vibrance, the color mixer in a panel of its own, which has the sliders of one color at a time, and the switch for black and white) and Effects (texture, clarity, dehaze, vignette). It is only for the layout and its reset, and not a **Section** of the **Recipe**: the **Effects** there have no presence sliders.
 _Avoid_: tab, group
 
 **Dial**:
