@@ -44,7 +44,7 @@ struct AdjustPanel: View {
     }
   }
 
-  /// The value in the middle, and beside it the way back.
+  /// The value in the middle, and beside it the automatic light and the way back.
   private func header(_ state: AdjustmentState) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(state.adjustment.name)
@@ -60,8 +60,22 @@ struct AdjustPanel: View {
     // The dial says it.
     .accessibilityHidden(true)
     .frame(maxWidth: .infinity)
+    .overlay(alignment: .leading) { autoButton.opacity(photo.isDragging ? 0 : 1) }
     .overlay(alignment: .trailing) { resetMenu(state).opacity(photo.isDragging ? 0 : 1) }
     .padding(.horizontal, Look.margin)
+  }
+
+  private var autoButton: some View {
+    Button {
+      Task { await photo.autoTone() }
+    } label: {
+      Label("Auto", systemImage: "wand.and.sparkles")
+        .labelStyle(.iconOnly)
+        // In the label, so that all of it can be tapped.
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(.rect)
+    }
+    .accessibilityHint("Sets Exposure, Highlights, Shadows and Blacks")
   }
 
   private func resetMenu(_ state: AdjustmentState) -> some View {

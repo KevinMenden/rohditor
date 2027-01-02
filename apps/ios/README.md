@@ -33,6 +33,9 @@ in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not co
 Black and white mode is changed in Rust too. Its state is in `EditState`, which also leaves out adjustments
 whose recipe section has no effect, such as Saturation and Vibrance in black and white mode.
 
+The Auto button sets the light with `rohditor_core::auto_tone`, from a small render of the photo
+(`set_auto_tone` in `crates/phone/src/open_photo.rs`).
+
 A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/` and `Crop/`, and a case of
 `EditTool`, which the bar at the bottom of `EditPage` chooses from. All tools change the same `ViewedPhoto`,
 which has the undo steps and saves.

@@ -94,15 +94,26 @@ final class ScreensTests: XCTestCase {
     XCTAssertTrue(undo.isEnabled)
     keepScreenshot("edited")
 
+    let auto = app.buttons["Auto"]
+    auto.tap()
+    expectation(for: NSPredicate(format: "value != %@", after), evaluatedWith: dial)
+    waitForExpectations(timeout: 10)
+    keepScreenshot("auto")
+    undo.tap()
+    XCTAssertEqual(dial.value as? String, after)
+
     // The edit is still there after a swipe down, which closes the viewer but not the editing.
     app.images["photo"].swipeDown(velocity: .fast)
     app.buttons["Temperature"].tap()
     keepScreenshot("temperature")
+    // It is outside the screen until the row is scrolled, as is the last one below.
+    app.buttons["Temperature"].swipeLeft()
     app.buttons["Saturation"].tap()
     XCTAssertEqual(dial.label, "Saturation")
     let blackAndWhite = app.switches["Black and White"]
     XCTAssertTrue(blackAndWhite.waitForExistence(timeout: 10))
-    blackAndWhite.tap()
+    // Only the switch itself reacts, which is at the end of the row.
+    blackAndWhite.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     XCTAssertEqual(blackAndWhite.value as? String, "1")
     XCTAssertTrue(app.buttons["Saturation"].waitForNonExistence(timeout: 10))
     XCTAssertTrue(app.buttons["Vibrance"].waitForNonExistence(timeout: 10))
@@ -111,7 +122,6 @@ final class ScreensTests: XCTestCase {
     undo.tap()
     XCTAssertEqual(blackAndWhite.value as? String, "0")
     XCTAssertTrue(app.buttons["Saturation"].waitForExistence(timeout: 10))
-    // The last one is outside the screen until the row is scrolled.
     let vignette = app.buttons["Vignette"]
     app.buttons["Temperature"].swipeLeft()
     vignette.tap()
