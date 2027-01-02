@@ -411,7 +411,14 @@ struct PhotoViewerTests {
     let pixels = try #require(first.renderer.picture?.pixels)
     #expect(max(pixels.width, pixels.height) == 400)
     #expect(pixels.rgba.count == Int(pixels.width * pixels.height * 4))
-    #expect(first.edit?.adjustments.map(\.adjustment) == Adjustment.allCases)
+    let adjustments = try #require(first.edit?.adjustments.map(\.adjustment))
+    #expect(Set(adjustments.map(\.name)).count == adjustments.count)
+    // The edit page makes room for as many sliders as Light has. The mixer shows those of one color.
+    let counts = AdjustmentSection.allCases.map { section in
+      adjustments.count { $0.section == section && $0.mixerColor == nil }
+    }
+    #expect(counts == [6, 4, 4])
+    #expect(adjustments.compactMap(\.mixerColor).count == 3 * MixerColor.allCases.count)
     first.drag(.exposure, to: 0.5)
     first.drag(.exposure, to: 1.5)
     first.finishDrag()

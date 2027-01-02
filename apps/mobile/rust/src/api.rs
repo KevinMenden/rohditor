@@ -12,9 +12,9 @@ use std::sync::Arc;
 use flutter_rust_bridge::{DartFnFuture, frb};
 use rohditor_phone::api as phone;
 pub use rohditor_phone::api::{
-    Adjustment, AdjustmentState, CloudFolder, CloudFolderContents, CloudSyncSettings, EditLock,
-    EditState, FolderContents, Photo, RenderedPhoto, SkippedSidecar, SmartPreviewStatus, Subfolder,
-    SyncEnd, SyncOutcome, SyncSkipReason, SyncStatus,
+    CloudFolder, CloudFolderContents, CloudSyncSettings, EditLock, FolderContents, Photo,
+    RenderedPhoto, SkippedSidecar, SmartPreviewStatus, Subfolder, SyncEnd, SyncOutcome,
+    SyncSkipReason, SyncStatus,
 };
 
 pub use crate::cloud_sync::CloudSync;
@@ -64,8 +64,10 @@ pub enum _SmartPreviewStatus {
     Unreadable,
 }
 
-#[frb(mirror(Adjustment))]
-pub enum _Adjustment {
+/// The adjustments that this app has controls for. Those that only the iPhone app has are not among them,
+/// so that a new one there changes nothing here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adjustment {
     Exposure,
     Contrast,
     Highlights,
@@ -82,8 +84,7 @@ pub enum _Adjustment {
     Vignette,
 }
 
-#[frb(mirror(AdjustmentState))]
-pub struct _AdjustmentState {
+pub struct AdjustmentState {
     pub adjustment: Adjustment,
     pub value: f64,
     pub minimum: f64,
@@ -93,8 +94,7 @@ pub struct _AdjustmentState {
     pub changed: bool,
 }
 
-#[frb(mirror(EditState))]
-pub struct _EditState {
+pub struct EditState {
     pub adjustments: Vec<AdjustmentState>,
     pub black_and_white: bool,
     pub can_undo: bool,
@@ -332,12 +332,12 @@ impl OpenPhoto {
 
     #[frb(sync, getter)]
     pub fn edit_state(&self) -> EditState {
-        self.0.edit_state()
+        self.0.edit_state().into()
     }
 
     #[frb(sync)]
     pub fn drag_adjustment(&self, adjustment: Adjustment, value: f64) {
-        self.0.drag_adjustment(adjustment, value);
+        self.0.drag_adjustment(adjustment.into(), value);
     }
 
     #[frb(sync)]
@@ -347,12 +347,13 @@ impl OpenPhoto {
 
     #[frb(sync)]
     pub fn reset_adjustment(&self, adjustment: Adjustment) {
-        self.0.reset_adjustments(vec![adjustment]);
+        self.0.reset_adjustments(vec![adjustment.into()]);
     }
 
     #[frb(sync)]
     pub fn reset_adjustments(&self) {
-        self.0.reset_all_adjustments();
+        let all = Adjustment::ALL.map(Into::into);
+        self.0.reset_adjustments(all.to_vec());
     }
 
     #[frb(sync)]

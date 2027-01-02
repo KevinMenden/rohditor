@@ -1161,16 +1161,6 @@ fn wire__crate__api__version_impl() -> flutter_rust_bridge::for_generated::WireS
 #[allow(clippy::unnecessary_literal_unwrap)]
 const _: fn() = || {
     {
-        let AdjustmentState = None::<crate::api::AdjustmentState>.unwrap();
-        let _: crate::api::Adjustment = AdjustmentState.adjustment;
-        let _: f64 = AdjustmentState.value;
-        let _: f64 = AdjustmentState.minimum;
-        let _: f64 = AdjustmentState.maximum;
-        let _: f64 = AdjustmentState.neutral;
-        let _: f64 = AdjustmentState.initial;
-        let _: bool = AdjustmentState.changed;
-    }
-    {
         let CloudFolder = None::<crate::api::CloudFolder>.unwrap();
         let _: String = CloudFolder.id;
         let _: String = CloudFolder.name;
@@ -1186,13 +1176,6 @@ const _: fn() = || {
         let _: String = CloudSyncSettings.root;
         let _: String = CloudSyncSettings.device;
         let _: u32 = CloudSyncSettings.preview_cache_megabytes;
-    }
-    {
-        let EditState = None::<crate::api::EditState>.unwrap();
-        let _: Vec<crate::api::AdjustmentState> = EditState.adjustments;
-        let _: bool = EditState.black_and_white;
-        let _: bool = EditState.can_undo;
-        let _: bool = EditState.can_redo;
     }
     {
         let FolderContents = None::<crate::api::FolderContents>.unwrap();
@@ -2033,62 +2016,54 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<OpenPhoto>> for OpenPhoto {
 }
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::Adjustment> {
+impl flutter_rust_bridge::IntoDart for crate::api::Adjustment {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self.0 {
-            crate::api::Adjustment::Exposure => 0.into_dart(),
-            crate::api::Adjustment::Contrast => 1.into_dart(),
-            crate::api::Adjustment::Highlights => 2.into_dart(),
-            crate::api::Adjustment::Shadows => 3.into_dart(),
-            crate::api::Adjustment::Whites => 4.into_dart(),
-            crate::api::Adjustment::Blacks => 5.into_dart(),
-            crate::api::Adjustment::Temperature => 6.into_dart(),
-            crate::api::Adjustment::Tint => 7.into_dart(),
-            crate::api::Adjustment::Saturation => 8.into_dart(),
-            crate::api::Adjustment::Vibrance => 9.into_dart(),
-            crate::api::Adjustment::Texture => 10.into_dart(),
-            crate::api::Adjustment::Clarity => 11.into_dart(),
-            crate::api::Adjustment::Dehaze => 12.into_dart(),
-            crate::api::Adjustment::Vignette => 13.into_dart(),
+        match self {
+            Self::Exposure => 0.into_dart(),
+            Self::Contrast => 1.into_dart(),
+            Self::Highlights => 2.into_dart(),
+            Self::Shadows => 3.into_dart(),
+            Self::Whites => 4.into_dart(),
+            Self::Blacks => 5.into_dart(),
+            Self::Temperature => 6.into_dart(),
+            Self::Tint => 7.into_dart(),
+            Self::Saturation => 8.into_dart(),
+            Self::Vibrance => 9.into_dart(),
+            Self::Texture => 10.into_dart(),
+            Self::Clarity => 11.into_dart(),
+            Self::Dehaze => 12.into_dart(),
+            Self::Vignette => 13.into_dart(),
             _ => unreachable!(),
         }
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<crate::api::Adjustment>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::Adjustment>>
-    for crate::api::Adjustment
-{
-    fn into_into_dart(self) -> FrbWrapper<crate::api::Adjustment> {
-        self.into()
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::Adjustment {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::Adjustment> for crate::api::Adjustment {
+    fn into_into_dart(self) -> crate::api::Adjustment {
+        self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::AdjustmentState> {
+impl flutter_rust_bridge::IntoDart for crate::api::AdjustmentState {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.0.adjustment.into_into_dart().into_dart(),
-            self.0.value.into_into_dart().into_dart(),
-            self.0.minimum.into_into_dart().into_dart(),
-            self.0.maximum.into_into_dart().into_dart(),
-            self.0.neutral.into_into_dart().into_dart(),
-            self.0.initial.into_into_dart().into_dart(),
-            self.0.changed.into_into_dart().into_dart(),
+            self.adjustment.into_into_dart().into_dart(),
+            self.value.into_into_dart().into_dart(),
+            self.minimum.into_into_dart().into_dart(),
+            self.maximum.into_into_dart().into_dart(),
+            self.neutral.into_into_dart().into_dart(),
+            self.initial.into_into_dart().into_dart(),
+            self.changed.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<crate::api::AdjustmentState>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::AdjustmentState>>
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::AdjustmentState {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::AdjustmentState>
     for crate::api::AdjustmentState
 {
-    fn into_into_dart(self) -> FrbWrapper<crate::api::AdjustmentState> {
-        self.into()
+    fn into_into_dart(self) -> crate::api::AdjustmentState {
+        self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -2192,26 +2167,21 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::EditLock>> for cra
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::EditState> {
+impl flutter_rust_bridge::IntoDart for crate::api::EditState {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.0.adjustments.into_into_dart().into_dart(),
-            self.0.black_and_white.into_into_dart().into_dart(),
-            self.0.can_undo.into_into_dart().into_dart(),
-            self.0.can_redo.into_into_dart().into_dart(),
+            self.adjustments.into_into_dart().into_dart(),
+            self.black_and_white.into_into_dart().into_dart(),
+            self.can_undo.into_into_dart().into_dart(),
+            self.can_redo.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for FrbWrapper<crate::api::EditState>
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::EditState>>
-    for crate::api::EditState
-{
-    fn into_into_dart(self) -> FrbWrapper<crate::api::EditState> {
-        self.into()
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::EditState {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::EditState> for crate::api::EditState {
+    fn into_into_dart(self) -> crate::api::EditState {
+        self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
