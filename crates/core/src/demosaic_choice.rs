@@ -212,7 +212,13 @@ mod tests {
         assert_eq!(resolved.algorithm, DemosaicAlgorithm::Neural);
         let resolved = resolve_demosaic(&named, DemosaicAlgorithm::Rcd, false);
         assert_eq!(resolved.algorithm, NEURAL_FALLBACK_DEMOSAIC);
-        assert!(resolved.warning.unwrap().to_string().contains("Model A"));
+        assert!(
+            resolved
+                .warning
+                .expect("a warning")
+                .to_string()
+                .contains("Model A")
+        );
     }
 
     #[test]
