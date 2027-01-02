@@ -109,6 +109,7 @@ struct AdjustPanel: View {
     } label: {
       Label("Auto", systemImage: "wand.and.sparkles")
         .font(.subheadline)
+        // In the label, so that all of it can be tapped.
         .frame(minWidth: 44, minHeight: Self.headerHeight)
         .contentShape(.rect)
     }
