@@ -210,13 +210,15 @@ public final class ViewedPhoto: Identifiable {
     guard let source, edit != nil else { return }
     // Already now, as for a paste.
     revision += 1
+    var isChanged = false
     do {
       // It renders the photo to measure it.
-      guard try await RustQueue.run({ try source.autoTone() }) else { return }
+      isChanged = try await RustQueue.run { try source.autoTone() }
     } catch {
       Log.failure("setting the light", error)
-      return
     }
+    // A refresh that ran meanwhile gave way to this.
+    guard isChanged else { return await refresh() }
     guard source === self.source else { return }
     // The dial may turn already.
     changed(source, isDragging: isDragging)
