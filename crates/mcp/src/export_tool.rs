@@ -213,7 +213,7 @@ impl ExportResults {
                         lut_warning,
                         demosaic_warning,
                         ..
-                    } => join_warnings(lut_warning.as_ref(), *demosaic_warning),
+                    } => join_warnings(lut_warning.as_ref(), demosaic_warning.clone()),
                     _ => None,
                 };
                 ExportedPhoto {

@@ -47,7 +47,7 @@ impl CpuPipeline {
             raw_crop_dimensions(&frame.info, options.render.raw_crop_policy)?;
         let developed =
             self.prepare_preview_reconstruction(frame, recipe, options, cancellation)?;
-        let demosaic = self.demosaic_key(options.render.demosaic);
+        let demosaic = self.demosaic_key(recipe, options.render.demosaic);
         let metadata = SmartPreviewMetadata {
             camera: developed.calibration,
             source_orientation: developed.source_orientation,
@@ -61,15 +61,15 @@ impl CpuPipeline {
         Ok(SmartPreview::new(developed.image, metadata)?)
     }
 
-    /// Stable name of a demosaic as this pipeline runs it, for [`upstream_hash`]. For the neural
-    /// one it includes the loaded model.
+    /// Stable name of the demosaic that develops `recipe` in this pipeline, for [`upstream_hash`].
+    /// For the neural one it includes the model of the recipe, which is loaded for that.
     #[must_use]
-    pub fn demosaic_key(&self, demosaic: DemosaicAlgorithm) -> String {
+    pub fn demosaic_key(&self, recipe: &EditRecipe, demosaic: DemosaicAlgorithm) -> String {
         let name = demosaic.stable_name();
         if demosaic != DemosaicAlgorithm::Neural {
             return name.to_owned();
         }
-        self.neural_model_id().map_or_else(
+        self.neural_model_id(recipe).map_or_else(
             || name.to_owned(),
             |model| format!("{name}/v{}/{}", model.contract_version, model.sha256_hex()),
         )

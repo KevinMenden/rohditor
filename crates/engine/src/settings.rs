@@ -300,7 +300,7 @@ impl AppSettings {
 
     /// Whether going from `self` to `other` changes the developed pixels.
     /// The processor is chosen at startup, so `cpu_only` does not count. Neither do the
-    /// active models: `ActiveDemosaicModel::choose` says whether the demosaic model
+    /// active models: `DemosaicModels::choose` says whether the demosaic model
     /// changed, and the others do not develop photos. Automatic noise reduction only applies to
     /// photos opened afterwards. Turning a plugin on or off changes photos that use it.
     pub fn changes_pixels(&self, other: &Self) -> bool {

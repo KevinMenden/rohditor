@@ -121,7 +121,10 @@ impl SmartPreviews {
         // Without a model this is the method that takes the place of the neural one, so the file is
         // not written again on every open, only once there is a model.
         let options = self.pipeline.options_for(&recipe, self.render_options);
-        let expected = upstream_hash(&recipe, &self.pipeline.demosaic_key(options.demosaic));
+        let expected = upstream_hash(
+            &recipe,
+            &self.pipeline.demosaic_key(&recipe, options.demosaic),
+        );
         Ok(metadata.upstream_hash == expected)
     }
 

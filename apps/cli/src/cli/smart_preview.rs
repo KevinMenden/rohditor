@@ -1,5 +1,6 @@
 //! `smart-preview`: write the **Smart previews** of a folder for the phone app.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -7,17 +8,17 @@ use anyhow::{Result, bail};
 use clap::Args;
 use rohditor_app_dirs::AppDirs;
 use rohditor_catalog::list_folder;
-use rohditor_core::{CancellationToken, RenderOptions};
+use rohditor_core::{CancellationToken, DemosaicWarning, NeuralModels, RenderOptions};
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::DemosaicMethod;
 use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::settings::{self, AppSettings};
 use rohditor_engine::smart_previews::{RefreshError, SmartPreviews, is_rejected, photos_below};
-use rohditor_neural::NeuralDemosaicer;
 use rohditor_raw::RawlerDecoder;
 
-use super::model::{NeuralArgs, edit_asks_for_neural};
+use super::model::{NeuralArgs, neural_method};
 use super::plugin::PluginsDirArgs;
 use super::values::CliDemosaic;
 
@@ -64,10 +65,20 @@ pub(super) fn smart_preview(arguments: &SmartPreviewArguments) -> Result<()> {
     let directories = AppDirs::locate();
     let settings = settings::load(directories.config.as_deref()).settings;
     let (demosaic, mut neural) = demosaic(arguments, &settings)?;
-    if neural.is_none() && files.iter().any(|file| edit_asks_for_neural(file)) {
-        neural = arguments
-            .neural
-            .load_for_edits(&PluginsDirArgs::default().discover()?)?;
+    let methods: HashSet<_> = files
+        .iter()
+        .filter_map(|file| neural_method(file))
+        .collect();
+    if neural.is_none() && !methods.is_empty() {
+        let methods = Vec::from_iter(methods.iter().cloned());
+        let plugins = PluginsDirArgs::default().discover()?;
+        neural = arguments.neural.load_for_edits(&methods, &plugins)?;
+    }
+    for model in methods.iter().filter_map(DemosaicMethod::neural_model) {
+        if (neural.as_ref()).is_none_or(|models| models.model(Some(model)).is_none()) {
+            let name = model.name.clone();
+            eprintln!("warning: {}", DemosaicWarning::ModelUnavailable { name });
+        }
     }
     let previews = SmartPreviews {
         pipeline: session_pipeline(neural),
@@ -130,7 +141,7 @@ fn refresh(previews: &SmartPreviews, file: &Path, force: bool) -> Result<bool, R
     Ok(needed)
 }
 
-fn load_neural(arguments: &SmartPreviewArguments) -> Result<Arc<NeuralDemosaicer>> {
+fn load_neural(arguments: &SmartPreviewArguments) -> Result<Arc<dyn NeuralModels>> {
     arguments
         .neural
         .load(&PluginsDirArgs::default().discover()?)
@@ -141,7 +152,7 @@ fn load_neural(arguments: &SmartPreviewArguments) -> Result<Arc<NeuralDemosaicer
 fn demosaic(
     arguments: &SmartPreviewArguments,
     settings: &AppSettings,
-) -> Result<(DemosaicAlgorithm, Option<Arc<NeuralDemosaicer>>)> {
+) -> Result<(DemosaicAlgorithm, Option<Arc<dyn NeuralModels>>)> {
     if let Some(demosaic) = arguments.demosaic {
         let neural = match demosaic {
             CliDemosaic::Neural => Some(load_neural(arguments)?),

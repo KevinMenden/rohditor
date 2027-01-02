@@ -18,7 +18,7 @@ use rohditor_engine::camera_look::fit_missing_look;
 use rohditor_engine::camera_look_cache::CameraLookCache;
 use rohditor_engine::luts::LutStore;
 use rohditor_engine::mask_inference::MaskModelProvider;
-use rohditor_engine::models::ActiveDemosaicModel;
+use rohditor_engine::models::DemosaicModels;
 use rohditor_image::DisplayRgbImage;
 use rohditor_raw::{RawDecoder, RawFileInfo, RawFrame};
 use rohditor_sidecar::{PhotoId, SidecarError, load_marks, load_recipe, save_recipe};
@@ -37,7 +37,7 @@ pub(crate) struct DiskStore {
     decoder: Arc<dyn RawDecoder>,
     pipeline: CpuPipeline,
     /// The neural model of a live frontend, which may change; without it, that of `pipeline`.
-    demosaic_model: Option<ActiveDemosaicModel>,
+    demosaic_models: Option<DemosaicModels>,
     /// The configuration directory whose `luts` folder holds the installed LUTs.
     config_directory: Option<PathBuf>,
     /// Render options of the host, shared with a live frontend so settings changes apply to the
@@ -102,7 +102,7 @@ impl DiskStore {
         Self {
             decoder,
             pipeline,
-            demosaic_model: None,
+            demosaic_models: None,
             config_directory: None,
             render_options: Arc::new(Mutex::new(render_options)),
             developing: Mutex::new(()),
@@ -143,8 +143,8 @@ impl DiskStore {
     }
 
     /// Share the neural model with a live frontend, so another choice applies to subsequent calls.
-    pub(crate) fn with_demosaic_model(mut self, model: ActiveDemosaicModel) -> Self {
-        self.demosaic_model = Some(model);
+    pub(crate) fn with_demosaic_models(mut self, model: DemosaicModels) -> Self {
+        self.demosaic_models = Some(model);
         self
     }
 
@@ -160,8 +160,8 @@ impl DiskStore {
     /// of it is developed with one model.
     pub(crate) fn pipeline(&self) -> CpuPipeline {
         let pipeline = self.pipeline.clone();
-        match &self.demosaic_model {
-            Some(model) => pipeline.with_neural_model(model.current()),
+        match &self.demosaic_models {
+            Some(model) => pipeline.with_neural_models(model.current()),
             None => pipeline,
         }
     }

@@ -10,7 +10,9 @@ use rohditor_raw::{PhotometricInterpretation, RawFrame};
 
 use super::candidate::show;
 use super::*;
-use crate::coordinator::test_support::{detailed_frame, flat_neural, sized_frame};
+use crate::coordinator::test_support::{
+    detailed_frame, flat_neural, flat_neural_of, named_model, sized_frame,
+};
 use crate::preview::PreviewSource;
 
 const AMAZE: DemosaicMethod = DemosaicMethod::Amaze;
@@ -189,7 +191,7 @@ fn another_method_starts_over_so_that_no_frame_gets_its_name() {
     };
 
     let malvar = DemosaicMethod::MalvarHeCutler;
-    document.set_before_baseline(&coordinator, BeforeBaseline::Demosaic(malvar));
+    document.set_before_baseline(&coordinator, BeforeBaseline::Demosaic(malvar.clone()));
     let comparison = document.comparison().unwrap();
     assert_eq!(comparison.preview().source, None);
     assert!(!comparison.accepts(late));
@@ -207,16 +209,16 @@ fn a_photo_that_cannot_use_the_method_is_compared_with_its_default() {
     let coordinator = coordinator();
     let options = RenderOptions::default();
     let mut document = edited(detailed_frame(), RCD);
-    assert!(document.can_compare_demosaic(&coordinator, options, AMAZE));
-    assert!(!document.can_compare_demosaic(&coordinator, options, NEURAL));
+    assert!(document.can_compare_demosaic(&coordinator, options, &AMAZE));
+    assert!(!document.can_compare_demosaic(&coordinator, options, &NEURAL));
     compare(&mut document, NEURAL);
     show(&mut document, &coordinator);
-    assert_eq!(document.before_baseline(), BeforeBaseline::Default);
+    assert_eq!(document.before_baseline(), &BeforeBaseline::Default);
 
     let mut linear = detailed_frame();
     linear.info.photometric_interpretation = PhotometricInterpretation::LinearRaw;
     let document = edited(linear, RCD);
-    assert!(!document.can_compare_demosaic(&coordinator, options, AMAZE));
+    assert!(!document.can_compare_demosaic(&coordinator, options, &AMAZE));
     assert_eq!(document.demosaic_method(&coordinator, options), None);
 }
 
@@ -398,7 +400,7 @@ fn an_edit_that_waits_for_its_own_pass_says_what_it_is_shown_with() {
 
 #[test]
 fn an_unloaded_model_is_loaded_in_the_background_before_showing_the_comparison() {
-    use crate::models::ActiveDemosaicModel;
+    use crate::models::DemosaicModels;
     use rohditor_neural::LazyDemosaicer;
 
     let gate = Gate::default();
@@ -413,10 +415,10 @@ fn an_unloaded_model_is_loaded_in_the_background_before_showing_the_comparison()
             id,
         )))
     });
-    let active = ActiveDemosaicModel::new(true);
+    let active = DemosaicModels::new(true);
     active.set(Some(lazy));
     let coordinator =
-        RenderCoordinator::with_demosaic_model(crate::wake::noop(), active, Default::default())
+        RenderCoordinator::with_demosaic_models(crate::wake::noop(), active, Default::default())
             .unwrap();
     let mut document = edited(detailed_frame(), AMAZE);
     compare(&mut document, NEURAL);
@@ -430,13 +432,13 @@ fn an_unloaded_model_is_loaded_in_the_background_before_showing_the_comparison()
 
 #[test]
 fn an_unloaded_model_that_fails_to_load_is_reported_on_the_other_side() {
-    use crate::models::ActiveDemosaicModel;
+    use crate::models::DemosaicModels;
     use rohditor_neural::LazyDemosaicer;
 
-    let active = ActiveDemosaicModel::new(true);
+    let active = DemosaicModels::new(true);
     active.set(Some(LazyDemosaicer::new(|| Err("damaged".to_owned()))));
     let coordinator =
-        RenderCoordinator::with_demosaic_model(crate::wake::noop(), active, Default::default())
+        RenderCoordinator::with_demosaic_models(crate::wake::noop(), active, Default::default())
             .unwrap();
     let mut document = edited(detailed_frame(), AMAZE);
     compare(&mut document, NEURAL);
@@ -460,4 +462,72 @@ fn an_unloaded_model_that_fails_to_load_is_reported_on_the_other_side() {
     }
     assert!(document.error.is_none());
     render_edit(&mut document, &coordinator);
+}
+
+/// The edit names one model and is compared with another.
+#[test]
+fn two_models_are_compared_each_with_its_own_result() {
+    let models = [0.25, 0.5]
+        .map(|value| rohditor_neural::LazyDemosaicer::new(move || Ok(flat_neural_of(value))));
+    let installed = crate::models::DemosaicModels::new(true);
+    // An installed model is told apart by its files; here only a loaded one can be.
+    assert!(models.iter().all(|model| model.get().is_ok()));
+    installed.set_all(models.to_vec());
+    let coordinator =
+        RenderCoordinator::with_demosaic_models(crate::wake::noop(), installed, Default::default())
+            .unwrap();
+    let [first, second] = [0.25, 0.5].map(|value| named_model(&flat_neural_of(value)));
+    let mut document = edited(detailed_frame(), first.clone());
+    let options = RenderOptions::default();
+    assert_eq!(document.demosaic_method(&coordinator, options), Some(first));
+    compare(&mut document, second.clone());
+    assert_eq!(document.compared_demosaic(), Some(second.clone()));
+    let other = pixels(show(&mut document, &coordinator));
+    assert_eq!(algorithm(&document), DemosaicAlgorithm::Neural);
+
+    // The edit's pass, which the other one did not cancel.
+    let deadline = Instant::now() + TIMEOUT;
+    let mut edit = None;
+    queue_edit(&document, &coordinator);
+    while edit.is_none() {
+        assert!(Instant::now() < deadline, "the edit was not rendered");
+        for event in coordinator.try_events() {
+            match event {
+                WorkerEvent::NeuralDemosaicReady { .. } => {
+                    queue_edit(&document, &coordinator);
+                }
+                WorkerEvent::PreviewReady {
+                    ticket,
+                    image,
+                    diagnostics,
+                    ..
+                } if ticket.lane == PreviewLane::Edited
+                    && diagnostics.algorithm == DemosaicAlgorithm::Neural =>
+                {
+                    edit = Some(image.pixels.to_vec());
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let with = |value| {
+        let pipeline = CpuPipeline::default().with_neural(flat_neural_of(value));
+        let (frame, recipe) = (document.frame.as_ref().unwrap(), document.edits.recipe());
+        let render = pipeline.options_for(recipe, options);
+        let options = PreviewOptions {
+            render,
+            ..PreviewOptions::default()
+        };
+        (pipeline.render_preview(frame, recipe, options).unwrap())
+            .image
+            .into_data()
+    };
+    assert_eq!(edit, Some(with(0.25)));
+    assert_eq!(other, with(0.5));
+
+    // "Use this method": the other side shows the same already.
+    change(&mut document, |recipe| recipe.demosaic = Some(second));
+    assert!(!document.follow_comparison(&coordinator, PreviewOptions::default()));
+    assert!(document.comparison().unwrap().is_current());
 }

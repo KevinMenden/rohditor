@@ -13,11 +13,14 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand};
 use rohditor_app_dirs::AppDirs;
+use rohditor_core::NeuralModels;
 use rohditor_edit::DemosaicMethod;
-use rohditor_engine::models::{InstalledModel, ModelListing, ModelRegistry, ModelRole};
+use rohditor_engine::models::{
+    DemosaicModels, InstalledModel, ModelListing, ModelRegistry, ModelRole,
+};
 use rohditor_engine::plugins::PluginRegistry;
 use rohditor_engine::settings::{self, AppSettings};
-use rohditor_neural::{Backend, NeuralDemosaicer, UpscaleFactor, Upscaler};
+use rohditor_neural::{Backend, LazyDemosaicer, NeuralDemosaicer, UpscaleFactor, Upscaler};
 use rohditor_sidecar::{PhotoId, load_recipe};
 
 use super::output::write_stdout;
@@ -145,7 +148,7 @@ fn describe(model: &InstalledModel) -> String {
 /// Model options for `--demosaic neural` and `--upscale`.
 #[derive(Debug, Clone, Default, Args)]
 pub(super) struct NeuralArgs {
-    /// Model for `--demosaic neural` instead of the active one.
+    /// Model for the neural demosaic instead of the active one and of those that edits name.
     #[arg(long = "neural-model", value_name = "FILE")]
     model: Option<PathBuf>,
 
@@ -160,49 +163,68 @@ impl NeuralArgs {
         if self.cpu { Backend::Cpu } else { Backend::Gpu }
     }
 
-    /// The `--neural-model` file if given, otherwise the active model, which is an installed one
-    /// or from a **Model pack** of `plugins`.
-    pub(super) fn load(&self, plugins: &PluginRegistry) -> Result<Arc<NeuralDemosaicer>> {
-        let backend = self.backend();
+    /// The `--neural-model` file for every photo if given, otherwise the installed models and those
+    /// from **Model packs** of `plugins`. The one for photos that name none is loaded already.
+    pub(super) fn load(&self, plugins: &PluginRegistry) -> Result<Arc<dyn NeuralModels>> {
         if let Some(path) = &self.model {
-            return NeuralDemosaicer::load(path, backend)
-                .map(Arc::new)
-                .with_context(|| format!("could not load the neural model {}", path.display()));
+            return self.load_file(path);
         }
-        let registry = registry(plugins)?;
-        let settings = settings::load(config_directory().as_deref()).settings;
-        let model = registry.active(ModelRole::Demosaic, &settings).context(
-            "no neural demosaic model is installed; install one with `rohditor-cli model install <FILE>` or pass --neural-model",
-        )?;
-        ModelRegistry::load_demosaicer(&model, backend)
-            .with_context(|| format!("could not load the neural model {}", model.path.display()))
+        let models = self.installed(plugins)?;
+        load_active(models.as_ref())?;
+        Ok(models)
     }
 
-    /// The model for photos whose edit asks for the neural demosaic. Without a usable one they
-    /// are developed with another demosaic, so that only a warning says so, unless
+    /// The models for photos whose edits ask for the neural demosaic by `methods`. Without a
+    /// usable one they are developed with another demosaic, so that only a warning says so, unless
     /// `--neural-model` names it.
     pub(super) fn load_for_edits(
         &self,
+        methods: &[DemosaicMethod],
         plugins: &PluginRegistry,
-    ) -> Result<Option<Arc<NeuralDemosaicer>>> {
-        match self.load(plugins) {
-            Ok(model) => Ok(Some(model)),
-            Err(error) if self.model.is_none() => {
-                eprintln!("warning: {error:#}");
-                Ok(None)
-            }
-            Err(error) => Err(error),
+    ) -> Result<Option<Arc<dyn NeuralModels>>> {
+        if let Some(path) = &self.model {
+            return self.load_file(path).map(Some);
         }
+        // Models that edits name are loaded with their photo, which also warns without one.
+        let result = if methods.contains(&DemosaicMethod::Neural) {
+            self.load(plugins).map(drop)
+        } else {
+            Ok(())
+        };
+        let models = result.and_then(|()| self.installed(plugins));
+        if let Err(error) = &models {
+            eprintln!("warning: {error:#}");
+        }
+        Ok(models.or_else(|_| self.installed(plugins)).ok())
+    }
+
+    fn load_file(&self, path: &Path) -> Result<Arc<dyn NeuralModels>> {
+        let model = NeuralDemosaicer::load(path, self.backend())
+            .with_context(|| format!("could not load the neural model {}", path.display()))?;
+        Ok(Arc::new(LazyDemosaicer::from(Arc::new(model))))
+    }
+
+    fn installed(&self, plugins: &PluginRegistry) -> Result<Arc<dyn NeuralModels>> {
+        let settings = settings::load(config_directory().as_deref()).settings;
+        let models = DemosaicModels::new(self.cpu);
+        models.choose(&registry(plugins)?.available(), &settings, false);
+        Ok(models.current())
     }
 }
 
-/// Whether the saved edit of the photo `file` asks for the neural demosaic. A sidecar that cannot
-/// be read is reported when the photo is developed.
-pub(super) fn edit_asks_for_neural(file: &Path) -> bool {
-    load_recipe(&PhotoId::original(file))
-        .ok()
-        .flatten()
-        .is_some_and(|recipe| recipe.demosaic == Some(DemosaicMethod::Neural))
+/// The loaded model for photos whose edit names none.
+pub(super) fn load_active(models: &dyn NeuralModels) -> Result<Arc<NeuralDemosaicer>> {
+    let active = models.model(None).context(
+        "no neural demosaic model is installed; install one with `rohditor-cli model install <FILE>` or pass --neural-model",
+    )?;
+    (active.get().cloned()).map_err(|error| anyhow!("could not load the neural model: {error}"))
+}
+
+/// How the saved edit of the photo `file` asks for the neural demosaic, if it does. A sidecar that
+/// cannot be read is reported when the photo is developed.
+pub(super) fn neural_method(file: &Path) -> Option<DemosaicMethod> {
+    let recipe = load_recipe(&PhotoId::original(file)).ok()??;
+    recipe.demosaic.filter(DemosaicMethod::is_neural)
 }
 
 /// Load the upscale `.dtmodel` directory for `factor` from `--upscale-model`,

@@ -155,18 +155,20 @@ impl Session {
     /// What the edit is compared with, for the label; `None` unless comparing.
     pub fn before_baseline(&self) -> Option<BeforeBaseline> {
         let document = self.document.as_ref()?;
-        document.is_comparing().then(|| document.before_baseline())
+        document
+            .is_comparing()
+            .then(|| document.before_baseline().clone())
     }
 
     /// What the edit is compared with, also while not comparing.
-    pub const fn compared_with(&self) -> BeforeBaseline {
-        self.compared_with
+    pub const fn compared_with(&self) -> &BeforeBaseline {
+        &self.compared_with
     }
 
     /// Compare with `baseline` from now on. A before that is shown is rendered again; the mode
     /// stays as it is.
     pub fn compare_with(&mut self, baseline: BeforeBaseline, cx: &mut Context<Self>) {
-        self.compared_with = baseline;
+        self.compared_with = baseline.clone();
         if let Some(document) = self
             .document
             .as_mut()
@@ -180,22 +182,27 @@ impl Session {
     }
 
     /// The methods that the edit can be compared with: those that can develop the open photo but
-    /// do not now. Neural only with a loaded model.
+    /// do not now: the classic ones, the active neural model and each installed one by its name.
     pub fn other_demosaics(&self) -> Vec<DemosaicMethod> {
         let (coordinator, options) = (&self.renderer.coordinator, self.settings().render_options());
         self.document.as_ref().map_or_else(Vec::new, |document| {
             let current = document.demosaic_method(coordinator, options);
-            DemosaicMethod::ALL
-                .into_iter()
-                .filter(|method| Some(*method) != current)
-                .filter(|method| document.can_compare_demosaic(coordinator, options, *method))
+            let named = self.demosaic_models().named().into_iter();
+            (DemosaicMethod::ALL.into_iter())
+                .chain(named.map(DemosaicMethod::NeuralModel))
+                .filter(|method| !self.develops_alike(current.as_ref(), method))
+                .filter(|method| document.can_compare_demosaic(coordinator, options, method))
                 .collect()
         })
     }
 
+    fn develops_alike(&self, current: Option<&DemosaicMethod>, method: &DemosaicMethod) -> bool {
+        current.is_some_and(|current| self.demosaic_models().are_alike(current, method))
+    }
+
     /// Why the edit cannot be compared with `method`, to tell the user who chose it.
-    pub fn demosaic_comparison_refusal(&self, method: DemosaicMethod) -> Option<String> {
-        if method == DemosaicMethod::Neural
+    pub fn demosaic_comparison_refusal(&self, method: &DemosaicMethod) -> Option<String> {
+        if *method == DemosaicMethod::Neural
             && let Some(refusal) = self.neural_refusal()
         {
             return Some(refusal);
@@ -203,8 +210,9 @@ impl Session {
         let options = self.settings().render_options();
         let document = self.document.as_ref()?;
         let usable = document.can_compare_demosaic(&self.renderer.coordinator, options, method);
-        (!usable && document.frame.is_some()).then(|| {
-            "This photo is already demosaiced, so there is no method to choose.".to_owned()
+        (!usable && document.frame.is_some()).then(|| match method.neural_model() {
+            Some(model) => format!("The neural model “{}” cannot be used.", model.name),
+            None => "This photo is already demosaiced, so there is no method to choose.".to_owned(),
         })
     }
 
@@ -215,7 +223,7 @@ impl Session {
             document.demosaic_method(&self.renderer.coordinator, self.settings().render_options());
         document
             .compared_demosaic()
-            .filter(|method| Some(*method) != current)
+            .filter(|method| !self.develops_alike(current.as_ref(), method))
     }
 
     /// Develop the photo with the method it is compared with, as one undo step. The comparison
@@ -264,7 +272,7 @@ impl Session {
         }
         if let Some(document) = self.document.as_mut() {
             if !document.is_comparing() {
-                document.start_comparison(self.compared_with);
+                document.start_comparison(self.compared_with.clone());
             }
             self.renderer.follow_comparison(document, &mut self.display);
         }

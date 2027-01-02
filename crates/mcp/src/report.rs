@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use rohditor_core::demosaic_algorithm;
 use rohditor_edit::{
-    CameraProfileSelection, CurveChannel, EditRecipe, HighlightMethod, LensCorrection,
-    LensProfileSelection, LocalParameter, MaskLayer, Parameter, RecipeSection, ToneCurve,
-    WhiteBalance, changed_sections,
+    CameraProfileSelection, CurveChannel, DemosaicMethod, EditRecipe, HighlightMethod,
+    LensCorrection, LensProfileSelection, LocalParameter, MaskLayer, Parameter, RecipeSection,
+    ToneCurve, WhiteBalance, changed_sections,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -78,6 +78,10 @@ pub struct OtherEdits {
     /// model, AMaZE is used instead); absent when it follows the app's setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub demosaic: Option<&'static str>,
+    /// The neural model the edit names, when `demosaic` is `neural` and it does not follow the one
+    /// chosen in the app. Without this model AMaZE is used instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub neural_model: Option<String>,
     /// The points of the luminance tone curve, as `[input, output]` from 0 to 1; absent when
     /// it is a straight line.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -213,7 +217,11 @@ impl OtherEdits {
                 HighlightMethod::Off => "off",
                 HighlightMethod::Opposed => "opposed",
             },
-            demosaic: (recipe.demosaic).map(|method| demosaic_algorithm(method).stable_name()),
+            demosaic: (recipe.demosaic.as_ref())
+                .map(|method| demosaic_algorithm(method).stable_name()),
+            neural_model: (recipe.demosaic.as_ref())
+                .and_then(DemosaicMethod::neural_model)
+                .map(|model| model.name.clone()),
             tone_curve: curve_points(&light.tone_curve),
             channel_curves: CurveChannel::ALL
                 .into_iter()

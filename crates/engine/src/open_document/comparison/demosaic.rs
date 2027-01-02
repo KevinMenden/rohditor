@@ -36,20 +36,27 @@ impl OpenDocument {
         options: RenderOptions,
     ) -> Option<DemosaicMethod> {
         self.has_mosaic().then_some(())?;
-        let resolved = coordinator.resolve_demosaic(self.edits.recipe(), options);
-        demosaic_method(resolved.algorithm)
+        let recipe = self.edits.recipe();
+        let resolved = coordinator.resolve_demosaic(recipe, options);
+        // The algorithm does not say which model runs.
+        (recipe.demosaic.as_ref())
+            .filter(|method| {
+                method.neural_model().is_some() && resolved.algorithm == DemosaicAlgorithm::Neural
+            })
+            .cloned()
+            .or_else(|| demosaic_method(resolved.algorithm))
     }
 
     /// Whether the photo can be developed with `method`: it is not demosaiced already, and a
-    /// neural model is loaded if `method` needs one.
+    /// neural model is installed if `method` needs one.
     pub fn can_compare_demosaic(
         &self,
         coordinator: &RenderCoordinator,
         options: RenderOptions,
-        method: DemosaicMethod,
+        method: &DemosaicMethod,
     ) -> bool {
         let recipe = EditRecipe {
-            demosaic: Some(method),
+            demosaic: Some(method.clone()),
             ..EditRecipe::default()
         };
         self.has_mosaic()
@@ -71,8 +78,8 @@ impl OpenDocument {
         if !self.is_comparing() || self.candidate().is_some() {
             return None;
         }
-        match self.before_baseline {
-            BeforeBaseline::Demosaic(method) => Some(method),
+        match &self.before_baseline {
+            BeforeBaseline::Demosaic(method) => Some(method.clone()),
             BeforeBaseline::Default | BeforeBaseline::AtOpen => None,
         }
     }
@@ -103,7 +110,7 @@ impl OpenDocument {
     ) -> Option<DemosaicMethod> {
         let wanted = self.demosaic_method(coordinator, options)?;
         let shown = self.preview.diagnostics.as_ref()?.worker.algorithm;
-        (wanted == DemosaicMethod::Neural && shown != DemosaicAlgorithm::Neural)
+        (wanted.is_neural() && shown != DemosaicAlgorithm::Neural)
             .then(|| demosaic_method(shown))
             .flatten()
     }
@@ -116,7 +123,7 @@ impl OpenDocument {
     ) {
         if let Some(method) = self.compared_demosaic()
             && self.frame.is_some()
-            && !self.can_compare_demosaic(coordinator, options, method)
+            && !self.can_compare_demosaic(coordinator, options, &method)
         {
             self.set_before_baseline(coordinator, BeforeBaseline::Default);
         }

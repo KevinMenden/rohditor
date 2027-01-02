@@ -123,9 +123,9 @@ impl DevelopPanel {
                 .map_or("Custom", WhiteBalancePreset::label)
                 .into(),
             Choice::HighlightMethod => method_label(recipe.raw.highlights.method).into(),
-            Choice::Demosaic => (recipe.demosaic).map_or_else(
+            Choice::Demosaic => (recipe.demosaic.as_ref()).map_or_else(
                 || self.default_demosaic_label(),
-                |method| method.label().into(),
+                |method| method.label().to_owned().into(),
             ),
             Choice::Rendering => rendering_label(recipe.rendering.profile).into(),
             Choice::LensProfile => self.lens_profile_label(recipe),

@@ -433,7 +433,7 @@ fn an_open_photo_follows_the_installed_neural_model() {
     };
     let edit = |session: &Session| {
         let document = session.document().expect("a photo");
-        document.edits.recipe().demosaic
+        document.edits.recipe().demosaic.clone()
     };
     let ran = |session: &Session| {
         let shown = session.document()?.preview.diagnostics?;

@@ -42,11 +42,15 @@ mod highlight;
 mod icc;
 mod loaded_assets;
 #[cfg(feature = "raw")]
+mod neural_models;
+#[cfg(feature = "raw")]
 mod optics;
 #[cfg(feature = "raw")]
 mod output;
 #[cfg(feature = "raw")]
 mod pipeline;
+#[cfg(feature = "raw")]
+pub use neural_models::NeuralModels;
 mod plugin_stage;
 mod rendering;
 mod resample;

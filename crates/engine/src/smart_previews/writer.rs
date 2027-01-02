@@ -14,7 +14,7 @@ use rohditor_smartpreview::encode_smart_preview;
 use super::folder_run::{FolderJob, FolderRun};
 use super::{RefreshError, SmartPreviews, outdated_in, store};
 use crate::luts::LutLibrary;
-use crate::models::ActiveDemosaicModel;
+use crate::models::DemosaicModels;
 use crate::noise_cache::NoiseCache;
 use crate::pipeline::session_pipeline;
 use crate::wake::WakeFn;
@@ -158,19 +158,19 @@ pub struct SmartPreviewWriter {
 }
 
 impl SmartPreviewWriter {
-    /// Each photo is developed with the model that `demosaic_model` holds then. `noise_cache` is the
+    /// Each photo is developed with the model that `demosaic_models` holds then. `noise_cache` is the
     /// one the editor uses, so that a photo is not profiled twice. `luts` are the installed LUTs.
     ///
     /// # Errors
     ///
     /// When the thread cannot be started.
     pub fn start(
-        demosaic_model: ActiveDemosaicModel,
+        demosaic_models: DemosaicModels,
         noise_cache: Option<NoiseCache>,
         luts: LutLibrary,
     ) -> std::io::Result<Self> {
         let decoder = Arc::new(RawlerDecoder::default());
-        Self::start_with(decoder, noise_cache, luts, demosaic_model, || {
+        Self::start_with(decoder, noise_cache, luts, demosaic_models, || {
             session_pipeline(None)
         })
     }
@@ -180,7 +180,7 @@ impl SmartPreviewWriter {
         decoder: Arc<dyn RawDecoder>,
         noise_cache: Option<NoiseCache>,
         luts: LutLibrary,
-        demosaic_model: ActiveDemosaicModel,
+        demosaic_models: DemosaicModels,
         pipeline: impl FnOnce() -> CpuPipeline + Send + 'static,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
@@ -198,7 +198,7 @@ impl SmartPreviewWriter {
                     noise_cache,
                     luts,
                 };
-                run(&worker, &threads, &demosaic_model, previews);
+                run(&worker, &threads, &demosaic_models, previews);
             })?;
         Ok(Self { shared })
     }
@@ -328,7 +328,7 @@ fn background_pool() -> std::io::Result<ThreadPool> {
 fn run(
     shared: &Shared,
     threads: &ThreadPool,
-    demosaic_model: &ActiveDemosaicModel,
+    demosaic_models: &DemosaicModels,
     previews: impl FnOnce() -> SmartPreviews,
 ) {
     let Some(mut work) = shared.next() else {
@@ -336,7 +336,7 @@ fn run(
     };
     let mut previews = previews();
     loop {
-        previews.pipeline = (previews.pipeline).with_neural_model(demosaic_model.current());
+        previews.pipeline = (previews.pipeline).with_neural_models(demosaic_models.current());
         match work {
             Work::Photo(request, cancellation) => {
                 previews.render_options = request.render_options;

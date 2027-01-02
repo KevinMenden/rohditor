@@ -271,9 +271,9 @@ fn plugin_demosaic_loads_via_the_host_and_disabled_startup_does_not_read_weights
     assert!(registry.available().models.is_empty());
     settings.set_plugin_enabled("example.raw", true);
     plugins.apply(&settings);
-    let model =
-        load_installed_with_plugins(Some(&scratch.0.join("data")), &settings, plugins.models())
-            .expect("host ONNX loader");
+    let registry = scratch.registry().with_plugins(plugins.models());
+    let active = (registry.active(ModelRole::Demosaic, &settings)).expect("the pack's model");
+    let model = ModelRegistry::load_demosaicer(&active, Backend::Cpu).expect("host ONNX loader");
     assert!(matches!(
         model.contract(),
         rohditor_neural::NeuralDemosaicContract::BayerV1(_)

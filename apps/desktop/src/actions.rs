@@ -182,7 +182,7 @@ pub struct SetCropAspect(pub CropAspect);
 pub struct ToggleComparison(pub ComparisonMode);
 
 /// Choose what the edit is compared with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
 #[action(namespace = rohditor, no_json)]
 pub struct CompareWith(pub BeforeBaseline);
 

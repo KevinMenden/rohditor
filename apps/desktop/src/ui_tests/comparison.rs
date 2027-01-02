@@ -368,7 +368,7 @@ fn the_before_is_the_default_development_or_the_photo_as_opened() {
     };
     let compared = |session: &Session| shown(session) && session.before_display().is_some();
     let baseline =
-        |harness: &mut Harness| harness.with_session(|session, _| session.compared_with());
+        |harness: &mut Harness| harness.with_session(|session, _| session.compared_with().clone());
     // A photo that was edited before it was opened.
     harness.with_session(|session, cx| session.open_file(first.clone(), cx));
     harness.wait_until("the developed preview", shown);
@@ -640,7 +640,7 @@ fn the_edit_is_compared_with_other_demosaic_methods() {
     harness.capture("comparison-demosaic-1to1");
 
     // Another method takes the frame of the last one away until its own is there.
-    choose(&mut harness, "Neural");
+    choose(&mut harness, "Neural (model from Settings)");
     assert_eq!(
         compared_demosaic(&mut harness),
         Some(ComparedDemosaic::Developing)
@@ -651,7 +651,7 @@ fn the_edit_is_compared_with_other_demosaic_methods() {
     harness.capture("comparison-demosaic-neural");
 
     let method = |harness: &mut Harness| {
-        harness.with_session(|session, _| session.document()?.edits.recipe().demosaic)
+        harness.with_session(|session, _| session.document()?.edits.recipe().demosaic.clone())
     };
     choose(&mut harness, "Use this method (Neural)");
     assert_eq!(method(&mut harness), Some(DemosaicMethod::Neural));

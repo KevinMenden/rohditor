@@ -12,7 +12,7 @@ use rohditor_raw::RawDecoder;
 use super::scheduler::{PreviewCompletion, PreviewMailbox, ScheduledPreview};
 use crate::document::PreviewLane;
 use crate::luts::LutLibrary;
-use crate::models::ActiveDemosaicModel;
+use crate::models::DemosaicModels;
 use crate::preview_cache::PreviewCache;
 use crate::wake::EventSink;
 
@@ -136,7 +136,7 @@ fn worker_loop(
     sink: EventSink<WorkerEvent>,
     decoder: Arc<dyn RawDecoder>,
     previews: Arc<PreviewMailbox>,
-    demosaic_model: ActiveDemosaicModel,
+    demosaic_models: DemosaicModels,
     luts: LutLibrary,
 ) {
     let mut pipeline = crate::pipeline::session_pipeline(None);
@@ -152,7 +152,7 @@ fn worker_loop(
     let noise_profiles = noise_worker::start(pipeline.clone(), sink.clone());
     let exports = export_worker::start(
         pipeline.clone(),
-        demosaic_model.clone(),
+        demosaic_models.clone(),
         luts.clone(),
         sink.clone(),
     );
@@ -163,8 +163,8 @@ fn worker_loop(
             continue;
         }
 
-        // One model for the whole request, whatever the frontend chooses meanwhile.
-        pipeline = pipeline.with_neural_model(demosaic_model.current());
+        // The same models for the whole request, whatever the frontend chooses meanwhile.
+        pipeline = pipeline.with_neural_models(demosaic_models.current());
 
         // Sampling jobs use the neural camera source only when it is already
         // cached; unlike previews they never start the background pass.

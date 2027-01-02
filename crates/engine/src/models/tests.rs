@@ -1,7 +1,7 @@
 //! Tests of the model registry: `.dtmodel` imports (valid, corrupt, Zip Slip, oversized),
 //! atomic replacement, Rohditor's own models, active model choice and removal.
 
-mod active_demosaic;
+mod demosaic_models;
 mod plugin_packs;
 
 use std::io::Write as _;
@@ -161,9 +161,7 @@ fn a_valid_package_is_installed_listed_and_loads_as_the_demosaic() {
         .active(ModelRole::Demosaic, &AppSettings::default())
         .expect("the only demosaic model is active");
     assert_eq!(active.id, "rawdenoise-nind");
-    let mut settings = AppSettings::default();
-    settings.set_cpu_only(true);
-    let demosaicer = load_installed(Some(&scratch.0.join("data")), &settings).expect("loads");
+    let demosaicer = ModelRegistry::load_demosaicer(&active, Backend::Cpu).expect("loads");
     assert!(matches!(
         demosaicer.contract(),
         rohditor_neural::NeuralDemosaicContract::BayerV1(_)
@@ -464,16 +462,6 @@ fn broken_packages_are_listed_and_removable() {
     assert_eq!(registry.remove("half-copied"), Ok(broken.clone()));
     assert!(!broken.exists());
     assert!(registry.remove("half-copied").is_err());
-}
-
-#[test]
-fn a_missing_model_or_directory_says_why() {
-    let settings = AppSettings::default();
-    let missing = load_installed(None, &settings).expect_err("no directory");
-    assert!(missing.contains("data directory"), "{missing}");
-    let scratch = Scratch::new("startup");
-    let missing = load_installed(Some(&scratch.0), &settings).expect_err("no model");
-    assert_eq!(missing, "no model is installed");
 }
 
 #[test]

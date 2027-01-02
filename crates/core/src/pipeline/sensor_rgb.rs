@@ -68,11 +68,12 @@ pub(super) fn develop(
 
     let demosaic_started = Instant::now();
     let algorithm = sensor.demosaic().algorithm();
+    // Asking for the model loads it.
+    let neural = (algorithm == DemosaicAlgorithm::Neural)
+        .then(|| pipeline.neural(recipe))
+        .flatten();
     let demosaiced = demosaic_cancellable(
-        // Asking for the model loads it.
-        (algorithm == DemosaicAlgorithm::Neural)
-            .then(|| pipeline.neural())
-            .flatten(),
+        neural.as_deref(),
         &highlighted.mosaic,
         sensor.demosaic_balance(),
         algorithm,

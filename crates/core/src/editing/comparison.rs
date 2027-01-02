@@ -26,7 +26,7 @@ use rohditor_edit::EditRecipe;
 pub fn before_recipe(current: &EditRecipe, baseline: EditRecipe) -> EditRecipe {
     let mut before = EditRecipe {
         raw: current.raw,
-        demosaic: current.demosaic,
+        demosaic: current.demosaic.clone(),
         optics: current.optics.clone(),
         false_color: current.false_color,
         noise_reduction: current.noise_reduction,

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rohditor_core::{PluginFormat, PluginSet};
-use rohditor_edit::{EditRecipe, PluginEdit, PluginParamValue};
+use rohditor_edit::{DemosaicMethod, EditRecipe, NeuralModel, PluginEdit, PluginParamValue};
 use rohditor_image::{CameraColorMatrix, Orientation};
 use rohditor_neural::{ModelId, NeuralDemosaicer, NeuralError, TileRunner, TileTensor};
 use rohditor_plugin::{COMPONENT_FILE, MANIFEST_FILE, PluginHost};
@@ -199,6 +199,15 @@ impl TileRunner for Flat {
         let (h, w) = (2 * input.height(), 2 * input.width());
         TileTensor::new(3, h, w, vec![self.0; 3 * h * w])
     }
+}
+
+/// The method of an edit that names `model`.
+pub(crate) fn named_model(model: &NeuralDemosaicer) -> DemosaicMethod {
+    let content_hash = model.model_id().sha256_hex();
+    DemosaicMethod::NeuralModel(NeuralModel {
+        name: format!("Model {}", &content_hash[..2]),
+        content_hash,
+    })
 }
 
 /// A neural demosaic model that turns every photo into one color.

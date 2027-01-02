@@ -134,7 +134,7 @@ impl Session {
         self.batch = Some(ActiveBatch::new(photos.len(), None));
 
         // Reading the photos' metadata, lens database, and optional upscaler takes a while.
-        let neural = self.demosaic_model().current();
+        let neural = self.demosaic_models().current();
         let plugins = self.renderer.plugins().clone();
         let config = self.config_directory().map(Path::to_path_buf);
         let prepared = cx.background_spawn(async move {
@@ -148,7 +148,7 @@ impl Session {
             (
                 infos,
                 session_pipeline(None)
-                    .with_neural_model(neural)
+                    .with_neural_models(neural)
                     .with_plugins(plugins),
                 decoder,
                 upscaler,

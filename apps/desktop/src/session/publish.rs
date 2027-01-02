@@ -116,7 +116,7 @@ impl Session {
             credits: self.settings().export_credits().clone(),
             config: self.settings_file.config.clone(),
             pipeline: session_pipeline(None)
-                .with_neural_model(self.demosaic_model().current())
+                .with_neural_models(self.demosaic_models().current())
                 .with_plugins(self.renderer.plugins().clone()),
         })
     }

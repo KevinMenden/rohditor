@@ -23,7 +23,7 @@ use crate::coordinator::test_support::{PathDecoder, flat_neural, flat_neural_of,
 use crate::coordinator::{RenderCoordinator, WorkerEvent};
 use crate::document::PreviewTicket;
 use crate::luts::LutLibrary;
-use crate::models::ActiveDemosaicModel;
+use crate::models::DemosaicModels;
 use crate::noise_cache::NoiseCache;
 
 const DEMOSAIC: DemosaicAlgorithm = DemosaicAlgorithm::Rcd;
@@ -176,22 +176,24 @@ fn the_writer_follows_the_neural_model_that_is_active() {
         ..EditRecipe::default()
     };
     save_recipe(&PhotoId::original(&raw_file), &recipe).expect("save");
-    let demosaic_model = ActiveDemosaicModel::new(true);
+    let demosaic_models = DemosaicModels::new(true);
     let writer = SmartPreviewWriter::start_with(
         Arc::new(PathDecoder::default()),
         None,
         LutLibrary::default(),
-        demosaic_model.clone(),
+        demosaic_models.clone(),
         CpuPipeline::default,
     )
     .expect("start writer");
     let open = Arc::new(frame());
     let models = [None, Some(flat_neural_of(0.25)), Some(flat_neural_of(0.5))];
     for model in models {
-        demosaic_model.set(model.clone().map(Into::into));
+        demosaic_models.set(model.clone().map(Into::into));
         writer.refresh(raw_file.clone(), Some(&open), options(), true);
         let mut current = previews();
-        current.pipeline = CpuPipeline::default().with_neural_model(model.map(Into::into));
+        if let Some(model) = model {
+            current.pipeline = CpuPipeline::default().with_neural(model);
+        }
         let deadline = Instant::now() + TIMEOUT;
         while !current.is_current(&raw_file).expect("readable edit") {
             assert!(Instant::now() < deadline, "not written with this model");

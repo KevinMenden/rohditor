@@ -261,6 +261,7 @@ impl PreviewRuntime {
     ) -> PreviewOutcome {
         let request = &*preview.presented(request);
         preview.plugins_reduced = false;
+        preview.follow_neural_model(&request.recipe);
         if self.gpu_required_but_unavailable() {
             preview.status = None;
             return PreviewOutcome {

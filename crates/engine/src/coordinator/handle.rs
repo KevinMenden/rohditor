@@ -6,7 +6,7 @@ use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
 
 use rohditor_core::{ExportSettings, PluginSet, PreviewOptions, RenderOptions, ResolvedDemosaic};
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{DemosaicMethod, EditRecipe};
 use rohditor_raw::{RawDecoder, RawFrame, RawlerDecoder};
 
 use super::super::scheduler::PreviewMailbox;
@@ -16,7 +16,7 @@ use crate::camera_look_cache::CameraLookCache;
 use crate::document::{PreviewLane, PreviewTicket};
 use crate::export_metadata::ExportCredits;
 use crate::luts::LutLibrary;
-use crate::models::ActiveDemosaicModel;
+use crate::models::DemosaicModels;
 use crate::noise_cache::NoiseCache;
 use crate::wake::{EventSink, WakeFn};
 
@@ -33,8 +33,8 @@ pub struct RenderCoordinator {
     camera_look_cache: Option<CameraLookCache>,
     /// The installed LUTs, which previews and exports apply.
     luts: LutLibrary,
-    /// The neural demosaic model that the worker develops with.
-    demosaic_model: ActiveDemosaicModel,
+    /// The neural demosaic models that the worker develops with.
+    demosaic_models: DemosaicModels,
 }
 
 impl RenderCoordinator {
@@ -46,7 +46,8 @@ impl RenderCoordinator {
         recipe: &EditRecipe,
         options: RenderOptions,
     ) -> ResolvedDemosaic {
-        let neural_usable = (self.demosaic_model.current()).is_some_and(|model| model.is_usable());
+        let named = (recipe.demosaic.as_ref()).and_then(DemosaicMethod::neural_model);
+        let neural_usable = self.demosaic_models.is_usable(named);
         rohditor_core::resolve_demosaic(recipe, options.demosaic, neural_usable)
     }
 
@@ -139,17 +140,17 @@ impl RenderCoordinator {
         Self::new_with_decoder(wake, Arc::new(RawlerDecoder::default()), neural, luts)
     }
 
-    /// Start a worker that develops each photo with the model that `demosaic_model` holds then.
+    /// Start a worker that develops each photo with the models that `demosaic_models` holds then.
     /// Interactive jobs attach their own immutable plugin snapshots, and the LUTs of `luts`.
-    pub fn with_demosaic_model(
+    pub fn with_demosaic_models(
         wake: WakeFn,
-        demosaic_model: ActiveDemosaicModel,
+        demosaic_models: DemosaicModels,
         luts: LutLibrary,
     ) -> Result<Self, String> {
         Self::start(
             wake,
             Arc::new(RawlerDecoder::default()),
-            demosaic_model,
+            demosaic_models,
             luts,
         )
     }
@@ -166,7 +167,7 @@ impl RenderCoordinator {
     fn start(
         wake: WakeFn,
         decoder: Arc<dyn RawDecoder>,
-        demosaic_model: ActiveDemosaicModel,
+        demosaic_models: DemosaicModels,
         luts: LutLibrary,
     ) -> Result<Self, String> {
         let (request_sender, request_receiver) = mpsc::channel();
@@ -177,7 +178,7 @@ impl RenderCoordinator {
         let sink = EventSink::new(event_sender, wake);
         let stopped_sink = sink.clone();
         let worker_luts = luts.clone();
-        let worker_model = demosaic_model.clone();
+        let worker_model = demosaic_models.clone();
         let worker = thread::Builder::new()
             .name("rohditor-cpu-worker".to_owned())
             .spawn(move || {
@@ -212,7 +213,7 @@ impl RenderCoordinator {
             noise_cache: None,
             camera_look_cache: None,
             luts,
-            demosaic_model,
+            demosaic_models,
         })
     }
 

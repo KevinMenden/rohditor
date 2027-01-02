@@ -118,13 +118,9 @@ pub(super) enum ComparedRoute {
     Failed(String),
 }
 
-/// A model on its way, and the latest preview per lane that waits for it.
+/// The latest preview of a lane, which waits for its model to load.
 struct Loading {
     model: LazyDemosaicer,
-    waiting: [Option<Waiting>; 2],
-}
-
-struct Waiting {
     document_id: u64,
     frame: Arc<RawFrame>,
     recipe: EditRecipe,
@@ -143,8 +139,8 @@ pub(super) struct NeuralStage {
     requests: mpsc::Sender<WorkerRequest>,
     /// The background thread, started for the first photo that needs it.
     work: Option<mpsc::Sender<Work>>,
-    loading: Option<Loading>,
-    /// Indexed by [`PreviewLane::index`], like `failed`.
+    /// Indexed by [`PreviewLane::index`], like `active` and `failed`.
+    loading: [Option<Loading>; 2],
     active: [Option<Active>; 2],
     /// The last key that failed and why, so a broken model is not retried on every preview.
     failed: [Option<(NeuralKey, String)>; 2],
@@ -157,7 +153,7 @@ impl NeuralStage {
         Self {
             requests,
             work: None,
-            loading: None,
+            loading: [None, None],
             active: [None, None],
             failed: [None, None],
             next_id: 0,
@@ -192,16 +188,11 @@ impl NeuralStage {
         job: &mut PreviewJob,
         cache: &PreviewCache,
     ) -> ComparedRoute {
-        // Never call `CpuPipeline::options_for`, which would load the model on this thread.
-        let asks_neural = resolve_demosaic(&job.recipe, job.options.render.demosaic, true)
-            .algorithm
-            == DemosaicAlgorithm::Neural;
-        if asks_neural {
-            match pipeline.neural_model() {
+        let wanted = asked_demosaic(&job.recipe, job.options);
+        if wanted == DemosaicAlgorithm::Neural {
+            match pipeline.neural_model(&job.recipe) {
                 None => {
-                    return ComparedRoute::Failed(
-                        "no neural demosaic model is installed".to_owned(),
-                    );
+                    return ComparedRoute::Failed("the neural model is not installed".to_owned());
                 }
                 Some(model) => {
                     if let Some(Err(reason)) = model.loaded() {
@@ -212,10 +203,8 @@ impl NeuralStage {
                 }
             }
         }
-        let model = pipeline.neural_model().filter(|model| model.is_usable());
-        let wanted = resolve_demosaic(&job.recipe, job.options.render.demosaic, model.is_some());
         self.route_job(pipeline, job, cache, Some(PreviewLane::Comparison));
-        if job.options.render.demosaic == wanted.algorithm {
+        if job.options.render.demosaic == wanted {
             return ComparedRoute::Ready;
         }
         if self.is_running(PreviewLane::Comparison) {
@@ -229,8 +218,8 @@ impl NeuralStage {
     }
 
     /// The options an interactive job runs with now, with the demosaic that its recipe or else
-    /// the app's default asks for. Neural requests use it only when the source that the model of
-    /// `pipeline` made is cached; otherwise they get the stand-in and,
+    /// the app's default asks for. Neural requests use it only when the source that the photo's
+    /// model in `pipeline` made is cached; otherwise they get the stand-in and,
     /// with `schedule`, the model is loaded and the neural pass of that lane is started in the
     /// background.
     #[allow(clippy::too_many_arguments)]
@@ -244,8 +233,6 @@ impl NeuralStage {
         cache: &PreviewCache,
         schedule: Option<PreviewLane>,
     ) -> PreviewOptions {
-        // Not `CpuPipeline::options_for`, which would load the model here.
-        let model = pipeline.neural_model().filter(|model| model.is_usable());
         let with_demosaic = |demosaic| PreviewOptions {
             render: RenderOptions {
                 demosaic,
@@ -253,29 +240,29 @@ impl NeuralStage {
             },
             ..options
         };
+        let asks = asked_demosaic(recipe, options) == DemosaicAlgorithm::Neural;
+        // Only ask for a model that the photo needs, because the last two are kept. Not with
+        // `CpuPipeline::options_for`, which would load it here.
+        let installed = asks.then(|| pipeline.neural_model(recipe)).flatten();
+        let model = installed.as_ref().filter(|model| model.is_usable());
         let resolved = resolve_demosaic(recipe, options.render.demosaic, model.is_some());
-        // Only the latest preview of a lane may start a pass or a warning once the model is there.
-        // One that still asks for a model that did not load waits for that report.
-        let failed = pipeline.neural_model().is_some() && model.is_none();
-        let asks = resolve_demosaic(recipe, options.render.demosaic, true).algorithm
-            == DemosaicAlgorithm::Neural;
-        if let Some(lane) = schedule
-            && !(failed && asks)
-            && let Some(loading) = &mut self.loading
-        {
-            loading.waiting[lane.index()] = None;
-        }
         let options = with_demosaic(resolved.algorithm);
         let (DemosaicAlgorithm::Neural, Some(model)) = (resolved.algorithm, model) else {
+            // Only the latest preview of a lane may start a pass or a warning once the model is
+            // there. One that still asks for a model that did not load waits for that report.
+            let failed = installed.is_some();
+            if let Some(lane) = schedule.filter(|_| !failed) {
+                self.loading[lane.index()] = None;
+            }
             return options;
         };
         let stand_in = with_demosaic(NEURAL_FALLBACK_DEMOSAIC);
         if model.loaded().is_none() {
             if let Some(lane) = schedule {
                 self.load(
-                    model,
                     lane,
-                    Waiting {
+                    Loading {
+                        model: model.clone(),
                         document_id,
                         frame: Arc::clone(frame),
                         recipe: recipe.clone(),
@@ -284,6 +271,9 @@ impl NeuralStage {
                 );
             }
             return stand_in;
+        }
+        if let Some(lane) = schedule {
+            self.loading[lane.index()] = None;
         }
         let keys =
             PreviewCacheKeys::new_for_pipeline(document_id, frame, recipe, options, pipeline);
@@ -335,33 +325,18 @@ impl NeuralStage {
         stand_in
     }
 
-    /// Load `model` in the background, for `waiting` on `lane`. [`Self::model_loaded`] goes on
-    /// from there.
-    fn load(&mut self, model: &LazyDemosaicer, lane: PreviewLane, waiting: Waiting) {
-        if let Some(loading) = self
-            .loading
-            .as_mut()
-            .filter(|loading| loading.model == *model)
-        {
-            loading.waiting[lane.index()] = Some(waiting);
-            return;
-        }
-        // The thread is not to finish a pass of another model first.
-        for one in PreviewLane::ALL {
-            self.cancel(one);
-        }
-        self.loading = None;
-        if self.send(Work::Load(model.clone())) {
-            let mut waiters = [None, None];
-            waiters[lane.index()] = Some(waiting);
-            self.loading = Some(Loading {
-                model: model.clone(),
-                waiting: waiters,
-            });
+    /// Load a model in the background for the preview of `lane` that waits for it.
+    /// [`Self::model_loaded`] goes on from there.
+    fn load(&mut self, lane: PreviewLane, loading: Loading) {
+        let on_its_way = (self.loading.iter().flatten()).any(|one| one.model == loading.model);
+        // The thread is not to finish a pass of the lane's last model first.
+        self.cancel(lane);
+        if on_its_way || self.send(Work::Load(loading.model.clone())) {
+            self.loading[lane.index()] = Some(loading);
         }
     }
 
-    /// Start the pass of each preview that waited for the model, or report that it did not load.
+    /// Start the pass of each preview whose model is there now, or report that it did not load.
     pub(super) fn model_loaded(
         &mut self,
         pipeline: &CpuPipeline,
@@ -369,22 +344,18 @@ impl NeuralStage {
         compared_cache: &PreviewCache,
         sink: &EventSink<WorkerEvent>,
     ) {
-        // The report may be of a model that was replaced before it was loaded.
-        let Some(Loading { model, mut waiting }) = self
-            .loading
-            .take_if(|loading| loading.model.loaded().is_some())
-        else {
-            return;
-        };
-        if pipeline.neural_model() != Some(&model) {
-            return;
-        }
         for lane in PreviewLane::ALL {
-            let Some(waiting) = waiting[lane.index()].take() else {
+            let Some(waiting) =
+                self.loading[lane.index()].take_if(|loading| loading.model.loaded().is_some())
+            else {
                 continue;
             };
+            // The report may be of a model that was replaced before it was loaded.
+            if pipeline.neural_model(&waiting.recipe).as_ref() != Some(&waiting.model) {
+                continue;
+            }
             let document_id = waiting.document_id;
-            if let Some(Err(reason)) = model.loaded() {
+            if let Some(Err(reason)) = waiting.model.loaded() {
                 if lane == PreviewLane::Edited {
                     sink.send(WorkerEvent::Warning {
                         document_id,
@@ -479,9 +450,7 @@ impl NeuralStage {
             {
                 self.cancel(lane);
             }
-            if let Some(loading) = &mut self.loading {
-                loading.waiting[lane.index()].take_if(|waiting| waiting.document_id == document_id);
-            }
+            self.loading[lane.index()].take_if(|waiting| waiting.document_id == document_id);
         }
     }
 
@@ -490,19 +459,18 @@ impl NeuralStage {
         if let Some(active) = self.active[lane.index()].take() {
             active.cancellation.cancel();
         }
-        if let Some(loading) = &mut self.loading {
-            loading.waiting[lane.index()] = None;
-        }
+        self.loading[lane.index()] = None;
     }
 
     /// Whether the pass of `lane` is waiting for a model or running.
     pub(super) fn is_running(&self, lane: PreviewLane) -> bool {
-        self.active[lane.index()].is_some()
-            || self
-                .loading
-                .as_ref()
-                .is_some_and(|loading| loading.waiting[lane.index()].is_some())
+        self.active[lane.index()].is_some() || self.loading[lane.index()].is_some()
     }
+}
+
+/// What a photo asks to be developed with, whether or not there is a model for it.
+fn asked_demosaic(recipe: &EditRecipe, options: PreviewOptions) -> DemosaicAlgorithm {
+    resolve_demosaic(recipe, options.render.demosaic, true).algorithm
 }
 
 fn spawn(requests: mpsc::Sender<WorkerRequest>) -> Option<mpsc::Sender<Work>> {
@@ -825,7 +793,8 @@ mod tests {
         load: impl Fn() -> Result<Arc<NeuralDemosaicer>, String> + Send + Sync + 'static,
         newer: &EditRecipe,
     ) -> (Option<NeuralKey>, Vec<String>) {
-        let pipeline = CpuPipeline::default().with_neural_model(Some(LazyDemosaicer::new(load)));
+        let pipeline =
+            CpuPipeline::default().with_neural_models(Arc::new(LazyDemosaicer::new(load)));
         let (requests, reports) = mpsc::channel();
         let (events, received) = mpsc::channel();
         let sink = EventSink::new(events, crate::wake::noop());

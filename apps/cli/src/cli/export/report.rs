@@ -26,7 +26,7 @@ pub(super) fn describe_file(number: usize, total: usize, file: &FileReport) -> S
             (lut_warning.as_ref()).map_or_else(String::new, |warning| {
                 format!(". {}", warning.to_string().trim_end_matches('.'))
             }),
-            demosaic_warning.map_or_else(String::new, |warning| format!(". {warning}"))
+            (demosaic_warning.as_ref()).map_or_else(String::new, |warning| format!(". {warning}"))
         ),
         FileOutcome::SkippedExisting { destination } => {
             format!("skipped {source}: {} already exists", destination.display())

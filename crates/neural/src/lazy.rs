@@ -31,7 +31,7 @@ impl LazyDemosaicer {
 
     /// The model, or why it cannot be used. Loads it on first use, which can take seconds, so
     /// never call this on an interface thread.
-    pub fn get(&self) -> Result<&NeuralDemosaicer, &str> {
+    pub fn get(&self) -> Result<&Arc<NeuralDemosaicer>, &str> {
         view(self.0.loaded.get_or_init(|| {
             // Models come from users, and a panic of the runtime must not end the thread that
             // develops the photos.
@@ -42,7 +42,7 @@ impl LazyDemosaicer {
 
     /// Like [`Self::get`], but `None` instead of loading the model or waiting for it.
     #[must_use]
-    pub fn loaded(&self) -> Option<Result<&NeuralDemosaicer, &str>> {
+    pub fn loaded(&self) -> Option<Result<&Arc<NeuralDemosaicer>, &str>> {
         self.0.loaded.get().map(view)
     }
 
@@ -63,8 +63,8 @@ fn panic_reason(payload: &(dyn Any + Send)) -> String {
     format!("loading it panicked: {message}")
 }
 
-fn view(loaded: &Loaded) -> Result<&NeuralDemosaicer, &str> {
-    loaded.as_deref().map_err(String::as_str)
+fn view(loaded: &Loaded) -> Result<&Arc<NeuralDemosaicer>, &str> {
+    loaded.as_ref().map_err(String::as_str)
 }
 
 /// A model that is loaded already.

@@ -2,8 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use rohditor_core::{CpuPipeline, OpticsService, PluginSet};
-use rohditor_neural::NeuralDemosaicer;
+use rohditor_core::{CpuPipeline, NeuralModels, OpticsService, PluginSet};
 
 use crate::plugins::PluginRegistry;
 
@@ -21,13 +20,13 @@ fn bundled_optics() -> Option<Arc<OpticsService>> {
 }
 
 /// The default pipeline with the bundled lens database and, when installed, the neural demosaic
-/// model. Without the lens database, optics profiles are disabled instead of failing.
+/// models. Without the lens database, optics profiles are disabled instead of failing.
 ///
 /// Loading the lens database on first use takes a moment, so call this off the interface thread.
-pub fn session_pipeline(neural: Option<Arc<NeuralDemosaicer>>) -> CpuPipeline {
+pub fn session_pipeline(neural: Option<Arc<dyn NeuralModels>>) -> CpuPipeline {
     let pipeline = bundled_optics().map_or_else(CpuPipeline::default, CpuPipeline::new);
     match neural {
-        Some(model) => pipeline.with_neural(model),
+        Some(models) => pipeline.with_neural_models(models),
         None => pipeline,
     }
 }

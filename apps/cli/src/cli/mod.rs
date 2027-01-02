@@ -160,7 +160,10 @@ pub(crate) fn run() -> Result<()> {
             output: &output,
             algorithm: demosaic.into(),
             neural: match demosaic {
-                CliDemosaic::Neural => Some(neural.load(&PluginsDirArgs::default().discover()?)?),
+                CliDemosaic::Neural => {
+                    let plugins = PluginsDirArgs::default().discover()?;
+                    Some(model::load_active(neural.load(&plugins)?.as_ref())?)
+                }
                 _ => None,
             },
             noise_reduction: NoiseReduction {
