@@ -2,72 +2,111 @@ import RohditorKit
 import RohditorPhone
 import SwiftUI
 
-/// The tool that changes one adjustment at a time: buttons to choose it, its value, and the dial that
-/// changes it. While the dial turns, only the value and the dial are there.
+/// The sliders of one section, below a row with what acts on more than one of them. While a slider is
+/// dragged, that row shows its value, which may be under the finger.
 struct AdjustPanel: View {
   let photo: ViewedPhoto
   let adjustments: [AdjustmentState]
   let blackAndWhite: Bool
+  let section: AdjustmentSection
 
-  @State private var chosen = Adjustment.exposure
+  @Environment(\.verticalSizeClass) private var height
+  @State private var dragged: Adjustment?
 
   var body: some View {
-    VStack(spacing: 10) {
-      Toggle(
-        "Black and White",
-        isOn: Binding(
-          get: { blackAndWhite },
-          set: { photo.setBlackAndWhite($0) }
-        )
-      )
-      .padding(.horizontal, Look.margin)
-      .opacity(photo.isDragging ? 0 : 1)
-      .disabled(photo.isDragging)
-      AdjustmentButtons(adjustments: adjustments, chosen: $chosen)
-        .opacity(photo.isDragging ? 0 : 1)
-      if let state = adjustments.first(where: { $0.adjustment == chosen }) {
-        header(state)
-        Dial(
-          state: state,
-          onDrag: { photo.drag(chosen, to: $0) },
-          onDragEnd: photo.finishDrag,
-          onReset: { photo.reset(chosen) }
-        )
-        // Of its own for each adjustment, so that a drag never goes on with another one.
-        .id(chosen)
+    VStack(spacing: 4) {
+      header
+      // They only scroll where they do not fit, such as on a phone on its side.
+      ViewThatFits(in: .vertical) {
+        sliders
+        ScrollView { sliders }.scrollIndicators(.hidden)
       }
     }
-    .onChange(of: adjustments.map(\.adjustment)) { _, visible in
-      if !visible.contains(chosen), let first = visible.first {
-        chosen = first
-      }
-    }
-  }
-
-  /// The value in the middle, and beside it the way back.
-  private func header(_ state: AdjustmentState) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Text(state.adjustment.name)
-        .font(.subheadline)
-        .foregroundStyle(Look.secondaryText)
-      Text(state.text)
-        .font(.title2.weight(.semibold))
-        .monospacedDigit()
-        .scaleEffect(photo.isDragging ? 1.4 : 1, anchor: .leading)
-    }
-    .lineLimit(1)
-    .minimumScaleFactor(0.6)
-    // The dial says it.
-    .accessibilityHidden(true)
-    .frame(maxWidth: .infinity)
-    .overlay(alignment: .trailing) { resetMenu(state).opacity(photo.isDragging ? 0 : 1) }
     .padding(.horizontal, Look.margin)
+    // Beyond that they would leave no room for the photo.
+    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
   }
 
-  private func resetMenu(_ state: AdjustmentState) -> some View {
+  private var header: some View {
+    HStack {
+      if section == .color {
+        Toggle(
+          "Black and White",
+          isOn: Binding(
+            get: { blackAndWhite },
+            set: { photo.setBlackAndWhite($0) }
+          )
+        )
+        .font(.subheadline)
+        .fixedSize()
+      }
+      Spacer()
+      resetMenu
+    }
+    .frame(minHeight: 44)
+    .opacity(photo.isDragging ? 0 : 1)
+    .disabled(photo.isDragging)
+    .overlay {
+      if photo.isDragging, let state = adjustments.first(where: { $0.adjustment == dragged }) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(state.adjustment.name)
+            .font(.subheadline)
+            .foregroundStyle(Look.secondaryText)
+          Text(state.text)
+            .font(.title2.weight(.semibold))
+            .monospacedDigit()
+        }
+        .lineLimit(1)
+        // The slider says it.
+        .accessibilityHidden(true)
+      }
+    }
+  }
+
+  private var sliders: some View {
+    ZStack(alignment: .bottom) {
+      // Every section is as high as the one with the most sliders, so that the photo keeps its size. Beside
+      // the photo there is no need for that.
+      if height != .compact {
+        rows(Adjustment.allCases.filter { $0.section == .light }, id: \.self) { _ in
+          Text(verbatim: " ")
+            .font(AdjustmentSlider.font)
+            .frame(minHeight: AdjustmentSlider.height)
+        }
+        .hidden()
+      }
+      rows(shown, id: \.adjustment, content: slider)
+    }
+  }
+
+  private var shown: [AdjustmentState] { adjustments.filter { $0.adjustment.section == section } }
+
+  private func rows<Row>(
+    _ rows: [Row],
+    id: KeyPath<Row, Adjustment>,
+    @ViewBuilder content: @escaping (Row) -> some View
+  ) -> some View {
+    VStack(spacing: 4) {
+      ForEach(rows, id: id, content: content)
+    }
+  }
+
+  private func slider(_ state: AdjustmentState) -> some View {
+    AdjustmentSlider(
+      state: state,
+      onDrag: {
+        dragged = state.adjustment
+        photo.drag(state.adjustment, to: $0)
+      },
+      onDragEnd: photo.finishDrag,
+      onReset: { photo.reset([state.adjustment]) }
+    )
+  }
+
+  private var resetMenu: some View {
     Menu("Reset", systemImage: "arrow.counterclockwise") {
-      Button("Reset \(state.adjustment.name)") { photo.reset(chosen) }
-        .disabled(!state.changed)
+      Button("Reset \(section.name)") { photo.reset(shown.map(\.adjustment)) }
+        .disabled(!shown.contains(where: \.changed))
       Button("Reset All", role: .destructive, action: photo.resetAll)
     }
     .labelStyle(.iconOnly)

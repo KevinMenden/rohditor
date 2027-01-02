@@ -1,5 +1,5 @@
-/// A finger that turns a dial. The dial catches at the value that a reset gives: the
-/// finger has to go a little further to leave it.
+/// A finger that turns a dial or drags a slider. Both catch at the value that a reset gives: the finger has to
+/// go a little further to leave it.
 public struct DialDrag {
   /// What the finger feels.
   public enum Feel: Equatable, Sendable {
@@ -10,7 +10,7 @@ public struct DialDrag {
   }
 
   /// How far the finger goes, in lines, before the value leaves the one that a reset gives.
-  private static let hold = 0.8
+  private let hold: Double
 
   /// Where the value is, in lines from the one that a reset gives.
   public private(set) var ticks: Double
@@ -19,19 +19,20 @@ public struct DialDrag {
   private var finger: Double
   private let range: ClosedRange<Double>
 
-  public init(from state: some DialValue) {
+  public init(from state: some DialValue, hold: Double = 0.8) {
+    self.hold = hold
     ticks = state.ticks
     // Too close to tell apart from no change at all.
-    finger = abs(ticks) < 1e-3 ? 0 : ticks + (ticks < 0 ? -Self.hold : Self.hold)
+    finger = abs(ticks) < 1e-3 ? 0 : ticks + (ticks < 0 ? -hold : hold)
     range = state.tickRange
   }
 
   /// Move the finger by so many lines. Returns what it feels, `nil` for nothing.
   public mutating func move(by lines: Double) -> Feel? {
     finger = (finger + lines)
-      .limited(to: (range.lowerBound - Self.hold)...(range.upperBound + Self.hold))
+      .limited(to: (range.lowerBound - hold)...(range.upperBound + hold))
     let before = ticks
-    ticks = abs(finger) <= Self.hold ? 0 : finger - (finger < 0 ? -Self.hold : Self.hold)
+    ticks = abs(finger) <= hold ? 0 : finger - (finger < 0 ? -hold : hold)
     if ticks == before { return nil }
     if ticks == 0 || before * ticks < 0 { return .reset }
     return before.rounded(.down) == ticks.rounded(.down) ? nil : .line

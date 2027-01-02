@@ -8,9 +8,6 @@ extension AdjustmentState: Identifiable {
 
   public func text(of value: Double) -> String { adjustment.format.text(value, neutral: neutral) }
 
-  /// The value without its unit, for where there is little room.
-  public var shortText: String { String(text.prefix { $0 != " " }) }
-
   /// How many lines of the dial the value is above the one that a reset gives.
   public var ticks: Double { ticks(of: value) }
 
@@ -19,11 +16,12 @@ extension AdjustmentState: Identifiable {
     ticks(of: minimum)...max(ticks(of: minimum), ticks(of: maximum))
   }
 
-  /// How far the value is from the one that a reset gives, from -1 to 1. The end that is further away is
-  /// at -1 or 1.
-  public var distance: Double {
-    let longest = max(-tickRange.lowerBound, tickRange.upperBound)
-    return longest > 0 ? ticks / longest : 0
+  /// Where the value is on a slider, from 0 to 1.
+  public var place: Double { place(of: value) }
+
+  public func place(of value: Double) -> Double {
+    let length = tickRange.upperBound - tickRange.lowerBound
+    return length > 0 ? ((ticks(of: value) - tickRange.lowerBound) / length).limited(to: 0...1) : 0
   }
 
   /// The value that is `ticks` above the one that a reset gives, or the nearest there is.

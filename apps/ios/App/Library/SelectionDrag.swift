@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// A finger that drags sideways over the photos to select them. One that goes up or down scrolls, which
-/// the gestures of SwiftUI cannot tell apart in a scroll view.
+/// A finger that drags sideways over the photos to select them. One that goes up or down scrolls.
 struct SelectionDrag: UIGestureRecognizerRepresentable {
   let isEnabled: Bool
 
@@ -10,23 +9,12 @@ struct SelectionDrag: UIGestureRecognizerRepresentable {
   let onMove: (CGPoint) -> Void
   let onEnd: () -> Void
 
-  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-      guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-      let way = pan.translation(in: pan.view)
-      return abs(way.x) > abs(way.y)
-    }
-  }
-
-  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
-    Coordinator()
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> SidewaysPan {
+    SidewaysPan()
   }
 
   func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-    let pan = UIPanGestureRecognizer()
-    pan.maximumNumberOfTouches = 1
-    pan.delegate = context.coordinator
-    return pan
+    context.coordinator.makeRecognizer()
   }
 
   func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {

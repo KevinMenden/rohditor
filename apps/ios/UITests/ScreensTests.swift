@@ -71,54 +71,78 @@ final class ScreensTests: XCTestCase {
     waitForExpectations(timeout: 30)
     edit.tap()
 
-    let dial = app.control("dial")
-    XCTAssertTrue(dial.waitForExistence(timeout: 10))
+    let exposure = app.slider("Exposure")
+    XCTAssertTrue(exposure.waitForExistence(timeout: 10))
     let undo = app.buttons["Undo"]
     XCTAssertTrue(undo.waitForExistence(timeout: 10))
     XCTAssertFalse(undo.isEnabled)
-    let before = dial.value as? String
+    let before = exposure.value as? String
     keepScreenshot("edit")
     try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion])
 
-    // To the left there is more.
-    let middle = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    middle.press(
-      forDuration: 0.1,
-      thenDragTo: middle.withOffset(CGVector(dx: -120, dy: 0)),
-      withVelocity: .slow,
-      thenHoldForDuration: 0.5
-    )
-    let after = try XCTUnwrap(dial.value as? String)
+    exposure.drag(by: 60)
+    let after = try XCTUnwrap(exposure.value as? String)
     XCTAssertNotEqual(after, before)
     XCTAssertTrue(after.hasPrefix("+"), after)
     XCTAssertTrue(undo.isEnabled)
+    app.slider("Shadows").drag(by: 50)
+    app.slider("Highlights").drag(by: -50)
     keepScreenshot("edited")
+    // A double tap takes one of them back.
+    let shadows = app.slider("Shadows")
+    shadows.doubleTap()
+    XCTAssertEqual(shadows.value as? String, "0")
 
     // The edit is still there after a swipe down, which closes the viewer but not the editing.
-    app.images["photo"].swipeDown(velocity: .fast)
-    app.buttons["Temperature"].tap()
-    keepScreenshot("temperature")
-    app.buttons["Saturation"].tap()
-    XCTAssertEqual(dial.label, "Saturation")
+    let photo = app.images["photo"]
+    photo.swipeDown(velocity: .fast)
+    let photoFrame = photo.frame
+    app.buttons["Color"].tap()
+    let saturation = app.slider("Saturation")
+    XCTAssertTrue(saturation.waitForExistence(timeout: 10))
+    XCTAssertFalse(exposure.exists)
+    XCTAssertEqual(photo.frame, photoFrame)
+    app.slider("Temperature").drag(by: 40)
+    keepScreenshot("color")
     let blackAndWhite = app.switches["Black and White"]
     XCTAssertTrue(blackAndWhite.waitForExistence(timeout: 10))
     blackAndWhite.tap()
     XCTAssertEqual(blackAndWhite.value as? String, "1")
-    XCTAssertTrue(app.buttons["Saturation"].waitForNonExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["Vibrance"].waitForNonExistence(timeout: 10))
-    XCTAssertEqual(dial.label, "Exposure")
+    XCTAssertTrue(saturation.waitForNonExistence(timeout: 10))
+    XCTAssertFalse(app.slider("Vibrance").exists)
     keepScreenshot("black-and-white")
     undo.tap()
     XCTAssertEqual(blackAndWhite.value as? String, "0")
-    XCTAssertTrue(app.buttons["Saturation"].waitForExistence(timeout: 10))
-    // The last one is outside the screen until the row is scrolled.
-    let vignette = app.buttons["Vignette"]
-    app.buttons["Temperature"].swipeLeft()
-    vignette.tap()
-    XCTAssertEqual(dial.label, "Vignette")
-    keepScreenshot("vignette")
+    XCTAssertTrue(saturation.waitForExistence(timeout: 10))
+
+    app.buttons["Effects"].tap()
+    let vignette = app.slider("Vignette")
+    XCTAssertTrue(vignette.waitForExistence(timeout: 10))
+    vignette.drag(by: -80)
+    app.slider("Dehaze").drag(by: 40)
+    keepScreenshot("effects")
+    // Only what is in this section.
+    app.buttons["Reset"].tap()
+    app.buttons["Reset Effects"].tap()
+    XCTAssertEqual(vignette.value as? String, "0")
+    app.buttons["Light"].tap()
+    XCTAssertTrue(exposure.waitForExistence(timeout: 10))
+    XCTAssertEqual(exposure.value as? String, after)
+
+    // All of them can be reached on a phone on its side, where they scroll.
+    XCUIDevice.shared.orientation = .landscapeLeft
+    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+    let blacks = app.slider("Blacks")
+    XCTAssertTrue(blacks.waitForExistence(timeout: 10))
+    keepScreenshot("edit-sideways")
+    app.slider("Highlights").swipeUp()
+    XCTAssertTrue(blacks.isHittable)
+    XCTAssertEqual(exposure.value as? String, after)
+    keepScreenshot("edit-sideways-scrolled")
+    XCUIDevice.shared.orientation = .portrait
+
     app.buttons["Done"].tap()
-    XCTAssertTrue(dial.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(exposure.waitForNonExistence(timeout: 10))
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
 
@@ -127,8 +151,8 @@ final class ScreensTests: XCTestCase {
     expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: edit)
     waitForExpectations(timeout: 30)
     edit.tap()
-    XCTAssertTrue(dial.waitForExistence(timeout: 10))
-    XCTAssertEqual(dial.value as? String, after)
+    XCTAssertTrue(exposure.waitForExistence(timeout: 10))
+    XCTAssertEqual(exposure.value as? String, after)
   }
 
   @MainActor
@@ -140,12 +164,11 @@ final class ScreensTests: XCTestCase {
     expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: edit)
     waitForExpectations(timeout: 30)
     edit.tap()
-    let dial = app.control("dial")
-    XCTAssertTrue(dial.waitForExistence(timeout: 10))
-    let middle = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: -120, dy: 0)))
+    let exposure = app.slider("Exposure")
+    XCTAssertTrue(exposure.waitForExistence(timeout: 10))
+    exposure.drag(by: 60)
     app.buttons["Done"].tap()
-    XCTAssertTrue(dial.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(exposure.waitForNonExistence(timeout: 10))
     app.buttons["More"].tap()
     let copy = app.buttons["Copy Edit"]
     XCTAssertTrue(copy.waitForExistence(timeout: 10))
@@ -370,6 +393,24 @@ extension XCUIApplication {
   @MainActor
   fileprivate func control(_ identifier: String) -> XCUIElement {
     descendants(matching: .any)[identifier].firstMatch
+  }
+
+  /// The slider of an adjustment.
+  @MainActor
+  fileprivate func slider(_ name: String) -> XCUIElement { control("slider-\(name)") }
+}
+
+extension XCUIElement {
+  /// Drag sideways from the middle, and wait before the finger goes up.
+  @MainActor
+  fileprivate func drag(by width: Double) {
+    let middle = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    middle.press(
+      forDuration: 0.1,
+      thenDragTo: middle.withOffset(CGVector(dx: width, dy: 0)),
+      withVelocity: .slow,
+      thenHoldForDuration: 0.5
+    )
   }
 }
 

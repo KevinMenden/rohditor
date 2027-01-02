@@ -188,7 +188,7 @@ public final class ViewedPhoto: Identifiable {
 
   // MARK: - Editing
 
-  /// Show `value` while the dial turns. ``finishDrag()`` follows.
+  /// Show `value` while the slider is dragged. ``finishDrag()`` follows.
   public func drag(_ adjustment: Adjustment, to value: Double) {
     change(isDragging: true) { $0.dragAdjustment(adjustment: adjustment, value: value) }
   }
@@ -197,12 +197,13 @@ public final class ViewedPhoto: Identifiable {
     if isDragging { change { $0.finishDrag() } }
   }
 
-  public func reset(_ adjustment: Adjustment) {
-    change { $0.resetAdjustment(adjustment: adjustment) }
+  /// As one undo step.
+  public func reset(_ adjustments: [Adjustment]) {
+    change { $0.resetAdjustments(adjustments: adjustments) }
   }
 
   public func resetAll() {
-    change { $0.resetAdjustments() }
+    change { $0.resetAllAdjustments() }
   }
 
   public func setBlackAndWhite(_ enabled: Bool) {

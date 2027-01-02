@@ -235,7 +235,7 @@ struct PhotoViewerTests {
       photo.finishDrag()
       #expect(renderer.isCurrent, "nothing changed on the screen")
       #expect(renderer.picture?.aspectRatio == 1.5)
-      photo.reset(.exposure)
+      photo.reset([.exposure])
       #expect(!renderer.isCurrent)
       #expect(await eventually { renderer.isCurrent })
       #expect(disk[\.renders].count == 2 && disk[\.renders].allSatisfy(\.isUncropped))

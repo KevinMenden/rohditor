@@ -4,10 +4,19 @@ import Testing
 @testable import RohditorKit
 
 struct AdjustmentStyleTests {
-  @Test func noTwoLookTheSame() {
+  @Test func noTwoHaveTheSameName() {
     let all = Adjustment.allCases
     #expect(Set(all.map(\.name)).count == all.count)
-    #expect(Set(all.map(\.symbol)).count == all.count)
+  }
+}
+
+struct AdjustmentSectionTests {
+  /// The edit page makes room for as many sliders as Light has.
+  @Test func lightHasTheMostSliders() {
+    let counts = AdjustmentSection.allCases.map { section in
+      Adjustment.allCases.count { $0.section == section }
+    }
+    #expect(counts == [6, 4, 4])
   }
 }
 
@@ -22,26 +31,24 @@ struct AdjustmentScaleTests {
 
   @Test(
     arguments: [
-      (.exposure, 1.5, "+1.50 EV", "+1.50"),
-      (.exposure, -0.001, "0.00 EV", "0.00"),
-      (.temperature, 5512.4, "5512 K", "5512"),
-      (.contrast, 1.2, "+20", "+20"),
-      (.contrast, 0.996, "0", "0"),
-      (.contrast, 0.5, "-50", "-50"),
-      (.vignette, -0.375, "-38", "-38"),
-      (.clarity, 0.2, "+20", "+20"),
-    ] as [(Adjustment, Double, String, String)]
+      (.exposure, 1.5, "+1.50 EV"),
+      (.exposure, -0.001, "0.00 EV"),
+      (.temperature, 5512.4, "5512 K"),
+      (.contrast, 1.2, "+20"),
+      (.contrast, 0.996, "0"),
+      (.contrast, 0.5, "-50"),
+      (.vignette, -0.375, "-38"),
+      (.clarity, 0.2, "+20"),
+    ] as [(Adjustment, Double, String)]
   )
   func valuesReadAsInTheDesktopApp(
     adjustment: Adjustment,
     value: Double,
-    text: String,
-    short: String
+    text: String
   ) {
     let neutral = adjustment == .contrast ? 1.0 : 0
     let state = AdjustmentState.test(adjustment, value: value, 0...9, neutral: neutral)
     #expect(state.text == text)
-    #expect(state.shortText == short)
   }
 
   @Test func aLineIsATenthOfAStop() {
@@ -61,10 +68,12 @@ struct AdjustmentScaleTests {
     #expect(temperature.tickRange.lowerBound < -59 && temperature.tickRange.upperBound > 35)
   }
 
-  @Test func theRingIsFullAtTheFurtherEnd() {
-    #expect(AdjustmentState.test(value: 0).distance == 0)
-    #expect(AdjustmentState.test(value: 5, initial: 1).distance == 4.0 / 6)
-    #expect(AdjustmentState.test(value: -5, initial: 1).distance == -1)
+  @Test func theSliderGoesFromTheLeastToTheMost() {
+    #expect(AdjustmentState.test(value: -5).place == 0)
+    #expect(abs(AdjustmentState.test(value: 2.5).place - 0.75) < 1e-9)
+    #expect(AdjustmentState.test(value: 5, initial: 1).place == 1)
+    // 200 mireds between 500 and 20.
+    #expect(abs(temperature.place - 300.0 / 480) < 1e-9)
   }
 }
 
@@ -89,6 +98,13 @@ struct DialDragTests {
     // A quick finger passes it.
     #expect(drag.move(by: 5) == .reset)
     #expect(drag.ticks > 0)
+  }
+
+  @Test func aSliderCanHoldForLonger() {
+    var drag = DialDrag(from: AdjustmentState.test(value: 0), hold: 3)
+    #expect(drag.move(by: 2.9) == nil)
+    #expect(drag.move(by: 2.1) != nil)
+    #expect(abs(drag.ticks - 2) < 1e-9)
   }
 
   @Test func theDialEndsWhereTheRangeDoes() {

@@ -1,7 +1,7 @@
 import RohditorKit
 import SwiftUI
 
-/// A ruler that moves under a fixed mark in the middle, to change one value.
+/// A ruler that moves under a fixed mark in the middle, to change a value more finely than a slider can.
 ///
 /// Dragging anywhere on it changes the value from where it is. Every line that passes the mark is felt,
 /// and the ruler catches at the value that a reset gives. A double tap goes back there.

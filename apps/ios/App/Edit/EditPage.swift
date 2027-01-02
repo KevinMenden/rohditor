@@ -16,7 +16,7 @@ struct EditPage: View {
   @Environment(SpeedMeter.self) private var speed
   @AppStorage(SpeedMeter.isShownKey) private var showsSpeed = false
   @State private var showsControls = false
-  @State private var tool = EditTool.adjust
+  @State private var tool = EditTool.adjust(.light)
 
   /// Of its own for each time that the user crops. `nil` before the first.
   @State private var cropTool: CropTool?
@@ -53,6 +53,8 @@ struct EditPage: View {
           if showsSpeed { SpeedLabel().padding(.top, 4) }
           Spacer(minLength: 0)
           panel(edit)
+            // Before the space above it.
+            .layoutPriority(1)
             .frame(maxWidth: isSideways ? 340 : .infinity)
             .onGeometryChange(for: CGRect.self) {
               $0.frame(in: .global)
@@ -68,7 +70,9 @@ struct EditPage: View {
     .onChange(of: photo.isDragging && showsSpeed) { _, isMeasuring in
       isMeasuring ? speed.start() : speed.stop()
     }
-    .onChange(of: tool) {
+    .onChange(of: tool) { old, tool in
+      // The sections of the adjustments show the photo in the same way.
+      guard old == .crop || tool == .crop else { return }
       if tool == .crop { cropTool = CropTool(photo: photo) }
       photo.renderer.isZoomed = false
       photo.renderer.showsUncropped = tool == .crop
@@ -98,11 +102,12 @@ struct EditPage: View {
   private func panel(_ edit: EditState) -> some View {
     VStack(spacing: 10) {
       switch tool {
-      case .adjust:
+      case .adjust(let section):
         AdjustPanel(
           photo: photo,
           adjustments: edit.adjustments,
-          blackAndWhite: edit.blackAndWhite
+          blackAndWhite: edit.blackAndWhite,
+          section: section
         )
       case .crop:
         if let cropTool, let crop = photo.crop {

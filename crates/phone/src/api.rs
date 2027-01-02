@@ -538,13 +538,13 @@ impl OpenPhoto {
         self.change(|history, _| history.finish_drag());
     }
 
-    /// Put one adjustment back to what it is on an unedited photo. Quick.
-    pub fn reset_adjustment(&self, adjustment: Adjustment) {
-        self.reset(&[adjustment]);
+    /// Put these adjustments back to what they are on an unedited photo, as one undo step. Quick.
+    pub fn reset_adjustments(&self, adjustments: Vec<Adjustment>) {
+        self.reset(&adjustments);
     }
 
     /// Put all adjustments back. Edits that the phone has no controls for stay. Quick.
-    pub fn reset_adjustments(&self) {
+    pub fn reset_all_adjustments(&self) {
         self.reset(&Adjustment::ALL);
     }
 
