@@ -5,7 +5,7 @@ use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, OnceLock};
 
-use crate::NeuralDemosaicer;
+use crate::{ModelId, NeuralDemosaicer};
 
 type Loaded = Result<Arc<NeuralDemosaicer>, String>;
 
@@ -15,8 +15,10 @@ type Loaded = Result<Arc<NeuralDemosaicer>, String>;
 pub struct LazyDemosaicer(Arc<Inner>);
 
 struct Inner {
-    load: Box<dyn Fn() -> Loaded + Send + Sync>,
+    load: Arc<dyn Fn() -> Loaded + Send + Sync>,
     loaded: OnceLock<Loaded>,
+    /// Its identity if it was loaded before, see [`LazyDemosaicer::unloaded`].
+    known: Option<ModelId>,
 }
 
 impl LazyDemosaicer {
@@ -24,9 +26,29 @@ impl LazyDemosaicer {
     #[must_use]
     pub fn new(load: impl Fn() -> Loaded + Send + Sync + 'static) -> Self {
         Self(Arc::new(Inner {
-            load: Box::new(load),
+            load: Arc::new(load),
             loaded: OnceLock::new(),
+            known: None,
         }))
+    }
+
+    /// The same model, which is loaded again when it is next needed. It keeps its [`Self::id`].
+    #[must_use]
+    pub fn unloaded(&self) -> Self {
+        Self(Arc::new(Inner {
+            load: Arc::clone(&self.0.load),
+            loaded: OnceLock::new(),
+            known: self.id(),
+        }))
+    }
+
+    /// Its identity once it was loaded, for cache keys over its results. Never loads it.
+    #[must_use]
+    pub fn id(&self) -> Option<ModelId> {
+        match self.loaded() {
+            Some(loaded) => loaded.ok().map(|model| model.model_id()),
+            None => self.0.known,
+        }
     }
 
     /// The model, or why it cannot be used. Loads it on first use, which can take seconds, so
@@ -73,7 +95,8 @@ impl From<Arc<NeuralDemosaicer>> for LazyDemosaicer {
         let loaded = Ok(model);
         Self(Arc::new(Inner {
             loaded: OnceLock::from(loaded.clone()),
-            load: Box::new(move || loaded.clone()),
+            load: Arc::new(move || loaded.clone()),
+            known: None,
         }))
     }
 }

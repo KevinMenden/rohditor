@@ -257,42 +257,39 @@ impl NeuralStage {
             return options;
         };
         let stand_in = with_demosaic(NEURAL_FALLBACK_DEMOSAIC);
-        if model.loaded().is_none() {
-            if let Some(lane) = schedule {
-                self.load(
-                    lane,
-                    Loading {
-                        model: model.clone(),
-                        document_id,
-                        frame: Arc::clone(frame),
-                        recipe: recipe.clone(),
-                        options,
-                    },
-                );
-            }
-            return stand_in;
-        }
-        if let Some(lane) = schedule {
-            self.loading[lane.index()] = None;
-        }
-        let keys =
-            PreviewCacheKeys::new_for_pipeline(document_id, frame, recipe, options, pipeline);
-        let key = NeuralKey::new(&keys, options, recipe);
-        if cache.has_neural(&key) {
-            return options;
-        }
+        // Known also while a model that was loaded before is unloaded: what it made still counts.
+        let keys = model.id().map(|_| {
+            let keys =
+                PreviewCacheKeys::new_for_pipeline(document_id, frame, recipe, options, pipeline);
+            let key = NeuralKey::new(&keys, options, recipe);
+            (keys, key)
+        });
+        let cached = (keys.as_ref()).is_some_and(|(_, key)| cache.has_neural(key));
         let Some(lane) = schedule else {
+            return if cached { options } else { stand_in };
+        };
+        let (active, failed) = (&self.active[lane.index()], &self.failed[lane.index()]);
+        let running_or_failed = keys.as_ref().is_some_and(|(_, key)| {
+            (active.as_ref()).is_some_and(|active| active.key == *key)
+                || (failed.as_ref()).is_some_and(|(failed, _)| failed == key)
+        });
+        if cached || running_or_failed {
+            self.loading[lane.index()] = None;
+            return if cached { options } else { stand_in };
+        }
+        let (Some((keys, key)), Some(_)) = (keys, model.loaded()) else {
+            self.load(
+                lane,
+                Loading {
+                    model: model.clone(),
+                    document_id,
+                    frame: Arc::clone(frame),
+                    recipe: recipe.clone(),
+                    options,
+                },
+            );
             return stand_in;
         };
-        let running = self.active[lane.index()]
-            .as_ref()
-            .is_some_and(|active| active.key == key);
-        let failed = self.failed[lane.index()]
-            .as_ref()
-            .is_some_and(|(failed, _)| *failed == key);
-        if running || failed {
-            return stand_in;
-        }
         self.cancel(lane);
         let id = self.next_id;
         self.next_id += 1;
@@ -350,12 +347,13 @@ impl NeuralStage {
             else {
                 continue;
             };
-            // The report may be of a model that was replaced before it was loaded.
-            if pipeline.neural_model(&waiting.recipe).as_ref() != Some(&waiting.model) {
-                continue;
-            }
             let document_id = waiting.document_id;
-            if let Some(Err(reason)) = waiting.model.loaded() {
+            // Another model may have taken its place, or it was unloaded for others meanwhile:
+            // then the preview goes on with the one that is there now.
+            let current = pipeline.neural_model(&waiting.recipe);
+            if let Some(Err(reason)) = waiting.model.loaded()
+                && current.as_ref() == Some(&waiting.model)
+            {
                 if lane == PreviewLane::Edited {
                     sink.send(WorkerEvent::Warning {
                         document_id,
@@ -866,6 +864,67 @@ mod tests {
         assert!(after_a_newer_preview(load, &rcd).1.is_empty());
         let (_, warnings) = after_a_newer_preview(load, &EditRecipe::default());
         assert_eq!(warnings.len(), 1);
+    }
+
+    /// Hands out a model of its own for each answer, as if others were asked for in between.
+    #[derive(Debug)]
+    struct Unloading(std::sync::Mutex<LazyDemosaicer>);
+
+    impl rohditor_core::NeuralModels for Unloading {
+        fn model(&self, _: Option<&rohditor_edit::NeuralModel>) -> Option<LazyDemosaicer> {
+            Some(self.0.lock().expect("the model").clone())
+        }
+    }
+
+    #[test]
+    fn a_model_that_was_unloaded_for_others_loads_again_and_its_source_stays() {
+        let models = Arc::new(Unloading(std::sync::Mutex::new(LazyDemosaicer::new(
+            || Ok(flat_neural()),
+        ))));
+        let unload = || {
+            let mut model = models.0.lock().expect("the model");
+            *model = model.unloaded();
+        };
+        let pipeline = CpuPipeline::default().with_neural_models(models.clone());
+        let (requests, reports) = mpsc::channel();
+        let (events, _received) = mpsc::channel();
+        let sink = EventSink::new(events, crate::wake::noop());
+        let mut stage = NeuralStage::new(requests);
+        let (mut cache, compared) = (PreviewCache::default(), PreviewCache::default());
+        let frame = Arc::new(crate::coordinator::fake_frame());
+        let route = |stage: &mut NeuralStage, cache: &PreviewCache| {
+            let (recipe, lane) = (EditRecipe::default(), Some(PreviewLane::Edited));
+            let options = neural_options();
+            (stage
+                .route(&pipeline, 1, &frame, &recipe, options, cache, lane)
+                .render)
+                .demosaic
+        };
+        let loaded = || {
+            let report = reports.recv_timeout(Duration::from_secs(30));
+            assert!(matches!(report, Ok(WorkerRequest::NeuralModelLoaded)));
+        };
+        let edited = PreviewLane::Edited.index();
+
+        // Unloaded before the stage hears that it was loaded: the preview waits for it again.
+        route(&mut stage, &cache);
+        loaded();
+        unload();
+        stage.model_loaded(&pipeline, &cache, &compared, &sink);
+        assert!(stage.loading[edited].is_some());
+        loaded();
+        stage.model_loaded(&pipeline, &cache, &compared, &sink);
+        assert!(stage.active[edited].is_some());
+
+        // Unloaded while its pass runs and after it: neither loads it again.
+        unload();
+        route(&mut stage, &cache);
+        assert!(stage.active[edited].is_some() && stage.loading[edited].is_none());
+        let result = next_result(&reports);
+        cache.prepare(&result.keys, &frame);
+        stage.finish(*result, &mut cache, &sink);
+        assert_eq!(route(&mut stage, &cache), DemosaicAlgorithm::Neural);
+        assert!(stage.loading[edited].is_none());
     }
 
     #[test]

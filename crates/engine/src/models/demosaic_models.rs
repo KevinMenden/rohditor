@@ -43,7 +43,6 @@ pub(super) struct Slot {
     /// What it is loaded from; `None` for a model that was handed over loaded.
     installed: Option<InstalledModel>,
     name: String,
-    backend: Backend,
     identity: Identity,
     model: Mutex<LazyDemosaicer>,
 }
@@ -253,7 +252,6 @@ impl Slot {
         let identity = Identity::default();
         Self {
             name: installed.name().to_owned(),
-            backend,
             model: Mutex::new(lazy(installed.clone(), backend, Arc::clone(&identity))),
             identity,
             installed: Some(installed.clone()),
@@ -265,7 +263,6 @@ impl Slot {
         Self {
             installed: None,
             name: name.to_owned(),
-            backend: Backend::Cpu,
             identity: Arc::new(OnceLock::from(
                 loaded.map(|model| model.model_id().sha256_hex()),
             )),
@@ -280,8 +277,8 @@ impl Slot {
     /// Load it again when it is next needed. One that failed to load keeps its reason.
     fn unload(&self) {
         let mut model = lock(&self.model);
-        if let Some(installed) = self.installed.as_ref().filter(|_| model.is_usable()) {
-            *model = lazy(installed.clone(), self.backend, Arc::clone(&self.identity));
+        if self.installed.is_some() && model.is_usable() {
+            *model = model.unloaded();
         }
     }
 

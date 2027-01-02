@@ -185,17 +185,20 @@ impl NeuralArgs {
         if let Some(path) = &self.model {
             return self.load_file(path).map(Some);
         }
-        // Models that edits name are loaded with their photo, which also warns without one.
-        let result = if methods.contains(&DemosaicMethod::Neural) {
-            self.load(plugins).map(drop)
-        } else {
-            Ok(())
+        let models = match self.installed(plugins) {
+            Ok(models) => models,
+            Err(error) => {
+                eprintln!("warning: {error:#}");
+                return Ok(None);
+            }
         };
-        let models = result.and_then(|()| self.installed(plugins));
-        if let Err(error) = &models {
+        // Models that edits name are loaded with their photo, which also warns without one.
+        if methods.contains(&DemosaicMethod::Neural)
+            && let Err(error) = load_active(models.as_ref())
+        {
             eprintln!("warning: {error:#}");
         }
-        Ok(models.or_else(|_| self.installed(plugins)).ok())
+        Ok(Some(models))
     }
 
     fn load_file(&self, path: &Path) -> Result<Arc<dyn NeuralModels>> {

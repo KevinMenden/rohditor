@@ -10,8 +10,9 @@ use crate::CpuPipeline;
 
 /// The neural demosaic models that photos can be developed with.
 ///
-/// The answers must stay the same for as long as a pipeline holds them, because one photo asks
-/// several times.
+/// They must name the same models for as long as a pipeline holds them, because one photo asks
+/// several times. A model may be unloaded in between, which gives another `LazyDemosaicer` with the
+/// same identity.
 pub trait NeuralModels: fmt::Debug + Send + Sync {
     /// The model `named`, or the one for photos that name none; `None` when it is not there. Ask
     /// only for a photo that is to be developed with it: the app runtime keeps just the models
@@ -59,9 +60,10 @@ impl CpuPipeline {
     }
 
     /// Identity of the model for `recipe`, for cache keys over its results. Loads it like
-    /// [`Self::neural`].
+    /// [`Self::neural`] unless it was loaded before.
     #[must_use]
     pub fn neural_model_id(&self, recipe: &EditRecipe) -> Option<ModelId> {
-        self.neural(recipe).map(|model| model.model_id())
+        let model = self.neural_model(recipe)?;
+        (model.id()).or_else(|| Some(model.get().ok()?.model_id()))
     }
 }
