@@ -270,6 +270,7 @@ class FakePhoto implements OpenPhoto {
         state(Adjustment.exposure, exposure, 5),
         state(Adjustment.contrast, contrast, 1),
       ],
+      blackAndWhite: false,
       canUndo: _undo.isNotEmpty,
       canRedo: _redo.isNotEmpty,
     );

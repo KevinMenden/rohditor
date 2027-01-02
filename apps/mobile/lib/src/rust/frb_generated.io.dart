@@ -692,6 +692,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     wire_cst_edit_state wireObj,
   ) {
     wireObj.adjustments = cst_encode_list_adjustment_state(apiObj.adjustments);
+    wireObj.black_and_white = cst_encode_bool(apiObj.blackAndWhite);
     wireObj.can_undo = cst_encode_bool(apiObj.canUndo);
     wireObj.can_redo = cst_encode_bool(apiObj.canRedo);
   }
@@ -2131,6 +2132,9 @@ final class wire_cst_edit_state extends ffi.Struct {
   external ffi.Pointer<wire_cst_list_adjustment_state> adjustments;
 
   @ffi.Bool()
+  external bool black_and_white;
+
+  @ffi.Bool()
   external bool can_undo;
 
   @ffi.Bool()
@@ -2139,10 +2143,12 @@ final class wire_cst_edit_state extends ffi.Struct {
   static ffi.Pointer<wire_cst_edit_state> $allocate(
     ffi.Allocator $allocator, {
     required ffi.Pointer<wire_cst_list_adjustment_state> adjustments,
+    required bool black_and_white,
     required bool can_undo,
     required bool can_redo,
   }) => $allocator<wire_cst_edit_state>()
     ..ref.adjustments = adjustments
+    ..ref.black_and_white = black_and_white
     ..ref.can_undo = can_undo
     ..ref.can_redo = can_redo;
 }

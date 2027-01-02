@@ -75,6 +75,7 @@ pub(crate) fn defaults(camera: &CameraCalibration, recipe: &EditRecipe) -> EditR
 pub(crate) fn states(recipe: &EditRecipe, defaults: &EditRecipe) -> Vec<AdjustmentState> {
     Adjustment::ALL
         .into_iter()
+        .filter(|adjustment| adjustment.parameter().section().has_effect(recipe))
         .map(|adjustment| {
             let parameter = adjustment.parameter();
             let range = parameter.range();
@@ -91,7 +92,7 @@ pub(crate) fn states(recipe: &EditRecipe, defaults: &EditRecipe) -> Vec<Adjustme
         .collect()
 }
 
-/// `recipe` with `adjustments` at their defaults.
+/// `recipe` with `adjustments` at their defaults. Controls whose section has no effect stay.
 pub(crate) fn reset(
     recipe: &EditRecipe,
     defaults: &EditRecipe,
@@ -101,7 +102,7 @@ pub(crate) fn reset(
         .iter()
         .map(|adjustment| adjustment.parameter())
         .fold(recipe.clone(), |recipe, parameter| {
-            if is_changed(parameter, &recipe, defaults) {
+            if parameter.section().has_effect(&recipe) && is_changed(parameter, &recipe, defaults) {
                 parameter.with_value(&recipe, defaults, parameter.get(defaults, defaults))
             } else {
                 recipe

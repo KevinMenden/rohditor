@@ -99,7 +99,11 @@ struct EditPage: View {
     VStack(spacing: 10) {
       switch tool {
       case .adjust:
-        AdjustPanel(photo: photo, adjustments: edit.adjustments)
+        AdjustPanel(
+          photo: photo,
+          adjustments: edit.adjustments,
+          blackAndWhite: edit.blackAndWhite
+        )
       case .crop:
         if let cropTool, let crop = photo.crop { CropPanel(tool: cropTool, crop: crop) }
       }

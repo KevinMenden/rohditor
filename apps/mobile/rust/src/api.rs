@@ -96,6 +96,7 @@ pub struct _AdjustmentState {
 #[frb(mirror(EditState))]
 pub struct _EditState {
     pub adjustments: Vec<AdjustmentState>,
+    pub black_and_white: bool,
     pub can_undo: bool,
     pub can_redo: bool,
 }

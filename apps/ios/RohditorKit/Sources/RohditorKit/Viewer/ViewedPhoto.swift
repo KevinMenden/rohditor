@@ -205,6 +205,10 @@ public final class ViewedPhoto: Identifiable {
     change { $0.resetAdjustments() }
   }
 
+  public func setBlackAndWhite(_ enabled: Bool) {
+    change { $0.setBlackAndWhite(enabled: enabled) }
+  }
+
   /// Crop the photo to `rect`, as far as it goes, while a finger drags the frame. ``finishDrag()`` follows.
   /// With `moveTogether` all edges stop once one of them has to.
   func dragCrop(to rect: CropRect, moveTogether: Bool) {
@@ -263,8 +267,10 @@ public final class ViewedPhoto: Identifiable {
     updateEdit()
     // A paste or its undo changes the LUT.
     if !isDragging { updateNotices() }
-    // All of the photo looks the same whatever its crop is.
-    if !renderer.showsUncropped || before == nil || edit?.adjustments != before?.adjustments {
+    // All of the photo looks the same whatever its crop is, but not whatever its color mode is.
+    let lookChanged =
+      edit?.adjustments != before?.adjustments || edit?.blackAndWhite != before?.blackAndWhite
+    if !renderer.showsUncropped || before == nil || lookChanged {
       renderer.editChanged(isDragging: isDragging)
     }
     if !isDragging { writer.write { try source.save() } }
