@@ -48,6 +48,8 @@ struct AdjustPanel: View {
           )
         )
         .font(.subheadline)
+        // The tint of the app is as white as the knob.
+        .tint(Look.accent)
         .fixedSize()
       case .effects: EmptyView()
       }

@@ -30,6 +30,7 @@ struct LicensesPage: View {
       if let error { Text(error) }
       if showsSwitch || showsSpeed {
         Toggle("Show the speed of the sliders", isOn: $showsSpeed)
+          .tint(Look.accent)
       }
     }
     .navigationTitle("Licenses")

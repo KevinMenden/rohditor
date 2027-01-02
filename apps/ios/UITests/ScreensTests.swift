@@ -131,7 +131,8 @@ final class ScreensTests: XCTestCase {
     app.slider("Dehaze").drag(by: 40)
     keepScreenshot("effects")
     // Only what is in this section.
-    app.buttons["Reset"].tap()
+    // iOS has the menu twice, one in the other.
+    app.buttons["Reset"].firstMatch.tap()
     app.buttons["Reset Effects"].tap()
     XCTAssertEqual(vignette.value as? String, "0")
     app.buttons["Light"].tap()
