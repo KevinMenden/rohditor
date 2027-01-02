@@ -308,7 +308,7 @@ impl Workspace {
                 .update(cx, |session, cx| session.toggle_comparison(mode, cx));
         }))
         .on_action(cx.listener(|this, action: &CompareWith, _, cx| {
-            this.compare_with(action.0, cx);
+            this.compare_with(action.0.clone(), cx);
         }))
         .on_action(cx.listener(|this, _: &ComparePhotos, _, cx| this.toggle_photo_pair(cx)))
         .on_action(cx.listener(|this, _: &SwitchComparedPhoto, _, cx| {

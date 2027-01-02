@@ -154,8 +154,8 @@ impl Harness {
                     if neural.is_some() {
                         settings.set_demosaic(rohditor_demosaic::DemosaicAlgorithm::Neural);
                     }
-                    let demosaic_model =
-                        rohditor_engine::models::ActiveDemosaicModel::new(settings.cpu_only());
+                    let demosaic_models =
+                        rohditor_engine::models::DemosaicModels::new(settings.cpu_only());
                     let plugins = rohditor_engine::plugins::PluginRegistry::discover(
                         Some(&config.join("data/plugins")),
                         Some(&config.join("plugin-cache")),
@@ -169,7 +169,7 @@ impl Harness {
                         )
                     });
                     let workers = SessionWorkers::start_with_plugins(
-                        demosaic_model.clone(),
+                        demosaic_models.clone(),
                         mask_models,
                         Some(config.join("noise")),
                         Some(config.join("camera-looks")),
@@ -183,7 +183,7 @@ impl Harness {
                         config: Some(config.clone()),
                         // The neural model is installed next to the settings.
                         data: Some(config.join("data")),
-                        demosaic_model,
+                        demosaic_models,
                         plugins,
                         mcp_socket: Some(config.join("mcp.sock")),
                         publish_records: Some(config.join("data/publish")),

@@ -8,6 +8,7 @@ mod black_and_white;
 mod choices;
 mod control;
 mod demosaic;
+pub use demosaic::demosaic_label;
 mod filter;
 mod group;
 mod info;
@@ -30,7 +31,7 @@ use gpui::{
     App, Context, Div, Entity, FocusHandle, IntoElement, Render, RenderImage, SharedString, Window,
     div, prelude::*,
 };
-use rohditor_core::{DemosaicWarning, Histogram, resolve_demosaic};
+use rohditor_core::{DemosaicWarning, Histogram};
 use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::{CurveChannel, EditRecipe, RecipeSection};
 use rohditor_engine::luts::{LutStore, LutWarning};
@@ -115,11 +116,7 @@ impl Model {
             info.photometric_interpretation == PhotometricInterpretation::LinearRaw
         });
         let default_demosaic = session.settings().demosaic();
-        let demosaic = resolve_demosaic(
-            document.edits.recipe(),
-            default_demosaic,
-            session.neural_unavailable().is_none(),
-        );
+        let demosaic = session.resolve_demosaic(document.edits.recipe());
         Self {
             photo_open: true,
             recipes: Some((document.edits.recipe().clone(), document.default_recipe())),

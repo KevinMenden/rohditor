@@ -19,11 +19,13 @@ use rohditor_smartpreview::{FORMAT_VERSION, read_smart_preview_metadata, smart_p
 use super::{
     FolderEvent, FolderRun, FolderSummary, SmartPreviewWriter, SmartPreviews, outdated_in,
 };
-use crate::coordinator::test_support::{PathDecoder, flat_neural, flat_neural_of, sized_frame};
+use crate::coordinator::test_support::{
+    PathDecoder, flat_neural, flat_neural_of, named_model, sized_frame,
+};
 use crate::coordinator::{RenderCoordinator, WorkerEvent};
 use crate::document::PreviewTicket;
 use crate::luts::LutLibrary;
-use crate::models::ActiveDemosaicModel;
+use crate::models::DemosaicModels;
 use crate::noise_cache::NoiseCache;
 
 const DEMOSAIC: DemosaicAlgorithm = DemosaicAlgorithm::Rcd;
@@ -168,6 +170,47 @@ fn a_smart_preview_follows_the_method_of_the_edit() {
 }
 
 #[test]
+fn a_smart_preview_is_of_the_model_the_edit_names() {
+    let folder = tempfile::tempdir().expect("scratch folder");
+    let raw_file = folder.path().join("a.ARW");
+    let (active, named) = (flat_neural_of(0.25), flat_neural_of(0.5));
+    let models = DemosaicModels::new(true);
+    models.set_all(vec![active.clone().into(), named.clone().into()]);
+    let with = |models: &DemosaicModels| SmartPreviews {
+        pipeline: CpuPipeline::default().with_neural_models(models.current()),
+        ..previews()
+    };
+    let current = |previews: &SmartPreviews| previews.is_current(&raw_file).expect("readable");
+    let save = |method| {
+        let recipe = EditRecipe {
+            demosaic: Some(method),
+            ..EditRecipe::default()
+        };
+        save_recipe(&PhotoId::original(&raw_file), &recipe).expect("save");
+    };
+    let write = |previews: &SmartPreviews| {
+        let frame = Some(Arc::new(frame()));
+        (previews.write(&raw_file, frame, &CancellationToken::new())).expect("write");
+    };
+
+    // An edit that names no model has the file it had when there was only one.
+    let mut single = previews();
+    single.pipeline = CpuPipeline::default().with_neural(active);
+    save(DemosaicMethod::Neural);
+    write(&single);
+    assert!(current(&with(&models)));
+
+    save(named_model(&named));
+    assert!(!current(&with(&models)));
+    write(&with(&models));
+    // Another active model leaves this file as it is; without the named one, AMaZE takes over.
+    models.set_all(vec![named.into()]);
+    assert!(current(&with(&models)));
+    models.set_all(vec![flat_neural_of(0.25).into()]);
+    assert!(!current(&with(&models)));
+}
+
+#[test]
 fn the_writer_follows_the_neural_model_that_is_active() {
     let folder = tempfile::tempdir().expect("scratch folder");
     let raw_file = folder.path().join("a.ARW");
@@ -176,22 +219,24 @@ fn the_writer_follows_the_neural_model_that_is_active() {
         ..EditRecipe::default()
     };
     save_recipe(&PhotoId::original(&raw_file), &recipe).expect("save");
-    let demosaic_model = ActiveDemosaicModel::new(true);
+    let demosaic_models = DemosaicModels::new(true);
     let writer = SmartPreviewWriter::start_with(
         Arc::new(PathDecoder::default()),
         None,
         LutLibrary::default(),
-        demosaic_model.clone(),
+        demosaic_models.clone(),
         CpuPipeline::default,
     )
     .expect("start writer");
     let open = Arc::new(frame());
     let models = [None, Some(flat_neural_of(0.25)), Some(flat_neural_of(0.5))];
     for model in models {
-        demosaic_model.set(model.clone().map(Into::into));
+        demosaic_models.set(model.clone().map(Into::into));
         writer.refresh(raw_file.clone(), Some(&open), options(), true);
         let mut current = previews();
-        current.pipeline = CpuPipeline::default().with_neural_model(model.map(Into::into));
+        if let Some(model) = model {
+            current.pipeline = CpuPipeline::default().with_neural(model);
+        }
         let deadline = Instant::now() + TIMEOUT;
         while !current.is_current(&raw_file).expect("readable edit") {
             assert!(Instant::now() < deadline, "not written with this model");

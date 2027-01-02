@@ -1,6 +1,8 @@
 //! The bars around the content.
 
-use gpui::{Context, Hsla, IntoElement, Role, SharedString, Window, div, img, prelude::*, px};
+use gpui::{
+    Action as _, Context, Hsla, IntoElement, Role, SharedString, Window, div, img, prelude::*, px,
+};
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument, file_name};
@@ -16,6 +18,7 @@ use crate::actions::{
     UseComparedDemosaic, ZoomToFit,
 };
 use crate::assets::Icon;
+use crate::panels::develop::demosaic_label;
 use crate::session::Session;
 use crate::theme::{
     SMALL_FONT_SIZE, STATUS_BAR_HEIGHT, TAB_HEIGHT, TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH,
@@ -311,7 +314,7 @@ impl Workspace {
         // A photo that cannot use the method chosen is compared with something else.
         let baseline = session
             .before_baseline()
-            .unwrap_or_else(|| session.compared_with());
+            .unwrap_or_else(|| session.compared_with().clone());
         let demosaics = session.other_demosaics();
         let usable = session.usable_demosaic();
         let linked = session.comparison().is_linked();
@@ -333,15 +336,22 @@ impl Workspace {
                 });
                 let baselines = [BeforeBaseline::Default, BeforeBaseline::AtOpen]
                     .into_iter()
-                    .map(|one| MenuEntry::command(CompareWith(one)).checked(baseline == one));
+                    .map(|one| {
+                        let checked = baseline == one;
+                        MenuEntry::command(CompareWith(one)).checked(checked)
+                    });
                 let heading = (!demosaics.is_empty()).then(|| MenuEntry::heading("Demosaic"));
                 let demosaics = demosaics.iter().map(|method| {
-                    let compared = BeforeBaseline::Demosaic(*method);
-                    MenuEntry::command(CompareWith(compared))
-                        .labelled(method.label())
-                        .checked(baseline == compared)
+                    let compared = BeforeBaseline::Demosaic(method.clone());
+                    let checked = baseline == compared;
+                    let action = CompareWith(compared);
+                    // Not by its command: an installed model has none.
+                    MenuEntry::new(demosaic_label(method), move |window, cx| {
+                        window.dispatch_action(action.boxed_clone(), cx);
+                    })
+                    .checked(checked)
                 });
-                let using = usable.map(|method| {
+                let using = usable.as_ref().map(|method| {
                     MenuEntry::command(UseComparedDemosaic)
                         .labelled(format!("Use this method ({})", method.label()))
                 });

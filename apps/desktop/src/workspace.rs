@@ -430,7 +430,7 @@ impl Workspace {
     /// Choose what the edit is compared with. A demosaic that the photo cannot use is refused with
     /// a toast: the menu does not offer it, but the command palette does.
     fn compare_with(&mut self, baseline: BeforeBaseline, cx: &mut Context<Self>) {
-        if let BeforeBaseline::Demosaic(method) = baseline
+        if let BeforeBaseline::Demosaic(method) = &baseline
             && let Some(text) = self.session.read(cx).demosaic_comparison_refusal(method)
         {
             self.overlays.update(cx, |overlays, cx| {

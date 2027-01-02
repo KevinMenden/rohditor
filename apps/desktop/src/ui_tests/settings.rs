@@ -433,7 +433,7 @@ fn an_open_photo_follows_the_installed_neural_model() {
     };
     let edit = |session: &Session| {
         let document = session.document().expect("a photo");
-        document.edits.recipe().demosaic
+        document.edits.recipe().demosaic.clone()
     };
     let ran = |session: &Session| {
         let shown = session.document()?.preview.diagnostics?;
@@ -468,6 +468,27 @@ fn an_open_photo_follows_the_installed_neural_model() {
     harness.capture("neural-model-photo-removed");
 }
 
+/// The manifest of a raw denoiser that runs with [`tiny_model`].
+pub(super) const NIND_CONFIG: &str = r#"{
+    "id": "rawdenoise-nind",
+    "name": "Raw Denoise NIND",
+    "description": "UtNet2 raw denoiser trained on RawNIND",
+    "task": "rawdenoise",
+    "arch": "utnet2",
+    "backend": "onnx",
+    "version": "1.0",
+    "tiling": true,
+    "model_card": {
+        "author": "Benoit Brummer",
+        "license": "GPL-3.0",
+        "training_data": "RawNIND"
+    },
+    "attributes": {
+        "input_sizes": [512],
+        "model_bayer": { "input_kind": "bayer_v1", "wb_norm": "none" }
+    }
+}"#;
+
 pub(super) fn write_dtmodel(path: &std::path::Path, entries: &[(&str, &[u8])]) {
     use std::io::Write as _;
     use zip::ZipWriter;
@@ -490,25 +511,6 @@ fn dtmodel_packages_are_installed_selected_and_removed() {
     let mut harness = Harness::new();
     std::fs::create_dir_all(&harness.config).expect("scratch");
     let tiny = std::fs::read(tiny_model()).expect("tiny.onnx");
-    let nind_config = br#"{
-        "id": "rawdenoise-nind",
-        "name": "Raw Denoise NIND",
-        "description": "UtNet2 raw denoiser trained on RawNIND",
-        "task": "rawdenoise",
-        "arch": "utnet2",
-        "backend": "onnx",
-        "version": "1.0",
-        "tiling": true,
-        "model_card": {
-            "author": "Benoit Brummer",
-            "license": "GPL-3.0",
-            "training_data": "RawNIND"
-        },
-        "attributes": {
-            "input_sizes": [512],
-            "model_bayer": { "input_kind": "bayer_v1", "wb_norm": "none" }
-        }
-    }"#;
     let bsrgan_config = br#"{
         "id": "upscale-bsrgan",
         "name": "BSRGAN 2x",
@@ -525,7 +527,7 @@ fn dtmodel_packages_are_installed_selected_and_removed() {
     write_dtmodel(
         &nind_path,
         &[
-            ("rawdenoise-nind/config.json", nind_config),
+            ("rawdenoise-nind/config.json", NIND_CONFIG.as_bytes()),
             ("rawdenoise-nind/model_bayer.onnx", &tiny),
         ],
     );

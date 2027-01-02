@@ -64,7 +64,7 @@ use rohditor_engine::luts::LutLibrary;
 use rohditor_engine::mask_inference::{
     MaskGpuDevice, MaskModelProvider, MaskService, MaskServiceLimits,
 };
-use rohditor_engine::models::ActiveDemosaicModel;
+use rohditor_engine::models::DemosaicModels;
 use rohditor_engine::noise_cache::NoiseCache;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument};
 use rohditor_engine::plugins::PluginRegistry;
@@ -124,11 +124,11 @@ pub struct SessionWorkers {
 
 impl SessionWorkers {
     /// Start the desktop workers with the initial enabled-plugin snapshot. They develop each photo
-    /// with the model that `demosaic_model` holds then. `mask_models` supplies the segmentation
+    /// with the model that `demosaic_models` holds then. `mask_models` supplies the segmentation
     /// models; nothing is loaded until a mask is requested. Previews and exports apply the LUTs of
     /// `luts`.
     pub fn start_with_plugins(
-        demosaic_model: ActiveDemosaicModel,
+        demosaic_models: DemosaicModels,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
         camera_look_cache: Option<PathBuf>,
@@ -136,7 +136,7 @@ impl SessionWorkers {
         luts: LutLibrary,
     ) -> Result<Self> {
         Self::start_inner(
-            demosaic_model,
+            demosaic_models,
             mask_models,
             noise_cache,
             camera_look_cache,
@@ -146,7 +146,7 @@ impl SessionWorkers {
     }
 
     fn start_inner(
-        demosaic_model: ActiveDemosaicModel,
+        demosaic_models: DemosaicModels,
         mask_models: Arc<dyn MaskModelProvider>,
         noise_cache: Option<PathBuf>,
         camera_look_cache: Option<PathBuf>,
@@ -155,9 +155,9 @@ impl SessionWorkers {
     ) -> Result<Self> {
         let plugins = rohditor_engine::pipeline::session_plugin_set(registry);
         let (wake, woken) = wake::channel();
-        let mut coordinator = RenderCoordinator::with_demosaic_model(
+        let mut coordinator = RenderCoordinator::with_demosaic_models(
             wake.clone(),
-            demosaic_model.clone(),
+            demosaic_models.clone(),
             luts.clone(),
         )
         .map_err(|e| anyhow!(e))?;
@@ -179,7 +179,7 @@ impl SessionWorkers {
             mask_models,
             saves: Saves::start(wake.clone())?,
             sidecar_watcher: SidecarWatcher::start(wake.clone())?,
-            smart_previews: SmartPreviewWriter::start(demosaic_model, noise_cache, luts)?,
+            smart_previews: SmartPreviewWriter::start(demosaic_models, noise_cache, luts)?,
             woken,
             wake,
         })
@@ -288,7 +288,7 @@ impl Session {
                 queue: wgpu.queue.clone(),
             }));
         }
-        Self {
+        let session = Self {
             renderer,
             settings_file,
             document: None,
@@ -322,7 +322,9 @@ impl Session {
             mask_models: workers.mask_models,
             _wake: workers.woken.run(cx, Self::tick),
             timer: None,
-        }
+        };
+        session.identify_demosaic_models(cx);
+        session
     }
 
     /// Where the segmentation models of the AI masks come from.
@@ -335,9 +337,9 @@ impl Session {
         self.renderer.coordinator.camera_look_cache()
     }
 
-    /// The neural demosaic model, which follows what is chosen in the settings.
-    pub fn demosaic_model(&self) -> &ActiveDemosaicModel {
-        &self.settings_file.demosaic_model
+    /// The neural demosaic models, which follow what is installed and chosen in the settings.
+    pub fn demosaic_models(&self) -> &DemosaicModels {
+        &self.settings_file.demosaic_models
     }
 
     pub fn document(&self) -> Option<&OpenDocument> {

@@ -19,13 +19,13 @@ use crate::cpu::{
 };
 use crate::export_resize::resize_for_export;
 use crate::loaded_assets::{LoadedAssets, LutSet};
+use crate::neural_models::NeuralModels;
 use crate::plugin_stage::{PluginSet, PluginStageCache, has_runnable_edits};
 use crate::{
     CancellationToken, DitherMode, ExportColorSpace, ExportImage, OutputBitDepth, OutputPolicy,
     OutputSharpening, OutputSize, PipelineError, local_detail_variants,
 };
 use rohditor_edit::EditRecipe;
-use rohditor_neural::{LazyDemosaicer, ModelId, NeuralDemosaicer};
 use rohditor_optics::{OpticsProvenance, OpticsService};
 use rohditor_raw::RawFrame;
 use std::mem::size_of;
@@ -36,9 +36,9 @@ use std::time::Instant;
 #[derive(Debug, Clone)]
 pub struct CpuPipeline {
     optics: Option<Arc<OpticsService>>,
-    /// Model for [`DemosaicAlgorithm::Neural`], loaded on first use; without one, that
-    /// algorithm fails with [`PipelineError::NeuralUnavailable`].
-    neural: Option<LazyDemosaicer>,
+    /// Models for [`DemosaicAlgorithm::Neural`]; without the one a photo needs, that algorithm
+    /// fails with [`PipelineError::NeuralUnavailable`].
+    pub(crate) neural: Option<Arc<dyn NeuralModels>>,
     /// Plugins and LUTs of recipes; none unless the app runtime loaded some.
     pub(super) assets: LoadedAssets,
 }
@@ -70,25 +70,6 @@ impl CpuPipeline {
         }
     }
 
-    /// Enable [`DemosaicAlgorithm::Neural`] with a loaded model.
-    #[must_use]
-    pub fn with_neural(self, neural: Arc<NeuralDemosaicer>) -> Self {
-        self.with_neural_model(Some(neural.into()))
-    }
-
-    /// Use `model` for [`DemosaicAlgorithm::Neural`]. It is loaded when a photo first needs it.
-    #[must_use]
-    pub fn with_neural_model(mut self, model: Option<LazyDemosaicer>) -> Self {
-        self.neural = model;
-        self
-    }
-
-    /// The model of [`Self::with_neural_model`], loaded or not.
-    #[must_use]
-    pub const fn neural_model(&self) -> Option<&LazyDemosaicer> {
-        self.neural.as_ref()
-    }
-
     /// Run the plugin edits of recipes with `plugins`. Without them, plugin edits are kept in
     /// the recipe but not applied.
     #[must_use]
@@ -115,20 +96,6 @@ impl CpuPipeline {
     #[must_use]
     pub fn luts(&self) -> &LutSet {
         &self.assets.luts
-    }
-
-    /// The neural demosaic model, if there is one that loads. The first call loads it, so ask only
-    /// for a photo that needs it.
-    #[must_use]
-    pub fn neural(&self) -> Option<&NeuralDemosaicer> {
-        self.neural.as_ref()?.get().ok()
-    }
-
-    /// Identity of the neural model, for cache keys over its results. Loads it like
-    /// [`Self::neural`].
-    #[must_use]
-    pub fn neural_model_id(&self) -> Option<ModelId> {
-        self.neural().map(NeuralDemosaicer::model_id)
     }
 
     /// The shared optics service, when this processor has one.

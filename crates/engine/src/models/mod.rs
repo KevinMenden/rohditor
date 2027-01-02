@@ -18,14 +18,14 @@
 //! listed. Every model serves one [`ModelRole`]; for the selectable roles, the settings remember
 //! which model is active (see [`ModelRegistry::active`]).
 
-mod active_demosaic;
 mod archive;
+mod demosaic_models;
 mod download;
 mod install;
 pub use install::ModelLifecycleError;
 pub(crate) mod plugin_packs;
 
-pub use active_demosaic::ActiveDemosaicModel;
+pub use demosaic_models::DemosaicModels;
 pub use plugin_packs::{PluginModelSource, PluginModels};
 #[cfg(test)]
 mod tests;
@@ -36,10 +36,10 @@ use std::sync::Arc;
 
 use rohditor_edit::AiMaskKind;
 use rohditor_neural::{
-    Backend, ModelCard, ModelManifest, ModelPackage, ModelTask, NeuralDemosaicer, NeuralError,
-    UpscaleFactor, Upscaler,
+    Backend, ModelCard, ModelFile, ModelId, ModelManifest, ModelPackage, ModelTask,
+    NeuralDemosaicer, NeuralError, UpscaleFactor, Upscaler, demosaic_package_id,
 };
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::settings::AppSettings;
 use crate::staging;
@@ -382,6 +382,14 @@ impl ModelRegistry {
             .collect()
     }
 
+    /// The identity that [`Self::load_demosaicer`] gives `model`. Reads its files without loading it.
+    pub fn demosaicer_id(model: &InstalledModel) -> Result<ModelId, NeuralError> {
+        match model.source {
+            ModelSource::Rohditor => ModelFile::id_of(&model.path),
+            ModelSource::Package(_) | ModelSource::Plugin(_) => demosaic_package_id(&model.path),
+        }
+    }
+
     /// Load `model` as the neural demosaic, on the GPU when possible.
     pub fn load_demosaicer(
         model: &InstalledModel,
@@ -435,41 +443,6 @@ fn role_of(manifest: &ModelManifest) -> Result<ModelRole, String> {
         ModelTask::Upscale(_) => Ok(ModelRole::Upscale),
         ModelTask::InteractiveMask(_) => Ok(ModelRole::InteractiveMask),
     }
-}
-
-/// The active neural demosaic model for a frontend's startup, or why the neural demosaic is
-/// unavailable, said so that a settings UI can show it (each frontend adds how to install one).
-/// `data_directory` is `None` when the frontend could not determine one. Inference runs on the
-/// GPU when ONNX Runtime's WebGPU provider works, otherwise (or with `cpu_only` set) on the CPU.
-pub fn load_installed(
-    data_directory: Option<&Path>,
-    settings: &AppSettings,
-) -> Result<Arc<NeuralDemosaicer>, String> {
-    load_installed_with_plugins(data_directory, settings, PluginModels::default())
-}
-
-/// Load the active neural demosaic including enabled plugin model packs.
-pub fn load_installed_with_plugins(
-    data_directory: Option<&Path>,
-    settings: &AppSettings,
-    plugins: PluginModels,
-) -> Result<Arc<NeuralDemosaicer>, String> {
-    let directory =
-        data_directory.ok_or_else(|| "the Rohditor data directory is unknown".to_owned())?;
-    let registry = ModelRegistry::new(directory).with_plugins(plugins);
-    let Some(model) = registry.active(ModelRole::Demosaic, settings) else {
-        info!(directory = %registry.directory().display(), "no neural demosaic model is installed");
-        return Err("no model is installed".to_owned());
-    };
-    let backend = if settings.cpu_only() {
-        Backend::Cpu
-    } else {
-        Backend::Gpu
-    };
-    ModelRegistry::load_demosaicer(&model, backend).map_err(|error| {
-        warn!(%error, model = model.id, "neural model failed to load");
-        error.to_string()
-    })
 }
 
 /// Load the active AI upscale model for `factor`, or explain why none is available.

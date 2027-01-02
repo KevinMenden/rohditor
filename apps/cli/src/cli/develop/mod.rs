@@ -18,8 +18,7 @@ use rohditor_core::{
     RenderOptions, export_image, paths_refer_to_same_file, resolve_camera_color,
 };
 use rohditor_edit::{
-    DemosaicMethod, EditRecipe, LensProfileSelection, LutLook, RenderingProfileSelection,
-    WhiteBalance,
+    EditRecipe, LensProfileSelection, LutLook, RenderingProfileSelection, WhiteBalance,
 };
 use rohditor_engine::pipeline::session_plugin_set;
 use rohditor_engine::plugins::PluginRegistry;
@@ -185,13 +184,13 @@ fn pipeline_for(
     };
     let neural = if matches!(arguments.demosaic, Some(CliDemosaic::Neural)) {
         Some(arguments.neural.load(plugins)?)
-    } else if recipe.demosaic == Some(DemosaicMethod::Neural) {
-        arguments.neural.load_for_edits(plugins)?
+    } else if let Some(method) = recipe.demosaic.as_ref().filter(|method| method.is_neural()) {
+        (arguments.neural).load_for_edits(std::slice::from_ref(method), plugins)?
     } else {
         None
     };
     Ok(match neural {
-        Some(neural) => pipeline.with_neural(neural),
+        Some(neural) => pipeline.with_neural_models(neural),
         None => pipeline,
     })
 }

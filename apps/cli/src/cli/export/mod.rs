@@ -62,13 +62,14 @@ fn pipeline(
     };
     let neural = if matches!(arguments.demosaic, Some(CliDemosaic::Neural)) {
         Some(arguments.neural.load(plugins)?)
-    } else if arguments.edits_ask_for_neural(files) {
-        arguments.neural.load_for_edits(plugins)?
     } else {
-        None
+        match arguments.neural_methods(files) {
+            methods if methods.is_empty() => None,
+            methods => arguments.neural.load_for_edits(&methods, plugins)?,
+        }
     };
     Ok(match neural {
-        Some(neural) => pipeline.with_neural(neural),
+        Some(neural) => pipeline.with_neural_models(neural),
         None => pipeline,
     })
 }

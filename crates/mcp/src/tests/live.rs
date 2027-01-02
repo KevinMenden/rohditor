@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use rohditor_edit::EditRecipe;
-use rohditor_engine::models::{ActiveDemosaicModel, ModelListing};
+use rohditor_engine::models::{DemosaicModels, ModelListing};
 use rohditor_engine::open_document::OpenDocument;
 use rohditor_engine::pipeline::session_pipeline;
 use rohditor_engine::presets::{PackListing, Preset, PresetStore};
@@ -766,7 +766,7 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
         PhotoId::original(shoot.root.join("a.ARW")),
     ));
     let render_options = Arc::new(Mutex::new(RenderOptions::default()));
-    let demosaic_model = ActiveDemosaicModel::from(Some(Arc::new(
+    let demosaic_models = DemosaicModels::from(Some(Arc::new(
         NeuralDemosaicer::new(
             Box::new(Flat),
             ModelId {
@@ -781,7 +781,7 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
         Arc::new(FixtureDecoder),
         session_pipeline(None),
     )
-    .with_demosaic_model(demosaic_model.clone())
+    .with_demosaic_models(demosaic_models.clone())
     .with_shared_render_options(Arc::clone(&render_options))
     .with_mask_models(Arc::new(super::masks::StubMasks::default()));
     let client = connect(Arc::new(host)).await;
@@ -816,7 +816,7 @@ async fn neural_demosaic_and_masks_work_with_shared_render_options() {
     assert_ne!(tinted.is_error, Some(true), "{tinted:?}");
 
     // Once the user has removed the model, the next call develops the photo without it.
-    assert!(demosaic_model.choose(&ModelListing::default(), &AppSettings::default(), false));
+    assert!(demosaic_models.choose(&ModelListing::default(), &AppSettings::default(), false));
     let removed = call(
         &client,
         "render_preview",

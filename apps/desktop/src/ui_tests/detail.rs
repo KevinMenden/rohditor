@@ -133,7 +133,7 @@ fn the_demosaic_of_a_photo_is_chosen_in_the_panel() {
     harness.keys("escape");
 
     // Without a model Neural is refused.
-    choose(&mut harness, "Neural");
+    choose(&mut harness, "Neural (model from Settings)");
     assert_eq!(method(&mut harness), Some(DemosaicMethod::Rcd));
     harness.capture("photo-demosaic-refused");
     assert_eq!(harness.lookup("demosaic-problem"), None);
@@ -172,7 +172,7 @@ fn the_neural_denoise_slider_follows_the_method_of_the_photo() {
         session.change_settings(|settings| settings.set_demosaic(DemosaicAlgorithm::Rcd), cx);
     });
     harness.click("dropdown:photo-demosaic");
-    harness.click("menu:Neural");
+    harness.click("menu:Neural (model from Settings)");
     harness.draw();
     harness.find("adjustment:NeuralDenoise");
 }

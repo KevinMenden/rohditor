@@ -57,7 +57,7 @@ impl OpenDocument {
     pub fn clear_candidate(&mut self, coordinator: &RenderCoordinator) {
         if self.candidate.is_some() {
             self.stop_comparison(coordinator);
-            self.start_comparison(self.before_baseline);
+            self.start_comparison(self.before_baseline.clone());
         }
     }
 

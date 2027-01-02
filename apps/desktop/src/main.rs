@@ -73,7 +73,7 @@ fn main() -> Result<ExitCode> {
     let luts = LutLibrary::new(directories.config.as_deref());
     let workers = Workers {
         session: SessionWorkers::start_with_plugins(
-            settings.demosaic_model.clone(),
+            settings.demosaic_models.clone(),
             mask_models,
             directories.noise_cache(),
             directories.camera_look_cache(),

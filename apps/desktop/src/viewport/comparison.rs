@@ -118,7 +118,8 @@ fn active_outline(active: PhotoSide) -> impl IntoElement {
 /// "Before", and what the before is while that is known; or the demosaic method the edit is
 /// compared with, and what is shown of it.
 fn other_side_text(session: &Session) -> String {
-    let method = match session.before_baseline() {
+    let baseline = session.before_baseline();
+    let method = match &baseline {
         Some(BeforeBaseline::Demosaic(method)) => method.label(),
         Some(BeforeBaseline::Default) => return "Before · default".to_owned(),
         Some(BeforeBaseline::AtOpen) => return "Before · as opened".to_owned(),

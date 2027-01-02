@@ -222,7 +222,7 @@ mod tests {
         let expected = EditRecipe {
             geometry: before.geometry.clone(),
             noise_reduction: before.noise_reduction,
-            demosaic: before.demosaic,
+            demosaic: before.demosaic.clone(),
             ..edit()
         };
         assert_eq!(saved(&id), expected);

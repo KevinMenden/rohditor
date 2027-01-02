@@ -17,22 +17,24 @@ is the best for every photo, and the differences are small: look for them in fin
 | **AMaZE** | Fine detail at low ISO |
 | **RCD** | Round shapes and thin lines, with fewer artifacts in noisy photos |
 | **Malvar-He-Cutler** | Speed |
-| **Neural** | High ISO: it removes noise at the same time |
+| **Neural (model from Settings)** | High ISO: it removes noise at the same time |
+| A model by its name | The same, always with this model |
 
-## Compare two methods
+## Compare two methods or models
 
-1. Open the **Compare** menu at the bottom right and choose a method under **Demosaic**.
+1. Open the **Compare** menu at the bottom right and choose a method or model under **Demosaic**.
 2. In the same menu, choose a view such as **Compare split**.
 3. Zoom to full size. Each side is labelled with its method and has all your edits.
 4. To keep the other method, choose **Use this method** in the menu.
 
-The other side is developed separately, so it takes a moment to appear, and longer with **Neural**.
+The other side is developed separately, so it takes a moment to appear, and longer with a
+neural model.
 
 ## Tips
 
 - **Neural** needs a [model](../reference/settings.md#neural-models). With it, **Neural denoise**
   appears under **Noise reduction**.
-- If a photo asks for **Neural** on a computer without the model, Rohditor uses AMaZE and says so
-  here and after an export. Your choice is kept.
+- If the model is not installed, Rohditor uses AMaZE, never another neural model, and says so here
+  and after an export. Your choice is kept, and works again once you install the model.
 - [Presets and copy/paste](presets-and-copy-paste.md) carry the method to other photos.
 - Photos that are already demosaiced, such as linear DNG files, do not have this menu.

@@ -28,7 +28,7 @@ use crate::document::PreviewLane;
 use crate::preview::{ComparisonPreview, CopyPoll, PreviewRuntime};
 
 /// What a comparison shows as the other side of the edit.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum BeforeBaseline {
     /// The photo's default recipe: camera white balance and automatic noise
     /// reduction.
@@ -61,8 +61,8 @@ impl OpenDocument {
         self.comparison.as_ref()
     }
 
-    pub const fn before_baseline(&self) -> BeforeBaseline {
-        self.before_baseline
+    pub const fn before_baseline(&self) -> &BeforeBaseline {
+        &self.before_baseline
     }
 
     /// Start comparing the edit with the before of `baseline`. The caller then
@@ -71,7 +71,7 @@ impl OpenDocument {
     pub fn start_comparison(&mut self, baseline: BeforeBaseline) {
         self.before_baseline = baseline;
         if self.comparison.is_none() {
-            self.comparison = Some(match baseline {
+            self.comparison = Some(match self.before_baseline {
                 BeforeBaseline::Demosaic(_) => {
                     ComparisonPreview::of_demosaic(self.id, self.comparison_revision)
                 }
@@ -90,15 +90,16 @@ impl OpenDocument {
         coordinator: &RenderCoordinator,
         baseline: BeforeBaseline,
     ) {
-        let own_development = |one| matches!(one, BeforeBaseline::Demosaic(_));
+        let own_development = |one: &BeforeBaseline| matches!(one, BeforeBaseline::Demosaic(_));
         let restart = self.comparison.is_some()
             && self.candidate.is_none()
             && self.before_baseline != baseline
-            && (own_development(self.before_baseline) || own_development(baseline));
-        self.before_baseline = baseline;
+            && (own_development(&self.before_baseline) || own_development(&baseline));
         if restart {
             self.stop_comparison(coordinator);
             self.start_comparison(baseline);
+        } else {
+            self.before_baseline = baseline;
         }
     }
 
@@ -287,11 +288,11 @@ impl OpenDocument {
     /// The recipe that the other side shows, unless it is a candidate.
     fn other_side_recipe(&self) -> EditRecipe {
         let edit = self.edits.recipe();
-        match self.before_baseline {
+        match &self.before_baseline {
             BeforeBaseline::Default => before_recipe(edit, self.default_recipe()),
             BeforeBaseline::AtOpen => before_recipe(edit, self.edits.opened_recipe().clone()),
             BeforeBaseline::Demosaic(method) => EditRecipe {
-                demosaic: Some(method),
+                demosaic: Some(method.clone()),
                 ..edit.clone()
             },
         }

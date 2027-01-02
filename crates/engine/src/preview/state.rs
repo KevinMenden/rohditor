@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use rohditor_core::Histogram;
-use rohditor_edit::EditRecipe;
+use rohditor_edit::{DemosaicMethod, EditRecipe};
 
 use super::copy::{CopiedFrame, PendingCopy};
 use super::gpu::GpuDocumentPreview;
@@ -60,6 +60,8 @@ pub struct DocumentPreview {
     /// The background neural demosaic has finished, so a classic stand-in
     /// base no longer counts as current.
     pub neural_ready: bool,
+    /// Content hash of the neural model that the last request named.
+    neural_model: Option<String>,
     /// The last request ran the plugin edits at a reduced size.
     pub(super) plugins_reduced: bool,
     /// While editing this may be a few frames older than the displayed one.
@@ -102,6 +104,7 @@ impl DocumentPreview {
             full_frame_requested: false,
             full_frame_shown: false,
             neural_ready: false,
+            neural_model: None,
             plugins_reduced: false,
             histogram: None,
             histogram_revision: None,
@@ -167,6 +170,18 @@ impl DocumentPreview {
                 },
             )
             && gpu_supports_recipe(recipe)
+    }
+
+    /// Call it with the recipe of every request: what was developed with the model that an edit
+    /// named before does not show one that names another.
+    pub(super) fn follow_neural_model(&mut self, recipe: &EditRecipe) {
+        let named = (recipe.demosaic.as_ref())
+            .and_then(DemosaicMethod::neural_model)
+            .map(|model| &model.content_hash);
+        if self.neural_model.as_ref() != named {
+            self.neural_model = named.cloned();
+            self.neural_model_changed();
+        }
     }
 
     /// Another neural model develops the photo from now on, or none does any more. The caller must

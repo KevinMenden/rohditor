@@ -32,7 +32,8 @@ const SCHEMA_RELATIVE_WB: u32 = 9;
 /// the lens profile could not be the embedded one; up to 27
 /// Matched had a chroma fit, which is ignored; up to 29 there was no black and
 /// white mode; up to 30 there was no LUT; up to 31 the end points of the curves
-/// were fixed at (0, 0) and (1, 1); up to 32 there was no demosaic method.
+/// were fixed at (0, 0) and (1, 1); up to 32 there was no demosaic method; up to 33
+/// it could not name a neural model.
 const SCHEMA_CURRENT_LAYOUT: u32 = 10;
 /// First schema version with the current process versions of Standard (3) and Matched (2).
 const SCHEMA_RENDERING_PROCESS: u32 = 29;
@@ -115,6 +116,9 @@ impl EditRecipe {
             });
         }
         self.raw.validate()?;
+        if let Some(demosaic) = &self.demosaic {
+            demosaic.validate()?;
+        }
         self.optics.validate()?;
         self.rendering.validate()?;
         self.false_color.validate()?;

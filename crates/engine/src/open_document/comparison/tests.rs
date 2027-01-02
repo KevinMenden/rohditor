@@ -207,7 +207,7 @@ fn switching_the_baseline_renders_again() {
     assert_eq!(exposure(&document), Some(0.0));
 
     document.set_before_baseline(&coordinator, BeforeBaseline::AtOpen);
-    assert_eq!(document.before_baseline(), BeforeBaseline::AtOpen);
+    assert_eq!(document.before_baseline(), &BeforeBaseline::AtOpen);
     assert!(document.follow_comparison(&coordinator, options));
     assert_eq!(exposure(&document), Some(0.5), "the recipe at open");
     assert!(revision(&document) > first);

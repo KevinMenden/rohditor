@@ -13,7 +13,35 @@ pub struct EditError {
 }
 
 /// Schema version of the current non-destructive edit recipe.
-pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 33;
+pub const EDIT_RECIPE_SCHEMA_VERSION: u32 = 34;
+
+/// Longest name of an installed file in bytes; the limit of file names, which most come from.
+pub(crate) const MAX_NAME_BYTES: usize = 255;
+/// Hexadecimal digits of a SHA-256.
+pub(crate) const HASH_LEN: usize = 64;
+
+/// Check the name of an installed file (a LUT, a neural model) that an edit refers to.
+pub(crate) fn check_name(field: &'static str, name: &str) -> Result<(), EditError> {
+    if name.is_empty() || name.len() > MAX_NAME_BYTES {
+        return Err(EditError {
+            field,
+            reason: format!("must be 1 to {MAX_NAME_BYTES} bytes long"),
+        });
+    }
+    Ok(())
+}
+
+/// Check the SHA-256 that finds such a file.
+pub(crate) fn check_content_hash(field: &'static str, hash: &str) -> Result<(), EditError> {
+    let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    if hash.len() != HASH_LEN || !hash.bytes().all(is_digit) {
+        return Err(EditError {
+            field,
+            reason: format!("must be {HASH_LEN} lowercase hexadecimal digits"),
+        });
+    }
+    Ok(())
+}
 
 /// Inclusive range and neutral value for one adjustment parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]

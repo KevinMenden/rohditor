@@ -87,8 +87,9 @@ impl Fingerprinter {
     /// The model that develops an edit which names the neural demosaic, or `None` if another
     /// method takes its place.
     fn neural_model(&self, recipe: &EditRecipe) -> Option<Value> {
-        (recipe.demosaic == Some(DemosaicMethod::Neural))
-            .then(|| self.pipeline.neural_model_id())?
+        (recipe.demosaic.as_ref())
+            .is_some_and(DemosaicMethod::is_neural)
+            .then(|| self.pipeline.neural_model_id(recipe))?
             .map(|id| json!([id.contract_version, id.sha256]))
     }
 

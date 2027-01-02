@@ -45,7 +45,7 @@ pub fn upstream_hash(recipe: &EditRecipe, demosaic: &str) -> [u8; 32] {
         &recipe.capture_sharpening,
         &recipe.defringe,
     );
-    let json = match recipe.demosaic {
+    let json = match &recipe.demosaic {
         None => serde_json::to_vec(&settings),
         Some(method) => serde_json::to_vec(&(settings, method)),
     }

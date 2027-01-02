@@ -73,6 +73,32 @@ pub enum NeuralDemosaicContract {
     BayerV1(BayerContract),
 }
 
+/// The variant of a package that [`NeuralDemosaicer`] runs.
+fn bayer_variant(manifest: &ModelManifest) -> Result<&BayerVariant, NeuralError> {
+    match &manifest.task {
+        ModelTask::RawDenoise(spec) => spec.bayer.as_ref().ok_or_else(|| {
+            NeuralError::unsupported_model(
+                &manifest.id,
+                "package does not declare a model_bayer variant",
+            )
+        }),
+        _ => Err(NeuralError::unsupported_model(
+            &manifest.id,
+            format!(
+                "package task '{}' cannot be loaded as a Bayer demosaicer",
+                manifest.task.kind()
+            ),
+        )),
+    }
+}
+
+/// The identity [`NeuralDemosaicer::load_package`] gives the package in `dir`. Reads its files but
+/// does not load the model.
+pub fn demosaic_package_id(dir: &std::path::Path) -> Result<ModelId, NeuralError> {
+    let package = ModelPackage::open(dir)?;
+    package.model_id(&[&bayer_variant(package.manifest())?.file])
+}
+
 /// A loaded model, ready to reconstruct mosaics.
 pub struct NeuralDemosaicer {
     runner: Box<dyn TileRunner>,
@@ -135,23 +161,7 @@ impl NeuralDemosaicer {
     pub fn load_package(dir: &std::path::Path, backend: Backend) -> Result<Self, NeuralError> {
         let package = ModelPackage::open(dir)?;
         let manifest = package.manifest();
-        let bayer = match &manifest.task {
-            ModelTask::RawDenoise(spec) => spec.bayer.as_ref().ok_or_else(|| {
-                NeuralError::unsupported_model(
-                    &manifest.id,
-                    "package does not declare a model_bayer variant",
-                )
-            })?,
-            _ => {
-                return Err(NeuralError::unsupported_model(
-                    &manifest.id,
-                    format!(
-                        "package task '{}' cannot be loaded as a Bayer demosaicer",
-                        manifest.task.kind()
-                    ),
-                ));
-            }
-        };
+        let bayer = bayer_variant(manifest)?;
         let onnx_path = package.file_path(&bayer.file)?;
         let id = package.model_id(&[&bayer.file])?;
         let runner = OrtRunner::open(

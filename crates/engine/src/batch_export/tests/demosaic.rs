@@ -58,7 +58,7 @@ fn export(
             } => {
                 let pixels = image::open(destination).unwrap().to_rgb8().into_raw();
                 fs::remove_file(destination).unwrap();
-                (pixels, *demosaic_warning)
+                (pixels, demosaic_warning.clone())
             }
             other => panic!("not exported: {other:?}"),
         })

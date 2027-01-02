@@ -22,7 +22,7 @@ use crate::export_metadata::{ExportCredits, descriptive_metadata};
 use crate::export_processor::Processor;
 use crate::gain_map_export::{gain_map_headroom, render_gain_map};
 use crate::luts::LutLibrary;
-use crate::models::{ActiveDemosaicModel, InstalledModel};
+use crate::models::{DemosaicModels, InstalledModel};
 use crate::wake::EventSink;
 
 /// How a single-photo export worker obtains an [`Upscaler`] when upscaling is enabled.
@@ -59,7 +59,7 @@ pub struct ExportJob {
 
 pub(super) fn start(
     pipeline: CpuPipeline,
-    demosaic_model: ActiveDemosaicModel,
+    demosaic_models: DemosaicModels,
     luts: LutLibrary,
     sink: EventSink<WorkerEvent>,
 ) -> Option<mpsc::SyncSender<Box<ExportJob>>> {
@@ -70,7 +70,7 @@ pub(super) fn start(
         .spawn(move || {
             let mut exporter = FallbackExporter::default();
             while let Ok(job) = receiver.recv() {
-                let pipeline = (pipeline.clone()).with_neural_model(demosaic_model.current());
+                let pipeline = (pipeline.clone()).with_neural_models(demosaic_models.current());
                 let reporter = ExportReporter::new(&sink, &job);
                 let result = catch_unwind(AssertUnwindSafe(|| {
                     process_export(*job, &reporter, &pipeline, &luts, &mut exporter);

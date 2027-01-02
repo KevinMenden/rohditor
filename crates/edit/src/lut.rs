@@ -6,12 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::validation::{check_content_hash, check_name};
 use crate::{EditError, LUT_AMOUNT_RANGE};
-
-/// Longest name in bytes; the limit of file names, which the names come from.
-const MAX_NAME_BYTES: usize = 255;
-/// Hexadecimal digits of a SHA-256.
-const HASH_LEN: usize = 64;
 
 /// One LUT and its amount. See the module documentation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,19 +28,8 @@ impl LutLook {
     }
 
     pub(crate) fn validate(&self) -> Result<(), EditError> {
-        if self.name.is_empty() || self.name.len() > MAX_NAME_BYTES {
-            return Err(EditError {
-                field: "lut.name",
-                reason: format!("must be 1 to {MAX_NAME_BYTES} bytes long"),
-            });
-        }
-        let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
-        if self.content_hash.len() != HASH_LEN || !self.content_hash.bytes().all(is_digit) {
-            return Err(EditError {
-                field: "lut.content_hash",
-                reason: format!("must be {HASH_LEN} lowercase hexadecimal digits"),
-            });
-        }
+        check_name("lut.name", &self.name)?;
+        check_content_hash("lut.content_hash", &self.content_hash)?;
         LUT_AMOUNT_RANGE.check("lut.amount", self.amount)
     }
 }
@@ -52,6 +37,7 @@ impl LutLook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::validation::{HASH_LEN, MAX_NAME_BYTES};
     use crate::{EDIT_RECIPE_SCHEMA_VERSION, EditRecipe, RecipeSection, blend_sections};
 
     fn look(digit: &str, amount: f32) -> LutLook {

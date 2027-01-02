@@ -19,7 +19,7 @@ use rohditor_sidecar::load_recipe_file;
 
 use super::format::{CliFormat, parse_format, plugin_format};
 use crate::cli::args::{parse_fit_box, parse_output_sharpening};
-use crate::cli::model::{NeuralArgs, edit_asks_for_neural, load_upscaler};
+use crate::cli::model::{NeuralArgs, load_upscaler, neural_method};
 use crate::cli::plugin::PluginsDirArgs;
 use crate::cli::values::{
     CliBitDepth, CliColorSpace, CliCropPolicy, CliDemosaic, CliMetadata, CliOutputGamut,
@@ -198,17 +198,23 @@ pub(in crate::cli) struct ExportArguments {
 }
 
 impl ExportArguments {
-    /// Whether some photo of `files` is developed with the neural demosaic because its edit, or
-    /// the one of `--recipe`, asks for it. `--demosaic` wins over the edits.
-    pub(super) fn edits_ask_for_neural(&self, files: &[PathBuf]) -> bool {
+    /// How the edits of `files`, or the one of `--recipe`, ask for the neural demosaic.
+    /// `--demosaic` wins over the edits.
+    pub(super) fn neural_methods(&self, files: &[PathBuf]) -> Vec<DemosaicMethod> {
         if self.demosaic.is_some() {
-            return false;
+            return Vec::new();
         }
         match &self.recipe {
             // A file that cannot be loaded is reported by [`Self::request`].
-            Some(path) => load_recipe_file(path)
-                .is_ok_and(|recipe| recipe.demosaic == Some(DemosaicMethod::Neural)),
-            None => files.iter().any(|file| edit_asks_for_neural(file)),
+            Some(path) => (load_recipe_file(path).ok())
+                .and_then(|recipe| recipe.demosaic)
+                .filter(DemosaicMethod::is_neural)
+                .into_iter()
+                .collect(),
+            None => files
+                .iter()
+                .filter_map(|file| neural_method(file))
+                .collect(),
         }
     }
 

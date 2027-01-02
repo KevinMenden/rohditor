@@ -137,6 +137,14 @@ impl ModelFile {
         }
     }
 
+    /// The identity that [`Self::read`] gives the model at `path`, without keeping its bytes.
+    pub fn id_of(path: &Path) -> Result<ModelId, NeuralError> {
+        Ok(ModelId {
+            contract_version: CONTRACT_VERSION,
+            sha256: hash_file(path)?,
+        })
+    }
+
     pub fn read(path: &Path) -> Result<Self, NeuralError> {
         let display = path.display().to_string();
         let bytes = std::fs::read(path).map_err(|error| match error.kind() {

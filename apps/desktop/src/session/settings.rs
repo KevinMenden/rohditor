@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui::Context;
+use gpui::{AppContext as _, Context};
 use rohditor_app_dirs::AppDirs;
+use rohditor_core::ResolvedDemosaic;
 use rohditor_demosaic::DemosaicAlgorithm;
+use rohditor_edit::EditRecipe;
 use rohditor_engine::models::{
-    ActiveDemosaicModel, InstalledModel, ModelListing, ModelRegistry, ModelRole,
+    DemosaicModels, InstalledModel, ModelListing, ModelRegistry, ModelRole,
 };
 use rohditor_engine::plugins::{PluginRegistry, StagedPlugin};
 use rohditor_engine::preview::ProcessorPreference;
@@ -28,7 +30,7 @@ pub struct StartupSettings {
     pub data: Option<PathBuf>,
     /// The neural demosaic model, which the workers share. The session chooses it from the
     /// installed ones.
-    pub demosaic_model: ActiveDemosaicModel,
+    pub demosaic_models: DemosaicModels,
     /// The installed plugins, the enabled ones loaded.
     pub plugins: PluginRegistry,
     /// Where the live MCP socket listens when `allow_agent_edits` is enabled.
@@ -65,10 +67,10 @@ impl StartupSettings {
             directories.plugin_cache().as_deref(),
             &chosen,
         );
-        let demosaic_model = ActiveDemosaicModel::new(chosen.cpu_only());
-        demosaic_model.choose(&installed(data.as_deref(), &plugins), &chosen, false);
+        let demosaic_models = DemosaicModels::new(chosen.cpu_only());
+        demosaic_models.choose(&installed(data.as_deref(), &plugins), &chosen, false);
         // The setting stays Neural, so it is used once a model is installed.
-        let neural_warning = demosaic_model
+        let neural_warning = demosaic_models
             .unavailable()
             .and_then(|reason| settings::without_neural(&chosen, &reason).1);
         // A choice that cannot be used now (neural without its model) is not saved.
@@ -81,7 +83,7 @@ impl StartupSettings {
             processor,
             config,
             data,
-            demosaic_model,
+            demosaic_models,
             plugins,
             mcp_socket: directories.mcp_socket(),
             publish_records: directories.publish_records(),
@@ -136,7 +138,7 @@ pub(super) struct SettingsFile {
     pub(super) config: Option<PathBuf>,
     pub(super) data: Option<PathBuf>,
     /// The neural demosaic model that the workers use now.
-    pub(super) demosaic_model: ActiveDemosaicModel,
+    pub(super) demosaic_models: DemosaicModels,
     /// Cached listing of models in `<data>/models`, refreshed after install or remove.
     pub(super) models: ModelListing,
     /// A model install started from the settings dialog during this run.
@@ -170,11 +172,11 @@ pub enum ModelInstall {
 impl SettingsFile {
     pub(super) fn new(startup: StartupSettings) -> (AppSettings, ProcessorPreference, Self) {
         let models = installed(startup.data.as_deref(), &startup.plugins);
-        (startup.demosaic_model).choose(&models, &startup.settings, false);
+        (startup.demosaic_models).choose(&models, &startup.settings, false);
         let file = Self {
             config: startup.config,
             data: startup.data,
-            demosaic_model: startup.demosaic_model,
+            demosaic_models: startup.demosaic_models,
             models,
             model_install: None,
             downloads: BTreeMap::new(),
@@ -221,7 +223,7 @@ impl Session {
     ) {
         self.settings_file.plugins.models().append_to(&mut listing);
         self.settings_file.models = listing;
-        if self.choose_demosaic_model(demosaic_files_changed) {
+        if self.choose_demosaic_models(demosaic_files_changed, cx) {
             self.pixels_changed(cx);
             self.refresh_open_smart_preview();
         }
@@ -229,8 +231,8 @@ impl Session {
 
     /// Give the workers the demosaic model that the settings choose among the installed ones.
     /// Returns whether it is another one: then previews are to be developed again.
-    fn choose_demosaic_model(&mut self, files_changed: bool) -> bool {
-        let changed = self.settings_file.demosaic_model.choose(
+    fn choose_demosaic_models(&mut self, files_changed: bool, cx: &mut Context<Self>) -> bool {
+        let changed = self.settings_file.demosaic_models.choose(
             &self.settings_file.models,
             &self.renderer.settings,
             files_changed,
@@ -238,7 +240,28 @@ impl Session {
         if changed && let Some(document) = &mut self.document {
             document.neural_model_changed();
         }
+        if changed {
+            self.identify_demosaic_models(cx);
+        }
         changed
+    }
+
+    /// Read the files of the installed demosaic models in the background, for the menus that list
+    /// them by name and for edits that name one.
+    pub(super) fn identify_demosaic_models(&self, cx: &mut Context<Self>) {
+        let models = self.demosaic_models().clone();
+        let identified = cx.background_spawn(async move { models.identify() });
+        cx.spawn(async move |this, cx| {
+            identified.await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    /// The demosaic that develops a photo with the edit `recipe`.
+    pub fn resolve_demosaic(&self, recipe: &EditRecipe) -> ResolvedDemosaic {
+        let options = self.settings().render_options();
+        self.renderer.coordinator.resolve_demosaic(recipe, options)
     }
 
     pub fn settings(&self) -> &AppSettings {
@@ -248,7 +271,7 @@ impl Session {
     /// Why the neural demosaic cannot be used; `None` when there is a model for it. One that is
     /// not loaded yet counts.
     pub fn neural_unavailable(&self) -> Option<String> {
-        self.demosaic_model().unavailable()
+        self.demosaic_models().unavailable()
     }
 
     /// Why the neural demosaic cannot be chosen, to tell the user who chose it; `None` when there
@@ -262,8 +285,7 @@ impl Session {
 
     /// The neural model in use, once a photo needed it.
     pub fn neural_model(&self) -> Option<ModelId> {
-        let model = self.demosaic_model().current()?;
-        Some(model.loaded()?.ok()?.model_id())
+        Some(self.demosaic_models().loaded()?.model_id())
     }
 
     /// The active demosaic model, if one is installed.
@@ -345,7 +367,7 @@ impl Session {
             cx.refresh_windows();
         }
         self.renderer.settings = next;
-        let changes_pixels = self.choose_demosaic_model(false) || changes_pixels;
+        let changes_pixels = self.choose_demosaic_models(false, cx) || changes_pixels;
         if !self.renderer.settings.write_smart_previews() {
             self.smart_previews.cancel_all();
         } else {
