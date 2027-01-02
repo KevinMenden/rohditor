@@ -5,6 +5,9 @@ import SwiftUI
 /// The sliders of one adjustment section, below a row with what acts on more than one of them. While a slider is
 /// dragged, that row shows its value, which may be under the finger.
 struct AdjustPanel: View {
+  private static let spacing = 4.0
+  private static let headerHeight = 44.0
+
   let photo: ViewedPhoto
   let adjustments: [AdjustmentState]
   let blackAndWhite: Bool
@@ -14,12 +17,17 @@ struct AdjustPanel: View {
   @State private var dragged: Adjustment?
 
   var body: some View {
-    VStack(spacing: 4) {
-      header
-      // They only scroll where they do not fit, such as on a phone on its side.
-      ViewThatFits(in: .vertical) {
-        sliders
-        ScrollView { sliders }.scrollIndicators(.hidden)
+    ZStack(alignment: .bottom) {
+      // Every section is as high as the one with the most sliders, so that the photo keeps its size. Beside
+      // the photo there is no need for that.
+      if height != .compact { roomForAll.hidden() }
+      VStack(spacing: Self.spacing) {
+        header
+        // They only scroll where they do not fit, such as on a phone on its side.
+        ViewThatFits(in: .vertical) {
+          sliders
+          ScrollView { sliders }.scrollIndicators(.hidden)
+        }
       }
     }
     .padding(.horizontal, Look.margin)
@@ -46,7 +54,7 @@ struct AdjustPanel: View {
       Spacer()
       resetMenu
     }
-    .frame(minHeight: 44)
+    .frame(minHeight: Self.headerHeight)
     .opacity(photo.isDragging ? 0 : 1)
     .disabled(photo.isDragging)
     .overlay {
@@ -67,32 +75,21 @@ struct AdjustPanel: View {
   }
 
   private var sliders: some View {
-    ZStack(alignment: .bottom) {
-      // Every section is as high as the one with the most sliders, so that the photo keeps its size. Beside
-      // the photo there is no need for that.
-      if height != .compact {
-        rows(Adjustment.allCases.filter { $0.section == .light }, id: \.self) { _ in
-          Text(verbatim: " ")
-            .font(AdjustmentSlider.font)
-            .frame(minHeight: AdjustmentSlider.height)
-        }
-        .hidden()
+    VStack(spacing: Self.spacing) {
+      ForEach(shown, id: \.adjustment, content: slider)
+    }
+  }
+
+  private var roomForAll: some View {
+    VStack(spacing: Self.spacing) {
+      Color.clear.frame(height: Self.headerHeight)
+      ForEach(Adjustment.allCases.filter { $0.section == .light }, id: \.self) { _ in
+        Color.clear.frame(height: AdjustmentSlider.height)
       }
-      rows(shown, id: \.adjustment, content: slider)
     }
   }
 
   private var shown: [AdjustmentState] { adjustments.filter { $0.adjustment.section == section } }
-
-  private func rows<Row>(
-    _ rows: [Row],
-    id: KeyPath<Row, Adjustment>,
-    @ViewBuilder content: @escaping (Row) -> some View
-  ) -> some View {
-    VStack(spacing: 4) {
-      ForEach(rows, id: id, content: content)
-    }
-  }
 
   private func slider(_ state: AdjustmentState) -> some View {
     AdjustmentSlider(
@@ -107,22 +104,28 @@ struct AdjustPanel: View {
   }
 
   private var autoButton: some View {
-    Button("Auto", systemImage: "wand.and.sparkles") {
+    Button {
       Task { await photo.autoTone() }
+    } label: {
+      Label("Auto", systemImage: "wand.and.sparkles")
+        .font(.subheadline)
+        .frame(minWidth: 44, minHeight: Self.headerHeight)
+        .contentShape(.rect)
     }
-    .font(.subheadline)
-    .frame(minWidth: 44, minHeight: 44)
     .accessibilityHint("Sets Exposure, Highlights, Shadows and Blacks")
   }
 
   private var resetMenu: some View {
-    Menu("Reset", systemImage: "arrow.counterclockwise") {
+    Menu {
       Button("Reset \(section.name)") { photo.reset(shown.map(\.adjustment)) }
         .disabled(!shown.contains(where: \.changed))
       Button("Reset All", role: .destructive, action: photo.resetAll)
+    } label: {
+      Label("Reset", systemImage: "arrow.counterclockwise")
+        .labelStyle(.iconOnly)
+        .frame(minWidth: 44, minHeight: Self.headerHeight)
+        .contentShape(.rect)
     }
-    .labelStyle(.iconOnly)
-    .frame(minWidth: 44, minHeight: 44)
     .disabled(!adjustments.contains(where: \.changed))
   }
 }
