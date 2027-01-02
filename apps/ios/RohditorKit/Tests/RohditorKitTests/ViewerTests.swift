@@ -213,6 +213,12 @@ struct PhotoViewerTests {
       #expect(!renderer.isCurrent)
       #expect(await eventually { renderer.isCurrent })
       #expect(disk[\.renders].count == 2 && disk[\.renders].allSatisfy(\.isUncropped))
+      photo.dragStraighten(to: 3)
+      #expect(await eventually { renderer.isCurrent && disk[\.renders].count == 3 })
+      photo.mirror()
+      #expect(renderer.picture?.orientation != photo.crop?.orientation)
+      #expect(await eventually { renderer.isCurrent })
+      #expect(renderer.picture?.orientation == photo.crop?.orientation)
 
       renderer.showsUncropped = false
       #expect(await eventually { renderer.picture?.isUncropped == false })

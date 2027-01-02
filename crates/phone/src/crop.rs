@@ -1,38 +1,76 @@
-//! The crop of the open photo, on the upright canvas in which the desktop may have straightened or
-//! keystoned the photo. It always stays inside the photo.
+//! The crop of the open photo and how it is straightened, turned and mirrored. The crop is on the upright
+//! canvas, in which the desktop may also have keystoned the photo. It always stays inside the photo.
 
 use rohditor_edit::{GeometryAdjustments, NormalizedCropRect, TransformedCanvas};
+use rohditor_image::Orientation;
 
 use crate::api::{CropRect, CropState};
 
-/// A canvas of `size` pixels with the photo as `geometry` turns and warps it.
+/// The photo on the computer before any edit, as the camera stored it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CropSource {
+    /// Width and height before `orientation` is applied.
+    pub(crate) size: (usize, usize),
+    pub(crate) orientation: Orientation,
+}
+
+impl CropSource {
+    /// Width and height of the upright, uncropped photo with `geometry`.
+    fn canvas_size(self, geometry: &GeometryAdjustments) -> (usize, usize) {
+        let (width, height) = self.size;
+        if geometry.orientation(self.orientation).swaps_axes() {
+            (height, width)
+        } else {
+            (width, height)
+        }
+    }
+}
+
+/// The canvas of `source` with the photo as `geometry` turns and warps it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CropCanvas<'a> {
     geometry: &'a GeometryAdjustments,
+    source: CropSource,
     size: (usize, usize),
     canvas: TransformedCanvas,
 }
 
 impl<'a> CropCanvas<'a> {
-    pub(crate) fn new(geometry: &'a GeometryAdjustments, size: (usize, usize)) -> Self {
+    pub(crate) fn new(geometry: &'a GeometryAdjustments, source: CropSource) -> Self {
+        let size = source.canvas_size(geometry);
         Self {
             geometry,
+            source,
             size,
             canvas: geometry.canvas(size),
         }
     }
 
     pub(crate) fn state(self) -> CropState {
-        let reset = self.reset().crop;
+        let uncropped = self.uncropped().crop;
+        let is_cropped = !self
+            .crop()
+            .is_close_to(uncropped.unwrap_or(NormalizedCropRect::FULL_FRAME));
+        let orientation = self.orientation();
         CropState {
             rect: self.crop().into(),
             // The dimensions of a sensor.
             canvas_width: self.size.0 as u32,
             canvas_height: self.size.1 as u32,
-            is_changed: !self
-                .crop()
-                .is_close_to(reset.unwrap_or(NormalizedCropRect::FULL_FRAME)),
+            straighten_degrees: self.geometry.straighten_degrees,
+            orientation: orientation as u8,
+            is_cropped,
+            is_changed: is_cropped
+                || self.geometry.straighten_degrees != 0.0
+                || orientation != self.source.orientation.then(Orientation::Normal),
         }
+    }
+
+    /// Never `Unknown`.
+    fn orientation(self) -> Orientation {
+        self.geometry
+            .orientation(self.source.orientation)
+            .then(Orientation::Normal)
     }
 
     fn crop(self) -> NormalizedCropRect {
@@ -90,8 +128,29 @@ impl<'a> CropCanvas<'a> {
         })
     }
 
-    /// All of the photo that fits, as without a crop of the user's own.
+    /// Turned by `degrees` from the horizontal, clockwise. All of the photo that fits stays that, and a crop
+    /// of the user's own shrinks as far as it has to.
+    pub(crate) fn straightened(self, degrees: f64) -> GeometryAdjustments {
+        self.geometry.straightened(self.size, degrees)
+    }
+
+    /// Turned or mirrored by `change`, and the crop with it.
+    pub(crate) fn reoriented(self, change: Orientation) -> GeometryAdjustments {
+        self.geometry.reoriented(self.source.orientation, change)
+    }
+
+    /// The photo as the camera took it, but still keystoned, and as much of it as fits.
     pub(crate) fn reset(self) -> GeometryAdjustments {
+        let back = self.orientation().inverse().then(self.source.orientation);
+        let upright = GeometryAdjustments {
+            straighten_degrees: 0.0,
+            ..self.reoriented(back)
+        };
+        CropCanvas::new(&upright, self.source).uncropped()
+    }
+
+    /// All of the photo that fits, as without a crop of the user's own.
+    fn uncropped(self) -> GeometryAdjustments {
         let uncropped = GeometryAdjustments {
             crop: None,
             ..self.geometry.clone()
@@ -150,9 +209,15 @@ impl From<CropRect> for NormalizedCropRect {
 
 #[cfg(test)]
 mod tests {
+    use rohditor_edit::Keystone;
+
     use super::*;
 
     const SIZE: (usize, usize) = (600, 400);
+    const SOURCE: CropSource = CropSource {
+        size: SIZE,
+        orientation: Orientation::Normal,
+    };
 
     const fn rect(left: f64, top: f64, right: f64, bottom: f64) -> CropRect {
         CropRect {
@@ -187,7 +252,7 @@ mod tests {
     #[test]
     fn a_moved_crop_slides_along_the_edge() {
         let geometry = cropped(rect(0.1, 0.2, 0.5, 0.6));
-        let canvas = CropCanvas::new(&geometry, SIZE);
+        let canvas = CropCanvas::new(&geometry, SOURCE);
         // 0.3 to the left, where there is only 0.1, and 0.1 down.
         let moved = canvas.dragged(rect(-0.2, 0.3, 0.2, 0.7), false);
         assert_crop(&moved, rect(0.0, 0.3, 0.4, 0.7));
@@ -203,7 +268,7 @@ mod tests {
             let crop = geometry.crop.expect("a crop");
             geometry.canvas(SIZE).contains(crop, 2e-9)
         };
-        let canvas = CropCanvas::new(&geometry, SIZE);
+        let canvas = CropCanvas::new(&geometry, SOURCE);
         for move_together in [false, true] {
             let dragged = canvas.dragged(rect(0.0, 0.0, 0.5, 0.5), move_together);
             assert!(inside(&dragged), "{dragged:?}");
@@ -215,7 +280,7 @@ mod tests {
     #[test]
     fn a_crop_at_a_turned_edge_moves_inside_and_keeps_its_size() {
         let geometry = GeometryAdjustments::default().straightened(SIZE, 5.0);
-        let canvas = CropCanvas::new(&geometry, SIZE);
+        let canvas = CropCanvas::new(&geometry, SOURCE);
         // 180 by 120 pixels beyond the right edge of the turned photo.
         let fitted = canvas.fitted(rect(0.7, 0.2, 1.0, 0.5));
         let crop = fitted.crop.expect("a crop");
@@ -236,7 +301,7 @@ mod tests {
             bottom,
             ..(*crop).into()
         };
-        let dragged = CropCanvas::new(&geometry, SIZE).dragged(target, false);
+        let dragged = CropCanvas::new(&geometry, SOURCE).dragged(target, false);
         let crop = dragged.crop.expect("a crop");
         assert!((crop.bottom - bottom).abs() < 1e-9, "{crop:?}");
     }
@@ -244,34 +309,84 @@ mod tests {
     #[test]
     fn the_whole_photo_is_no_crop() {
         let geometry = cropped(rect(0.1, 0.2, 0.5, 0.6));
-        let canvas = CropCanvas::new(&geometry, SIZE);
+        let canvas = CropCanvas::new(&geometry, SOURCE);
         assert!(canvas.state().is_changed);
         let half = canvas.dragged(rect(0.1, 0.2, 2.0, 2.0), false);
-        let whole = CropCanvas::new(&half, SIZE).dragged(rect(-1.0, -1.0, 1.0, 1.0), false);
+        let whole = CropCanvas::new(&half, SOURCE).dragged(rect(-1.0, -1.0, 1.0, 1.0), false);
         assert_eq!(whole, GeometryAdjustments::default());
         assert_eq!(canvas.reset(), GeometryAdjustments::default());
-        let state = CropCanvas::new(&whole, SIZE).state();
+        let state = CropCanvas::new(&whole, SOURCE).state();
         assert_eq!(state.rect, rect(0.0, 0.0, 1.0, 1.0));
         assert!(!state.is_changed);
     }
 
     #[test]
-    fn a_reset_shows_all_that_fits_of_a_straightened_photo() {
+    fn a_straightened_photo_is_changed_but_not_cropped() {
         let straightened = GeometryAdjustments::default().straightened(SIZE, 5.0);
-        assert!(!CropCanvas::new(&straightened, SIZE).state().is_changed);
+        let state = CropCanvas::new(&straightened, SOURCE).state();
+        assert!(state.is_changed && !state.is_cropped);
+        assert_eq!(state.straighten_degrees, 5.0);
         let geometry = GeometryAdjustments {
             crop: Some(rect(0.4, 0.4, 0.6, 0.6).into()),
-            ..straightened.clone()
+            ..straightened
         };
-        let canvas = CropCanvas::new(&geometry, SIZE);
-        assert!(canvas.state().is_changed);
-        assert_eq!(canvas.reset(), straightened);
+        let canvas = CropCanvas::new(&geometry, SOURCE);
+        assert!(canvas.state().is_changed && canvas.state().is_cropped);
+        assert_eq!(canvas.reset(), GeometryAdjustments::default());
+    }
+
+    #[test]
+    fn a_turn_takes_the_canvas_and_the_crop_along() {
+        // The camera was held upright.
+        let source = CropSource {
+            orientation: Orientation::Rotate90,
+            ..SOURCE
+        };
+        let geometry = cropped(rect(0.1, 0.2, 0.5, 0.6));
+        let canvas = CropCanvas::new(&geometry, source);
+        let size = |state: CropState| (state.canvas_width, state.canvas_height);
+        assert_eq!(size(canvas.state()), (400, 600));
+        // Counterclockwise, the top edge goes to the left and the right edge to the top.
+        let turned = canvas.reoriented(Orientation::Rotate270);
+        assert_crop(&turned, rect(0.2, 0.5, 0.6, 0.9));
+        let canvas = CropCanvas::new(&turned, source);
+        assert_eq!(size(canvas.state()), (600, 400));
+        let mirrored = canvas.reoriented(Orientation::HorizontalFlip);
+        assert_crop(&mirrored, rect(0.4, 0.5, 0.8, 0.9));
+        let orientation = |geometry| CropCanvas::new(geometry, source).state().orientation;
+        assert_ne!(orientation(&mirrored), orientation(&turned));
+    }
+
+    #[test]
+    fn a_reset_leaves_only_the_keystone() {
+        for orientation in [Orientation::Rotate90, Orientation::Unknown] {
+            let source = CropSource {
+                orientation,
+                ..SOURCE
+            };
+            let keystone = Keystone {
+                vertical: 0.3,
+                horizontal: 0.0,
+            };
+            let size = source.canvas_size(&GeometryAdjustments::default());
+            let desktop = GeometryAdjustments::default().keystoned(size, keystone);
+            assert!(!CropCanvas::new(&desktop, source).state().is_changed);
+            let mut geometry = desktop.clone();
+            for change in [Orientation::Rotate270, Orientation::HorizontalFlip] {
+                geometry = CropCanvas::new(&geometry, source).reoriented(change);
+                let state = CropCanvas::new(&geometry, source).state();
+                assert!(state.is_changed && !state.is_cropped, "{change}");
+            }
+            let geometry = CropCanvas::new(&geometry, source).straightened(7.0);
+            let geometry = CropCanvas::new(&geometry, source).fitted(rect(0.4, 0.4, 0.5, 0.5));
+            assert_eq!(CropCanvas::new(&geometry, source).reset(), desktop);
+        }
     }
 
     #[test]
     fn a_rectangle_without_an_area_changes_nothing() {
         let geometry = cropped(rect(0.1, 0.2, 0.5, 0.6));
-        let canvas = CropCanvas::new(&geometry, SIZE);
+        let canvas = CropCanvas::new(&geometry, SOURCE);
         for target in [rect(0.5, 0.0, 0.5, 1.0), rect(f64::NAN, 0.0, 1.0, 1.0)] {
             assert_eq!(canvas.dragged(target, false), geometry);
             assert_eq!(canvas.fitted(target), geometry);

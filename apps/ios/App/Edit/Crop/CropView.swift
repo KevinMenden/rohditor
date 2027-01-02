@@ -21,7 +21,10 @@ struct CropView: View {
       let size = size(in: room.size)
       ZStack {
         UncroppedPhoto(picture: picture).equatable()
-        CropFrame(frame: crop.rect.frame(in: size), isDragging: isDragging)
+        // A turned frame does not fit on the photo until that is rendered again.
+        if picture.orientation == crop.orientation {
+          CropFrame(frame: crop.rect.frame(in: size), isDragging: isDragging)
+        }
       }
       .frame(width: size.width, height: size.height)
       .padding(Self.margin)

@@ -70,7 +70,7 @@ struct AdjustmentScaleTests {
 
 struct DialDragTests {
   @Test func eachLineIsFeltOnce() {
-    var drag = DialDrag(from: .test(value: 1.05))
+    var drag = DialDrag(from: AdjustmentState.test(value: 1.05))
     #expect(drag.move(by: 0.2) == nil)
     #expect(drag.move(by: 0.5) == .line)
     #expect(drag.move(by: 0.1) == nil)
@@ -78,7 +78,7 @@ struct DialDragTests {
   }
 
   @Test func theDialCatchesAtTheResetValue() {
-    var drag = DialDrag(from: .test(value: 0.1))
+    var drag = DialDrag(from: AdjustmentState.test(value: 0.1))
     #expect(drag.move(by: -1.2) == .reset)
     #expect(drag.ticks == 0)
     // It takes a little more to leave it.
@@ -92,12 +92,30 @@ struct DialDragTests {
   }
 
   @Test func theDialEndsWhereTheRangeDoes() {
-    var drag = DialDrag(from: .test(value: 4.9))
+    var drag = DialDrag(from: AdjustmentState.test(value: 4.9))
     _ = drag.move(by: 500)
     #expect(abs(drag.ticks - 50) < 1e-9)
     // The way back begins there.
     _ = drag.move(by: -1)
     #expect(abs(drag.ticks - 49) < 1e-9)
     #expect(drag.move(by: 0.01) == nil)
+  }
+}
+
+struct StraightenAngleTests {
+  @Test func aLineIsADegreeAndTheValueIsWhatIsShown() {
+    let angle = StraightenAngle(degrees: -2.5)
+    #expect(angle.text == "-2.5°")
+    #expect(angle.ticks == -2.5)
+    #expect(angle.value(at: 1.234) == 1.2)
+    #expect(angle.value(at: 99) == 45 && angle.value(at: -99) == -45)
+    #expect(StraightenAngle(degrees: 3).text == "+3.0°")
+    #expect(StraightenAngle(degrees: 0).text == "0.0°")
+  }
+
+  @Test func theDialCatchesWhereThePhotoIsNotTurned() {
+    var drag = DialDrag(from: StraightenAngle(degrees: 0.5))
+    #expect(drag.move(by: -1) == .reset)
+    #expect(drag.ticks == 0)
   }
 }

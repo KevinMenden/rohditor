@@ -52,7 +52,7 @@ public enum CropAspect: CaseIterable, Sendable {
   /// The shape of a crop from before. All of the photo has none, so that every edge can be dragged.
   init(of crop: CropState) {
     let shapes = Self.allCases.filter { $0 != .freeform }
-    self = crop.isChanged ? shapes.first { $0.matches(crop) } ?? .freeform : .freeform
+    self = crop.isCropped ? shapes.first { $0.matches(crop) } ?? .freeform : .freeform
   }
 }
 

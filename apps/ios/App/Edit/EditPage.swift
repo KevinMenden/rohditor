@@ -101,7 +101,9 @@ struct EditPage: View {
       case .adjust:
         AdjustPanel(photo: photo, adjustments: edit.adjustments)
       case .crop:
-        if let cropTool, let crop = photo.crop { CropPanel(tool: cropTool, crop: crop) }
+        if let cropTool, let crop = photo.crop {
+          CropPanel(tool: cropTool, crop: crop, isDragging: photo.isDragging)
+        }
       }
       EditToolPicker(tool: $tool)
         .opacity(photo.isDragging ? 0 : 1)

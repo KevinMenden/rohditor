@@ -2,38 +2,67 @@ import RohditorKit
 import RohditorPhone
 import SwiftUI
 
-/// The controls of the crop tool: the shape of the frame, its size, and the way back.
+/// The controls of the crop tool: the shape of the frame, the dial that straightens the photo, the
+/// buttons that turn it, and the way back.
 struct CropPanel: View {
   let tool: CropTool
   let crop: CropState
+  let isDragging: Bool
 
   var body: some View {
     VStack(spacing: 10) {
       shapes
-      HStack {
+      Dial(
+        state: crop.straightenAngle,
+        onDrag: tool.straighten,
+        onDragEnd: tool.endDrag,
+        onReset: tool.resetStraighten
+      )
+      HStack(spacing: 0) {
+        Button(
+          "Rotate Counterclockwise",
+          systemImage: "rotate.left",
+          action: tool.rotateCounterclockwise
+        )
+        .frame(minWidth: 44, minHeight: 44)
+        Button(
+          "Mirror",
+          systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right",
+          action: tool.mirror
+        )
+        .frame(minWidth: 44, minHeight: 44)
+        Spacer()
         Button(
           "Switch Between Landscape and Portrait",
-          systemImage: "rotate.right",
+          systemImage: "rectangle.portrait.rotate",
           action: tool.turn
         )
         .frame(minWidth: 44, minHeight: 44)
         .disabled(!tool.aspect.canTurn)
-        Spacer()
-        Button("Reset Crop", systemImage: "arrow.counterclockwise", action: tool.reset)
+        Button("Reset Crop and Rotation", systemImage: "arrow.counterclockwise", action: tool.reset)
           .frame(minWidth: 44, minHeight: 44)
           .disabled(!crop.isChanged)
       }
       .labelStyle(.iconOnly)
-      .overlay {
-        Text(crop.sizeText)
-          .font(.subheadline)
-          .monospacedDigit()
-          .foregroundStyle(Look.secondaryText)
-          // The frame says it.
-          .accessibilityHidden(true)
-      }
+      .opacity(isDragging ? 0 : 1)
+      .overlay { numbers }
       .padding(.horizontal, Look.margin)
     }
+  }
+
+  private var numbers: some View {
+    VStack(spacing: 0) {
+      Text(crop.straightenAngle.text)
+        .font(.title3.weight(.semibold))
+      Text(crop.sizeText)
+        .font(.caption)
+        .foregroundStyle(Look.secondaryText)
+    }
+    .monospacedDigit()
+    // Beyond that it would run into the buttons.
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    // The dial and the frame say it.
+    .accessibilityHidden(true)
   }
 
   private var shapes: some View {

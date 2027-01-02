@@ -35,6 +35,11 @@ impl EditHistory {
         &self.recipe
     }
 
+    /// The recipe that the drag in progress started from, or else the current one.
+    pub(crate) fn before_drag(&self) -> &EditRecipe {
+        self.before_drag.as_ref().unwrap_or(&self.recipe)
+    }
+
     /// Show `next` as part of a drag, which [`Self::finish_drag`] ends.
     pub(crate) fn drag(&mut self, next: EditRecipe) {
         let previous = mem::replace(&mut self.recipe, next);

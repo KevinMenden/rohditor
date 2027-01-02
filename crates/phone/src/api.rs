@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rohditor_cloud::{ItemId, OneDrive};
+use rohditor_image::Orientation;
 use rohditor_sidecar::use_conflict_copy;
 
 pub use crate::cloud_sync::CloudSync;
@@ -151,7 +152,13 @@ pub struct CropState {
     pub canvas_width: u32,
     /// Height in pixels of the upright, uncropped photo on the computer.
     pub canvas_height: u32,
-    /// Whether the crop is another one than a reset gives.
+    /// How far the photo is turned to straighten it, clockwise, from -45 to 45.
+    pub straighten_degrees: f64,
+    /// Another number for each way to turn and mirror the photo, to tell them apart.
+    pub orientation: u8,
+    /// Whether less is shown than fits of the photo as it is turned.
+    pub is_cropped: bool,
+    /// Whether a reset changes anything.
     pub is_changed: bool,
 }
 
@@ -450,13 +457,13 @@ pub fn open_photo(raw_file: String, copy: Option<u32>) -> Result<Arc<OpenPhoto>,
 #[cfg_attr(feature = "uniffi", uniffi::export)]
 impl OpenPhoto {
     /// Width of the upright, cropped photo at the largest size it can be rendered in. A change of the
-    /// crop changes it. Quick.
+    /// crop changes it, and a turn or straightening can too. Quick.
     pub fn width(&self) -> u32 {
         self.dimensions().0
     }
 
     /// Height of the upright, cropped photo at the largest size it can be rendered in. A change of the
-    /// crop changes it. Quick.
+    /// crop changes it, and a turn or straightening can too. Quick.
     pub fn height(&self) -> u32 {
         self.dimensions().1
     }
@@ -467,13 +474,13 @@ impl OpenPhoto {
     }
 
     /// Render the photo without its edits, but cropped and turned like [`Self::render`], in the same
-    /// size. Of the changes that can be made here, only the crop alters it.
+    /// size. Of the changes that can be made here, only the crop and the turns alter it.
     pub fn render_before(&self, long_edge: u32) -> Result<RenderedPhoto, PhoneError> {
         self.render_before_rgba(long_edge).map_err(PhoneError::new)
     }
 
     /// Render all of the photo to crop it, with its other edits but the vignette, which would follow the
-    /// crop. No change of the crop alters it.
+    /// crop. No change of the crop alters it, but straightening, turning and mirroring do.
     pub fn render_uncropped(&self, long_edge: u32) -> Result<RenderedPhoto, PhoneError> {
         self.render_uncropped_rgba(long_edge)
             .map_err(PhoneError::new)
@@ -559,7 +566,25 @@ impl OpenPhoto {
         self.change_crop(EditHistory::set, |canvas| canvas.fitted(rect));
     }
 
-    /// Show all of the photo again. Quick.
+    /// Straighten the photo by `degrees`, clockwise, while a dial is dragged. The crop stays inside the
+    /// photo: it gets smaller for that, and larger again on the way back. [`Self::finish_drag`] ends the
+    /// drag, which is one undo step. Quick.
+    pub fn drag_straighten(&self, degrees: f64) {
+        self.straighten(degrees);
+    }
+
+    /// Turn the photo and its crop by a quarter. Quick.
+    pub fn rotate_counterclockwise(&self) {
+        self.reorient(Orientation::Rotate270);
+    }
+
+    /// Mirror the photo and its crop left to right. Quick.
+    pub fn mirror(&self) {
+        self.reorient(Orientation::HorizontalFlip);
+    }
+
+    /// Show all of the photo again as the camera took it: not cropped, straightened, turned or mirrored.
+    /// Quick.
     pub fn reset_crop(&self) {
         self.change_crop(EditHistory::set, |canvas| canvas.reset());
     }

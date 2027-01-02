@@ -4,7 +4,7 @@ import Synchronization
 
 @testable import RohditorKit
 
-/// The files of a few photos, whose edit is an exposure and a crop, which is not saved.
+/// The files of a few photos, whose edit is an exposure, a crop and an angle. Only the exposure is saved.
 final class FakeFiles: Sendable {
   struct State {
     var exposure = 0.0
@@ -77,6 +77,8 @@ final class FakePhoto: OpenPhotoProtocol {
     var saved: Double
     var undo: [Double] = []
     var crop = CropRect.whole
+    var degrees = 0.0
+    var isMirrored = false
   }
 
   private let disk: FakeFiles
@@ -109,16 +111,23 @@ final class FakePhoto: OpenPhotoProtocol {
   func resetAdjustment(adjustment: Adjustment) { edit.withLock { $0.exposure = 0 } }
   func resetAdjustments() { edit.withLock { $0.exposure = 0 } }
   func cropState() -> CropState {
-    let rect = edit.withLock { $0.crop }
-    return CropState(
-      rect: rect,
-      canvasWidth: 2400,
-      canvasHeight: 1600,
-      isChanged: rect != .whole
-    )
+    edit.withLock {
+      CropState(
+        rect: $0.crop,
+        canvasWidth: 2400,
+        canvasHeight: 1600,
+        straightenDegrees: $0.degrees,
+        orientation: $0.isMirrored ? 2 : 1,
+        isCropped: $0.crop != .whole,
+        isChanged: $0.crop != .whole || $0.degrees != 0 || $0.isMirrored
+      )
+    }
   }
   func dragCrop(rect: CropRect, moveTogether: Bool) { edit.withLock { $0.crop = rect } }
   func setCrop(rect: CropRect) { edit.withLock { $0.crop = rect } }
+  func dragStraighten(degrees: Double) { edit.withLock { $0.degrees = degrees } }
+  func rotateCounterclockwise() {}
+  func mirror() { edit.withLock { $0.isMirrored.toggle() } }
   func resetCrop() { edit.withLock { $0.crop = .whole } }
   func undo() { edit.withLock { $0.exposure = $0.undo.popLast() ?? $0.exposure } }
   func redo() {}

@@ -98,7 +98,7 @@ enum AdjustmentFormat {
 }
 
 /// With a plus or minus, but neither "-0" nor "+0".
-private func signed(_ value: Double, digits: Int) -> String {
+func signed(_ value: Double, digits: Int) -> String {
   let text = String(format: "%.\(digits)f", value)
   if Double(text) == 0 { return String(format: "%.\(digits)f", 0.0) }
   return value > 0 ? "+" + text : text
