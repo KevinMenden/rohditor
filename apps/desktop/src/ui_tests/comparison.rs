@@ -676,8 +676,10 @@ fn the_edit_is_compared_with_another_neural_model() {
     std::fs::create_dir_all(&package).expect("scratch");
     std::fs::write(package.join("config.json"), NIND_CONFIG).expect("the manifest");
     std::fs::copy(tiny_model(), package.join("model_bayer.onnx")).expect("the model");
+    // Tall enough for the Detail section.
+    let window = size(px(1440.0), px(1800.0));
     let gpu = device::engine_context;
-    let mut harness = Harness::start_in(config, WINDOW, gpu, Some(&tiny_model()), None);
+    let mut harness = Harness::start_in(config, window, gpu, Some(&tiny_model()), None);
     harness.open(first);
     harness.wait_until("the identified models", |session| {
         session.demosaic_models().named().len() == 2

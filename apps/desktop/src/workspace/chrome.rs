@@ -1,6 +1,8 @@
 //! The bars around the content.
 
-use gpui::{Context, Hsla, IntoElement, Role, SharedString, Window, div, img, prelude::*, px};
+use gpui::{
+    Action as _, Context, Hsla, IntoElement, Role, SharedString, Window, div, img, prelude::*, px,
+};
 use rohditor_core::{HDR_HEADROOM_STOPS_MAX, HDR_HEADROOM_STOPS_MIN};
 use rohditor_engine::catalog::CatalogSource;
 use rohditor_engine::open_document::{BeforeBaseline, OpenDocument, file_name};
@@ -342,9 +344,12 @@ impl Workspace {
                 let demosaics = demosaics.iter().map(|method| {
                     let compared = BeforeBaseline::Demosaic(method.clone());
                     let checked = baseline == compared;
-                    MenuEntry::command(CompareWith(compared))
-                        .labelled(demosaic_label(method))
-                        .checked(checked)
+                    let action = CompareWith(compared);
+                    // Not by its command: an installed model has none.
+                    MenuEntry::new(demosaic_label(method), move |window, cx| {
+                        window.dispatch_action(action.boxed_clone(), cx);
+                    })
+                    .checked(checked)
                 });
                 let using = usable.as_ref().map(|method| {
                     MenuEntry::command(UseComparedDemosaic)
