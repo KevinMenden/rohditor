@@ -9,6 +9,11 @@ extension CropState {
   /// The size of the uncropped photo on the computer.
   public var canvas: CGSize { CGSize(width: Double(canvasWidth), height: Double(canvasHeight)) }
 
+  /// Whether all of the photo, without its crop, looks the same with both.
+  func looksTheSameUncropped(as other: CropState) -> Bool {
+    orientation == other.orientation && straightenDegrees == other.straightenDegrees
+  }
+
   /// The size that the photo has on the computer with this crop, in whole pixels.
   public var sizeText: String {
     func length(_ from: Double, _ to: Double, of pixels: Double) -> Int {

@@ -37,8 +37,11 @@ A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/` an
 `EditTool`, which the bar at the bottom of `EditPage` chooses from. All tools change the same `ViewedPhoto`,
 which has the undo steps and saves.
 
+`App/Edit/Dial.swift` changes any `DialValue`: an adjustment, or the angle that straightens the photo.
+
 The crop frame is moved in Swift (`RohditorKit/Sources/RohditorKit/Edit/Crop/`): what the finger holds, the
-aspect and the smallest size. Rust keeps the frame inside the photo, also when the desktop straightened it.
+aspect and the smallest size. Rust keeps the frame inside the photo, and turns the frame with the photo. It also has the
+math to straighten, turn and mirror.
 While the crop tool is open, `PhotoRenderer` renders all of the photo, without the vignette.
 
 A copied edit is in `EditClipboard`, for as long as the app runs. Which settings it has is decided in Rust,

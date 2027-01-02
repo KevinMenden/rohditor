@@ -179,6 +179,8 @@ struct PhotoViewerTests {
   @Test func blackAndWhiteRendersAndSavesEvenWhenUncropped() async {
     let viewer = viewer()
     await following(viewer) {
+      // Also the photos beside it, which would otherwise render in between.
+      #expect(await eventually { disk[\.renders].count == 3 })
       let photo = viewer.open
       let renderer = photo.renderer
       renderer.showsUncropped = true
@@ -237,6 +239,15 @@ struct PhotoViewerTests {
       #expect(!renderer.isCurrent)
       #expect(await eventually { renderer.isCurrent })
       #expect(disk[\.renders].count == 2 && disk[\.renders].allSatisfy(\.isUncropped))
+      photo.dragStraighten(to: 3)
+      #expect(await eventually { renderer.isCurrent && disk[\.renders].count == 3 })
+      #expect(renderer.picture?.pixels.width == 720)
+      photo.finishDrag()
+      #expect(await eventually { renderer.picture?.pixels.width == 1200 })
+      photo.mirror()
+      #expect(renderer.picture?.orientation != photo.crop?.orientation)
+      #expect(await eventually { renderer.isCurrent })
+      #expect(renderer.picture?.orientation == photo.crop?.orientation)
 
       renderer.showsUncropped = false
       #expect(await eventually { renderer.picture?.isUncropped == false })

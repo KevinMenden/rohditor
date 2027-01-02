@@ -1,6 +1,4 @@
-import RohditorPhone
-
-/// A finger that turns the dial of one adjustment. The dial catches at the value that a reset gives: the
+/// A finger that turns a dial. The dial catches at the value that a reset gives: the
 /// finger has to go a little further to leave it.
 public struct DialDrag {
   /// What the finger feels.
@@ -21,7 +19,7 @@ public struct DialDrag {
   private var finger: Double
   private let range: ClosedRange<Double>
 
-  public init(from state: AdjustmentState) {
+  public init(from state: some DialValue) {
     ticks = state.ticks
     // Too close to tell apart from no change at all.
     finger = abs(ticks) < 1e-3 ? 0 : ticks + (ticks < 0 ? -Self.hold : Self.hold)

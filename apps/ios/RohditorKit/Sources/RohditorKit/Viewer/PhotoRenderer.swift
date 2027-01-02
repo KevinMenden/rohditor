@@ -20,6 +20,9 @@ public final class PhotoRenderer {
     /// Whether this is all of the photo, whatever its crop is.
     public let isUncropped: Bool
 
+    /// How the photo is turned and mirrored in it, as in `CropState`.
+    public let orientation: UInt8
+
     /// When the edit became as it is here.
     public let changedAt: ContinuousClock.Instant
   }
@@ -93,17 +96,29 @@ public final class PhotoRenderer {
     if isHeld { showBefore() }
   }
 
+  /// The drag is over and left the edit as it is. What was rendered small for it is rendered again.
+  func dragEnded() {
+    isDragging = false
+    renderIfNeeded()
+  }
+
   /// Show the photo without its edits until ``hideBefore()``.
   public func showBefore() {
     guard let source, picture != nil else { return }
     isHeld = true
     let size = PixelSize(of: source)
+    let orientation = source.cropState().orientation
     let edge = size.longEdge(fittedTo: screen)
     Task {
       do {
         let pixels = try await RustQueue.run { try source.renderBefore(longEdge: UInt32(edge)) }
         guard isHeld, source === self.source else { return }
-        before = makePicture(pixels, aspectRatio: size.aspectRatio, changedAt: .now)
+        before = makePicture(
+          pixels,
+          aspectRatio: size.aspectRatio,
+          orientation: orientation,
+          changedAt: .now
+        )
       } catch {
         Log.failure("rendering the photo without its edits", error)
       }
@@ -137,6 +152,7 @@ public final class PhotoRenderer {
   private func render(_ source: any OpenPhotoProtocol, longEdge: Double) async {
     let (revision, changedAt, isUncropped) = (revision, changedAt, showsUncropped)
     let aspectRatio = size(of: source).aspectRatio
+    let orientation = source.cropState().orientation
     do {
       let pixels = try await RustQueue.run {
         isUncropped
@@ -148,6 +164,7 @@ public final class PhotoRenderer {
           pixels,
           aspectRatio: aspectRatio,
           isUncropped: isUncropped,
+          orientation: orientation,
           changedAt: changedAt
         )
         renderedRevision = revision
@@ -165,6 +182,7 @@ public final class PhotoRenderer {
     _ pixels: RenderedPhoto,
     aspectRatio: Double,
     isUncropped: Bool = false,
+    orientation: UInt8,
     changedAt: ContinuousClock.Instant
   ) -> Picture {
     Self.lastID += 1
@@ -173,6 +191,7 @@ public final class PhotoRenderer {
       pixels: pixels,
       aspectRatio: aspectRatio,
       isUncropped: isUncropped,
+      orientation: orientation,
       changedAt: changedAt
     )
   }

@@ -8,7 +8,7 @@ use rohditor_core::{
     render_from_smart_preview, smart_preview_dimensions, unedited_recipe,
 };
 use rohditor_edit::{EditRecipe, GeometryAdjustments};
-use rohditor_image::{DisplayRgbImage, ImageError, allocate_zeroed_u8};
+use rohditor_image::{DisplayRgbImage, ImageError, Orientation, allocate_zeroed_u8};
 use rohditor_sidecar::{PhotoId, SidecarError, delete_conflict_copies, save_recipe_over};
 use rohditor_smartpreview::{
     SmartPreview, SmartPreviewError, read_smart_preview, read_smart_preview_metadata,
@@ -17,7 +17,7 @@ use rohditor_smartpreview::{
 
 use crate::api::{Adjustment, CropState, EditLock, EditState, RenderedPhoto};
 use crate::copied_edit::{self, CopiedEdit};
-use crate::crop::CropCanvas;
+use crate::crop::{CropCanvas, CropSource};
 use crate::edit_history::EditHistory;
 use crate::library::{StoredEdit, stored_edit};
 use crate::{adjustments, lut};
@@ -52,8 +52,7 @@ pub struct OpenPhoto {
     /// The edit in the sidecar, as this photo last read or wrote it. Held while writing, so that a later save never ends up below an
     /// earlier one.
     saved: Mutex<EditRecipe>,
-    /// Width and height of the upright, uncropped photo on the desktop, for which the crop is.
-    canvas: (usize, usize),
+    crop_source: CropSource,
 }
 
 impl OpenPhoto {
@@ -64,12 +63,9 @@ impl OpenPhoto {
         // Fail to open, not at every render, if the geometry is invalid.
         smart_preview_dimensions(&preview, &recipe)?;
         let metadata = preview.metadata();
-        let orientation = recipe.geometry.orientation(metadata.source_orientation);
-        let (width, height) = (metadata.source_width, metadata.source_height);
-        let canvas = if orientation.swaps_axes() {
-            (height, width)
-        } else {
-            (width, height)
+        let crop_source = CropSource {
+            size: (metadata.source_width, metadata.source_height),
+            orientation: metadata.source_orientation,
         };
         Ok(Self {
             id: id.clone(),
@@ -79,7 +75,7 @@ impl OpenPhoto {
             luts: Mutex::new(lut::add(LutSet::default(), id, &recipe)),
             saved: Mutex::new(recipe.clone()),
             history: Mutex::new(EditHistory::new(recipe)),
-            canvas,
+            crop_source,
         })
     }
 
@@ -128,8 +124,8 @@ impl OpenPhoto {
             .unwrap_or((1, 1))
     }
 
-    /// The **Before** of the photo, against its default recipe as on the desktop. The crop is the only
-    /// thing in it that the phone can change.
+    /// The **Before** of the photo, against its default recipe as on the desktop. Of what the phone
+    /// can change, only the crop and how the photo is turned are in it.
     fn before_recipe(&self) -> EditRecipe {
         before_recipe(locked(&self.history).recipe(), self.defaults.clone())
     }
@@ -213,7 +209,7 @@ impl OpenPhoto {
     }
 
     pub(crate) fn current_crop_state(&self) -> CropState {
-        CropCanvas::new(&locked(&self.history).recipe().geometry, self.canvas).state()
+        CropCanvas::new(&locked(&self.history).recipe().geometry, self.crop_source).state()
     }
 
     /// Give the geometry that `change` makes of the current one to `apply`, unless the edit is locked.
@@ -224,9 +220,24 @@ impl OpenPhoto {
     ) {
         self.change(|history, _| {
             let mut recipe = history.recipe().clone();
-            recipe.geometry = change(CropCanvas::new(&recipe.geometry, self.canvas));
+            recipe.geometry = change(CropCanvas::new(&recipe.geometry, self.crop_source));
             apply(history, recipe);
         });
+    }
+
+    /// Always from the crop before the drag, which would otherwise stay as small as the furthest angle on
+    /// the way made it.
+    pub(crate) fn straighten(&self, degrees: f64) {
+        self.change(|history, _| {
+            let mut recipe = history.before_drag().clone();
+            recipe.geometry =
+                CropCanvas::new(&recipe.geometry, self.crop_source).straightened(degrees);
+            history.drag(recipe);
+        });
+    }
+
+    pub(crate) fn reorient(&self, change: Orientation) {
+        self.change_crop(EditHistory::set, |canvas| canvas.reoriented(change));
     }
 
     /// Change the edit, unless it is locked.
@@ -661,6 +672,81 @@ mod tests {
         photo.undo();
         assert_eq!(sizes(), (width, height));
         assert!(!photo.current_edit_state().can_undo, "one drag is one step");
+    }
+
+    #[test]
+    fn a_photo_is_straightened_turned_and_mirrored_in_one_step_each() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let mut edit = default_recipe(None);
+        let crop = CropRect {
+            left: 0.0,
+            top: 0.1,
+            right: 0.8,
+            bottom: 0.9,
+        };
+        edit.geometry.crop = Some(crop.into());
+        save_recipe(&id, &edit).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+        let uncropped = || photo.render_uncropped_rgba(4000).expect("render");
+        let straight = uncropped();
+
+        // The way there does not matter, only where the dial stops.
+        for degrees in [1.0, 30.0, 2.0] {
+            photo.drag_straighten(degrees);
+        }
+        photo.finish_drag();
+        let canvas = (WIDTH * 2, HEIGHT * 2);
+        // The camera took it upright.
+        let expected = edit.geometry.straightened((canvas.1, canvas.0), 2.0);
+        assert_ne!(expected.crop, edit.geometry.crop);
+        photo.write_sidecar().expect("save");
+        let saved = || load_recipe(&id).expect("load").expect("an edit").geometry;
+        assert_eq!(saved(), expected);
+        let tilted = uncropped();
+        assert_eq!(
+            (tilted.width, tilted.height),
+            (straight.width, straight.height)
+        );
+        assert!(tilted.rgba != straight.rgba);
+
+        photo.rotate_counterclockwise();
+        let turned = uncropped();
+        assert_eq!((turned.width, turned.height), (tilted.height, tilted.width));
+        photo.mirror();
+        let state = photo.current_crop_state();
+        assert_eq!(
+            (state.canvas_width, state.canvas_height),
+            (canvas.0 as u32, canvas.1 as u32)
+        );
+        assert_eq!(state.straighten_degrees, -2.0);
+        let shown = photo.render_rgba(4000).expect("render");
+        let before = photo.render_before_rgba(4000).expect("render");
+        assert_eq!((shown.width, shown.height), photo.dimensions());
+        assert_eq!((before.width, before.height), photo.dimensions());
+        photo.write_sidecar().expect("save");
+        let source = Orientation::Rotate90;
+        assert_eq!(
+            saved(),
+            expected
+                .reoriented(source, Orientation::Rotate270)
+                .reoriented(source, Orientation::HorizontalFlip)
+        );
+        // The pixels of the smart preview are from before all that.
+        assert_eq!(
+            library::read(&id).smart_preview,
+            SmartPreviewStatus::Current
+        );
+
+        photo.reset_crop();
+        assert!(uncropped().rgba == straight.rgba);
+        assert!(!photo.current_crop_state().is_changed);
+        for _ in 0..4 {
+            photo.undo();
+        }
+        assert_eq!(photo.current_crop_state().rect, crop);
+        assert!(!photo.current_edit_state().can_undo);
     }
 
     #[test]

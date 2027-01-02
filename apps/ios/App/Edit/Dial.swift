@@ -1,13 +1,12 @@
 import RohditorKit
-import RohditorPhone
 import SwiftUI
 
-/// A ruler that moves under a fixed mark in the middle, to change one adjustment.
+/// A ruler that moves under a fixed mark in the middle, to change one value.
 ///
 /// Dragging anywhere on it changes the value from where it is. Every line that passes the mark is felt,
 /// and the ruler catches at the value that a reset gives. A double tap goes back there.
-struct Dial: View {
-  let state: AdjustmentState
+struct Dial<Value: DialValue>: View {
+  let state: Value
 
   /// Called with every value that the dial passes. `onDragEnd` follows.
   let onDrag: (Double) -> Void
@@ -50,7 +49,7 @@ struct Dial: View {
         new.last == .reset ? .impact(weight: .medium) : .selection
       }
       .accessibilityElement()
-      .accessibilityLabel(state.adjustment.name)
+      .accessibilityLabel(state.name)
       .accessibilityValue(state.text)
       .accessibilityAdjustableAction { direction in
         switch direction {

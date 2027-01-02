@@ -16,12 +16,17 @@ struct CropView: View {
   /// Also ends when iOS takes the finger away, as when a call comes in.
   @GestureState private var isTouched = false
 
+  /// The crop before the photo was last turned or mirrored.
+  @State private var cropBeforeTurn: CropState?
+
   var body: some View {
     GeometryReader { room in
       let size = size(in: room.size)
       ZStack {
         UncroppedPhoto(picture: picture).equatable()
-        CropFrame(frame: crop.rect.frame(in: size), isDragging: isDragging)
+        if let crop = shownCrop {
+          CropFrame(frame: crop.rect.frame(in: size), isDragging: isDragging)
+        }
       }
       .frame(width: size.width, height: size.height)
       .padding(Self.margin)
@@ -44,6 +49,14 @@ struct CropView: View {
       .position(x: room.size.width / 2, y: room.size.height / 2)
     }
     .onChange(of: isTouched) { if !isTouched { tool.endDrag() } }
+    .onChange(of: crop) { old, new in
+      if old.orientation != new.orientation { cropBeforeTurn = old }
+    }
+  }
+
+  /// The crop that fits on the picture. A turned one does not until the photo is rendered again.
+  private var shownCrop: CropState? {
+    [crop, cropBeforeTurn].compactMap(\.self).first { $0.orientation == picture.orientation }
   }
 
   /// The size of the whole photo on the screen.

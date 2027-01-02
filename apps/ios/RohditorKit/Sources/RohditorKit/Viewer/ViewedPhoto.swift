@@ -220,6 +220,20 @@ public final class ViewedPhoto: Identifiable {
     change { $0.setCrop(rect: rect) }
   }
 
+  /// Turn the photo by so many degrees clockwise while the dial turns. ``finishDrag()`` follows.
+  func dragStraighten(to degrees: Double) {
+    change(isDragging: true) { $0.dragStraighten(degrees: degrees) }
+  }
+
+  func rotateCounterclockwise() {
+    change { $0.rotateCounterclockwise() }
+  }
+
+  func mirror() {
+    change { $0.mirror() }
+  }
+
+  /// Show all of the photo as the camera took it.
   func resetCrop() {
     change { $0.resetCrop() }
   }
@@ -250,16 +264,16 @@ public final class ViewedPhoto: Identifiable {
 
   /// Make a change and show it. It is saved unless more follows.
   private func change(isDragging: Bool = false, _ change: (any OpenPhotoProtocol) -> Void) {
-    guard let source, let before = edit else { return }
+    guard let source, let edit, let crop else { return }
     change(source)
-    changed(source, isDragging: isDragging, before: before)
+    changed(source, isDragging: isDragging, before: (edit, crop))
   }
 
   private func changed(
     _ source: any OpenPhotoProtocol,
     isDragging: Bool = false,
     leftOutLut: String? = nil,
-    before: EditState? = nil
+    before: (edit: EditState, crop: CropState)? = nil
   ) {
     revision += 1
     self.isDragging = isDragging
@@ -267,13 +281,20 @@ public final class ViewedPhoto: Identifiable {
     updateEdit()
     // A paste or its undo changes the LUT.
     if !isDragging { updateNotices() }
-    // All of the photo looks the same whatever its crop is, but not whatever its color mode is.
-    let lookChanged =
-      edit?.adjustments != before?.adjustments || edit?.blackAndWhite != before?.blackAndWhite
-    if !renderer.showsUncropped || before == nil || lookChanged {
+    if !renderer.showsUncropped || !looksTheSameUncropped(as: before) {
       renderer.editChanged(isDragging: isDragging)
+    } else if !isDragging {
+      renderer.dragEnded()
     }
     if !isDragging { writer.write { try source.save() } }
+  }
+
+  /// Whether all of the photo looks as it did `before`, so that only its crop changed.
+  private func looksTheSameUncropped(as before: (edit: EditState, crop: CropState)?) -> Bool {
+    guard let before, let edit, let crop else { return false }
+    return edit.adjustments == before.edit.adjustments
+      && edit.blackAndWhite == before.edit.blackAndWhite
+      && crop.looksTheSameUncropped(as: before.crop)
   }
 
   // MARK: - Versions

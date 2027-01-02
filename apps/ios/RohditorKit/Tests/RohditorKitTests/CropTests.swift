@@ -106,7 +106,15 @@ struct CropDragTests {
 
 struct CropAspectTests {
   private func state(_ rect: CropRect, width: UInt32 = 6000, height: UInt32 = 4000) -> CropState {
-    CropState(rect: rect, canvasWidth: width, canvasHeight: height, isChanged: rect != .whole)
+    CropState(
+      rect: rect,
+      canvasWidth: width,
+      canvasHeight: height,
+      straightenDegrees: 0,
+      orientation: 1,
+      isCropped: rect != .whole,
+      isChanged: rect != .whole
+    )
   }
 
   @Test func theShapeOfACropIsRecognized() {
@@ -253,6 +261,55 @@ struct CropToolTests {
     // Beside the frame there is nothing to drag.
     tool.drag(from: CGPoint(x: 10, y: 290), by: CGSize(width: 50, height: 0), in: size)
     #expect(!photo.isDragging)
+  }
+
+  @Test func aStraightenedPhotoFillsTheFrameAndKeepsItsShape() async throws {
+    let photo = await open()
+    let tool = CropTool(photo: photo)
+    tool.choose(.square)
+    let square = try #require(photo.crop?.rect)
+    for degrees in [3.0, 40, 90] { tool.straighten(to: degrees) }
+    #expect(photo.crop?.straightenDegrees == 45, "the limit of the dial is that of Rust")
+    tool.straighten(to: 2)
+    tool.endDrag()
+    let crop = try #require(photo.crop)
+    #expect(crop.straightenDegrees == 2)
+    #expect(isClose(try ratio(photo), 1) && tool.aspect == .square)
+    let share = (crop.rect.right - crop.rect.left) / (square.right - square.left)
+    #expect(share < 1 && share > 0.9, "no smaller for the larger angles on the way")
+    tool.resetStraighten()
+    #expect(photo.crop?.straightenDegrees == 0)
+    for _ in 0..<3 { photo.undo() }
+    #expect(photo.edit?.canUndo == false)
+    #expect(photo.crop?.isChanged == false)
+  }
+
+  @Test func aTurnedPhotoKeepsItsCropUntilTheReset() async throws {
+    let photo = await open()
+    let tool = CropTool(photo: photo)
+    let canvas = try #require(photo.crop?.canvas)
+    tool.choose(.sixteenToNine)
+    let shape = try ratio(photo)
+    tool.rotateCounterclockwise()
+    #expect(photo.crop?.canvas == CGSize(width: canvas.height, height: canvas.width))
+    #expect(isClose(try ratio(photo), 1 / shape) && tool.aspect == .sixteenToNine)
+    photo.setCrop(CropRect(left: 0, top: 0, right: 0.3, bottom: 1))
+    tool.mirror()
+    let mirrored = try #require(photo.crop?.rect)
+    #expect(isClose(mirrored.left, 0.7) && isClose(mirrored.right, 1))
+    #expect(photo.aspectRatio.map { $0 < 1 } == (canvas.height * 0.3 < canvas.width))
+    tool.reset()
+    #expect(photo.crop?.canvas == canvas)
+    #expect(photo.crop?.isChanged == false && tool.aspect == .freeform)
+  }
+
+  @Test func aPhotoThatIsOnlyStraightenedHasNoShape() async throws {
+    let photo = await open()
+    let tool = CropTool(photo: photo)
+    tool.straighten(to: 5)
+    tool.endDrag()
+    #expect(photo.crop?.isChanged == true && photo.crop?.isCropped == false)
+    #expect(CropTool(photo: photo).aspect == .freeform)
   }
 
   @Test func voiceOverMovesAndResizesTheFrame() async throws {

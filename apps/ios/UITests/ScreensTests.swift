@@ -254,6 +254,81 @@ final class ScreensTests: XCTestCase {
     keepScreenshot("cropped-library")
   }
 
+  @MainActor
+  func testStraightensAndTurnsAPhoto() throws {
+    let app = try launch()
+    app.buttons.element(labelStartingWith: "D750 896").tap()
+    let edit = app.buttons["Edit"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 30))
+    expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: edit)
+    waitForExpectations(timeout: 30)
+    edit.tap()
+    let crop = app.buttons["Crop"]
+    XCTAssertTrue(crop.waitForExistence(timeout: 10))
+    crop.tap()
+    let frame = app.control("crop-frame")
+    XCTAssertTrue(frame.waitForExistence(timeout: 10))
+    let whole = frame.frame
+
+    let dial = app.control("dial")
+    XCTAssertEqual(dial.label, "Straighten")
+    let middle = dial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    middle.press(
+      forDuration: 0.1,
+      thenDragTo: middle.withOffset(CGVector(dx: -80, dy: 0)),
+      withVelocity: .slow,
+      thenHoldForDuration: 0.5
+    )
+    let angle = try XCTUnwrap(dial.value as? String)
+    XCTAssertTrue(angle.hasPrefix("+"), angle)
+    // No empty corners.
+    XCTAssertLessThan(frame.frame.width, whole.width - 10)
+    XCTAssertEqual(frame.frame.midX, whole.midX, accuracy: 1)
+    keepScreenshot("straightened")
+
+    app.buttons["Rotate Counterclockwise"].tap()
+    let isTurned = NSPredicate { _, _ in
+      MainActor.assumeIsolated { frame.frame.width < frame.frame.height }
+    }
+    expectation(for: isTurned, evaluatedWith: nil)
+    waitForExpectations(timeout: 10)
+    keepScreenshot("turned")
+    app.buttons["Mirror"].tap()
+    XCTAssertEqual(dial.value as? String, angle.replacing("+", with: "-"))
+    try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion])
+    // By now the photo is rendered again.
+    keepScreenshot("mirrored")
+
+    XCUIDevice.shared.orientation = .landscapeLeft
+    addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+    XCTAssertTrue(app.buttons["Mirror"].waitForExistence(timeout: 10))
+    keepScreenshot("straighten-sideways")
+    XCUIDevice.shared.orientation = .portrait
+
+    app.buttons["Done"].tap()
+    XCTAssertTrue(frame.waitForNonExistence(timeout: 10))
+    let photo = app.images["photo"]
+    XCTAssertTrue(photo.waitForExistence(timeout: 10))
+    XCTAssertLessThan(photo.frame.width, photo.frame.height)
+    keepScreenshot("turned-photo")
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
+    keepScreenshot("turned-library")
+
+    app.buttons.element(labelStartingWith: "D750 896").tap()
+    XCTAssertTrue(edit.waitForExistence(timeout: 10))
+    expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: edit)
+    waitForExpectations(timeout: 30)
+    edit.tap()
+    XCTAssertTrue(crop.waitForExistence(timeout: 10))
+    crop.tap()
+    let reset = app.buttons["Reset Crop and Rotation"]
+    XCTAssertTrue(reset.waitForExistence(timeout: 10))
+    reset.tap()
+    XCTAssertEqual(dial.value as? String, "0.0°")
+    XCTAssertFalse(reset.isEnabled)
+  }
+
   /// The app with one photo in a folder and two beside it.
   @MainActor
   private func launch() throws -> XCUIApplication {

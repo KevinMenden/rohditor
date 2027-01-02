@@ -6,7 +6,8 @@ import RohditorPhone
   import CoreGraphics
 #endif
 
-/// The tool that crops a photo: a frame to drag, and shapes that it can keep.
+/// The tool that crops a photo, with a frame to drag and shapes that it can keep, and straightens, turns and
+/// mirrors it.
 ///
 /// The crop itself is in ``ViewedPhoto``. What it is here for is only the shape, and the finger on the frame.
 @MainActor
@@ -66,10 +67,36 @@ public final class CropTool {
     if let after = photo.crop?.rect { lastChoice = (before, after) }
   }
 
+  /// Show all of the photo as the camera took it.
   public func reset() {
     chosen = .freeform
     lastChoice = nil
     photo.resetCrop()
+  }
+
+  // MARK: - Turns
+
+  /// Turn the photo by so many degrees clockwise. ``endDrag()`` follows.
+  public func straighten(to degrees: Double) {
+    lastChoice = nil
+    photo.dragStraighten(to: degrees)
+  }
+
+  public func resetStraighten() {
+    straighten(to: 0)
+    endDrag()
+  }
+
+  /// Turn the photo by a quarter.
+  public func rotateCounterclockwise() {
+    lastChoice = nil
+    photo.rotateCounterclockwise()
+  }
+
+  /// Mirror the photo left to right.
+  public func mirror() {
+    lastChoice = nil
+    photo.mirror()
   }
 
   // MARK: - Frame
