@@ -539,6 +539,13 @@ impl OpenPhoto {
         self.reset(&Adjustment::ALL);
     }
 
+    /// Set Exposure, Highlights, Shadows and Blacks to what suits the photo, as **Auto** does on the
+    /// desktop. This is one undo step. Returns whether the edit changed: not when there is nothing to
+    /// measure, or when it was changed in the meantime.
+    pub fn auto_light(&self) -> Result<bool, PhoneError> {
+        self.set_auto_light().map_err(PhoneError::new)
+    }
+
     /// What the crop controls show. Ask again after every change. Quick.
     pub fn crop_state(&self) -> CropState {
         self.current_crop_state()

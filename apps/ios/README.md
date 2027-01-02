@@ -31,6 +31,9 @@ Swift's `async` functions share.
 An adjustment is made in Rust, with its range and order. Swift only adds its name, symbol and number format,
 in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not compile without them.
 
+The Auto button sets the light with `rohditor_core::auto_tone`, the same as the desktop, from a small render of
+the photo (`set_auto_light` in `crates/phone/src/open_photo.rs`).
+
 A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/` and `Crop/`, and a case of
 `EditTool`, which the bar at the bottom of `EditPage` chooses from. All tools change the same `ViewedPhoto`,
 which has the undo steps and saves.

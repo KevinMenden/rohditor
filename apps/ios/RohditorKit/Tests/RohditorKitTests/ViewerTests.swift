@@ -192,6 +192,36 @@ struct PhotoViewerTests {
     }
   }
 
+  @Test func autoIsShownAndSavedAndCanBeUndone() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let photo = viewer.open
+      await photo.autoLight()
+      #expect(value(photo) == 2)
+      #expect(await eventually { disk[\.exposure] == 2 && disk[\.renders].last?.exposure == 2 })
+
+      // There is nothing to change any more.
+      await photo.autoLight()
+      photo.undo()
+      #expect(value(photo) == 0)
+      #expect(photo.edit?.canUndo == false)
+    }
+  }
+
+  @Test func autoDoesNotEndADragThatBeganMeanwhile() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let photo = viewer.open
+      let auto = Task { await photo.autoLight() }
+      await Task.yield()
+      photo.drag(.exposure, to: 1)
+      await auto.value
+      #expect(photo.isDragging)
+      photo.finishDrag()
+      #expect(!photo.isDragging)
+    }
+  }
+
   @Test func allOfThePhotoIsRenderedOnceToCropItAndTheCropAfterwards() async {
     let viewer = viewer()
     await following(viewer) {

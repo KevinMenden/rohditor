@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use rohditor_core::{
-    CancellationToken, LutSet, OutputPolicy, PipelineError, before_recipe,
+    CancellationToken, Histogram, LutSet, OutputPolicy, PipelineError, auto_tone, before_recipe,
     render_from_smart_preview, smart_preview_dimensions, unedited_recipe,
 };
 use rohditor_edit::{EditRecipe, GeometryAdjustments};
@@ -21,6 +21,9 @@ use crate::crop::CropCanvas;
 use crate::edit_history::EditHistory;
 use crate::library::{StoredEdit, stored_edit};
 use crate::{adjustments, lut};
+
+/// Size at which Auto measures the photo, the same as on the desktop.
+const MEASURED_LONG_EDGE: u32 = 1024;
 
 /// Why a photo cannot be shown.
 #[derive(Debug, thiserror::Error)]
@@ -245,6 +248,30 @@ impl OpenPhoto {
         self.change(|history, defaults| {
             history.set(adjustments::reset(history.recipe(), defaults, adjustments));
         });
+    }
+
+    /// Set the light from a small render of the photo, as one undo step. Returns whether that changed the
+    /// edit: not if there is nothing to measure, as in a black photo, or if the edit was changed while it
+    /// was measured.
+    pub(crate) fn set_auto_light(&self) -> Result<bool, PhotoError> {
+        if self.edit_lock.is_some() {
+            return Ok(false);
+        }
+        let measured = locked(&self.history).recipe().clone();
+        let luts = locked(&self.luts).clone();
+        let image = self.render_recipe(&measured, MEASURED_LONG_EDGE)?;
+        let toned = auto_tone(&measured, &Histogram::from_display_rgb8(&image), &luts);
+        let Some(toned) = toned.filter(|toned| *toned != measured) else {
+            return Ok(false);
+        };
+        let mut is_changed = false;
+        self.change(|history, _| {
+            if *history.recipe() == measured {
+                history.set(toned);
+                is_changed = true;
+            }
+        });
+        Ok(is_changed)
     }
 
     /// Save the edit if it changed. An edit that somebody else wrote to the sidecar since, such as
@@ -540,6 +567,56 @@ mod tests {
             assert_eq!(saved.light.exposure_ev, exposure as f32);
             assert_eq!(saved.lut.as_ref(), Some(&look));
         }
+    }
+
+    #[test]
+    fn auto_sets_the_light_in_one_step_and_a_second_time_changes_nothing() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let mut edit = desktop_edit();
+        edit.light.exposure_ev = -2.0;
+        save_recipe(&id, &edit).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+
+        assert!(photo.set_auto_light().expect("auto"));
+        let toned = locked(&photo.history).recipe().clone();
+        assert!(toned.light.exposure_ev > -1.0, "{:?}", toned.light);
+        // Nothing else.
+        let mut expected = edit.clone();
+        expected.light.exposure_ev = toned.light.exposure_ev;
+        expected.light.shadows = toned.light.shadows;
+        expected.light.highlights = toned.light.highlights;
+        expected.light.blacks = toned.light.blacks;
+        assert_eq!(toned, expected);
+
+        assert!(!photo.set_auto_light().expect("auto"));
+        assert_eq!(*locked(&photo.history).recipe(), toned);
+        photo.undo();
+        assert_eq!(*locked(&photo.history).recipe(), edit);
+        assert!(!photo.current_edit_state().can_undo, "one step");
+    }
+
+    #[test]
+    fn auto_changes_nothing_in_a_black_photo() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let black = format!("LUT_3D_SIZE 2\n{}", "0 0 0\n".repeat(8));
+        let look = LutLook {
+            name: "Night".to_owned(),
+            content_hash: content_hash(black.as_bytes()),
+            amount: 1.0,
+        };
+        std::fs::write(shared_lut_path(folder.path(), &look.content_hash), &black).expect("LUT");
+        let mut edit = default_recipe(None);
+        edit.lut = Some(look);
+        save_recipe(&id, &edit).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+
+        assert!(!photo.set_auto_light().expect("auto"));
+        assert_eq!(*locked(&photo.history).recipe(), edit);
+        assert!(!photo.current_edit_state().can_undo);
     }
 
     /// The largest difference of a byte.

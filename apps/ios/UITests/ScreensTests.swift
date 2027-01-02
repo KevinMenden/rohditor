@@ -94,6 +94,14 @@ final class ScreensTests: XCTestCase {
     XCTAssertTrue(undo.isEnabled)
     keepScreenshot("edited")
 
+    let auto = app.buttons["Auto"]
+    auto.tap()
+    expectation(for: NSPredicate(format: "value != %@", after), evaluatedWith: dial)
+    waitForExpectations(timeout: 10)
+    keepScreenshot("auto")
+    undo.tap()
+    XCTAssertEqual(dial.value as? String, after)
+
     // The edit is still there after a swipe down, which closes the viewer but not the editing.
     app.images["photo"].swipeDown(velocity: .fast)
     app.buttons["Temperature"].tap()

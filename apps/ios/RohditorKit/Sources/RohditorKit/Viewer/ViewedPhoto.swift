@@ -205,6 +205,23 @@ public final class ViewedPhoto: Identifiable {
     change { $0.resetAdjustments() }
   }
 
+  /// Set the light to what suits the photo, as one undo step.
+  public func autoLight() async {
+    guard let source, edit != nil else { return }
+    // Already now, as for a paste.
+    revision += 1
+    do {
+      // It renders the photo to measure it.
+      guard try await RustQueue.run({ try source.autoLight() }) else { return }
+    } catch {
+      Log.failure("setting the light", error)
+      return
+    }
+    guard source === self.source else { return }
+    // The dial may turn already.
+    changed(source, isDragging: isDragging)
+  }
+
   /// Crop the photo to `rect`, as far as it goes, while a finger drags the frame. ``finishDrag()`` follows.
   /// With `moveTogether` all edges stop once one of them has to.
   func dragCrop(to rect: CropRect, moveTogether: Bool) {

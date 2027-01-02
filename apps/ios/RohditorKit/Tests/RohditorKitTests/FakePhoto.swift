@@ -108,6 +108,15 @@ final class FakePhoto: OpenPhotoProtocol {
   func finishDrag() { edit.withLock { $0.undo.append($0.saved) } }
   func resetAdjustment(adjustment: Adjustment) { edit.withLock { $0.exposure = 0 } }
   func resetAdjustments() { edit.withLock { $0.exposure = 0 } }
+  /// 2 EV suit every photo.
+  func autoLight() throws -> Bool {
+    edit.withLock {
+      if $0.exposure == 2 { return false }
+      $0.undo.append($0.exposure)
+      $0.exposure = 2
+      return true
+    }
+  }
   func cropState() -> CropState {
     let rect = edit.withLock { $0.crop }
     return CropState(
