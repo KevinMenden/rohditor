@@ -176,6 +176,30 @@ struct PhotoViewerTests {
     }
   }
 
+  @Test func blackAndWhiteRendersAndSavesEvenWhenUncropped() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let photo = viewer.open
+      let renderer = photo.renderer
+      renderer.showsUncropped = true
+      #expect(await eventually { renderer.isCurrent && renderer.picture?.isUncropped == true })
+      disk[\.renders] = []
+
+      photo.setBlackAndWhite(true)
+      #expect(photo.edit?.blackAndWhite == true)
+      #expect(!renderer.isCurrent)
+      #expect(await eventually { disk[\.renders].last?.blackAndWhite == true })
+      await writer.finish()
+      #expect(disk[\.blackAndWhite])
+
+      photo.setBlackAndWhite(false)
+      #expect(photo.edit?.blackAndWhite == false)
+      #expect(await eventually { disk[\.renders].last?.blackAndWhite == false })
+      await writer.finish()
+      #expect(disk[\.blackAndWhite] == false)
+    }
+  }
+
   @Test func holdingShowsThePhotoWithoutItsEdits() async {
     let viewer = viewer()
     await following(viewer) {

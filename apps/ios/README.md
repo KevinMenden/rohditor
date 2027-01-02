@@ -30,6 +30,8 @@ Swift's `async` functions share.
 
 An adjustment is made in Rust, with its range and order. Swift only adds its name, symbol and number format,
 in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not compile without them.
+Black and white mode is changed in Rust too. Its state is in `EditState`, which also leaves out adjustments
+whose recipe section has no effect, such as Saturation and Vibrance in black and white mode.
 
 The Auto button sets the light with `rohditor_core::auto_tone`, the same as the desktop, from a small render of
 the photo (`set_auto_light` in `crates/phone/src/open_photo.rs`).

@@ -523,6 +523,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     // Codec=Cst (C-struct based), see doc to use other codecs
     return [
       cst_encode_list_adjustment_state(raw.adjustments),
+      cst_encode_bool(raw.blackAndWhite),
       cst_encode_bool(raw.canUndo),
       cst_encode_bool(raw.canRedo),
     ].jsify()!;

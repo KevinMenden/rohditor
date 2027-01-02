@@ -106,7 +106,22 @@ final class ScreensTests: XCTestCase {
     app.images["photo"].swipeDown(velocity: .fast)
     app.buttons["Temperature"].tap()
     keepScreenshot("temperature")
-    // The last one is outside the screen until the row is scrolled.
+    // It is outside the screen until the row is scrolled, as is the last one below.
+    app.buttons["Temperature"].swipeLeft()
+    app.buttons["Saturation"].tap()
+    XCTAssertEqual(dial.label, "Saturation")
+    let blackAndWhite = app.switches["Black and White"]
+    XCTAssertTrue(blackAndWhite.waitForExistence(timeout: 10))
+    // Only the switch itself reacts, which is at the end of the row.
+    blackAndWhite.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+    XCTAssertEqual(blackAndWhite.value as? String, "1")
+    XCTAssertTrue(app.buttons["Saturation"].waitForNonExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Vibrance"].waitForNonExistence(timeout: 10))
+    XCTAssertEqual(dial.label, "Exposure")
+    keepScreenshot("black-and-white")
+    undo.tap()
+    XCTAssertEqual(blackAndWhite.value as? String, "0")
+    XCTAssertTrue(app.buttons["Saturation"].waitForExistence(timeout: 10))
     let vignette = app.buttons["Vignette"]
     app.buttons["Temperature"].swipeLeft()
     vignette.tap()

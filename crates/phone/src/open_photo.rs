@@ -209,6 +209,7 @@ impl OpenPhoto {
         let history = locked(&self.history);
         EditState {
             adjustments: adjustments::states(history.recipe(), &self.defaults),
+            black_and_white: history.recipe().color.black_and_white.enabled,
             can_undo: history.can_undo(),
             can_redo: history.can_redo(),
         }
@@ -241,6 +242,14 @@ impl OpenPhoto {
     pub(crate) fn drag(&self, adjustment: Adjustment, value: f64) {
         self.change(|history, defaults| {
             history.drag(adjustment.with_value(history.recipe(), defaults, value));
+        });
+    }
+
+    pub(crate) fn change_black_and_white(&self, enabled: bool) {
+        self.change(|history, _| {
+            let mut recipe = history.recipe().clone();
+            recipe.color.black_and_white.enabled = enabled;
+            history.set(recipe);
         });
     }
 
@@ -800,6 +809,84 @@ mod tests {
     }
 
     #[test]
+    fn black_and_white_is_one_undo_step_and_changes_only_its_flag() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let mut initial = desktop_edit();
+        initial.color.black_and_white.mixer[3] = 0.75;
+        save_recipe(&id, &initial).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+        let before = locked(&photo.history).recipe().clone();
+        let color = photo.render_rgba(100).expect("render").rgba;
+        assert!(!photo.current_edit_state().black_and_white);
+
+        photo.change_black_and_white(true);
+        let mut expected = before.clone();
+        expected.color.black_and_white.enabled = true;
+        assert_eq!(locked(&photo.history).recipe(), &expected);
+        assert!(photo.current_edit_state().black_and_white);
+        assert!(photo.current_edit_state().can_undo);
+        assert_ne!(photo.render_rgba(100).expect("render").rgba, color);
+
+        // Setting the mode again is no new step, so one undo restores the color photo.
+        photo.change_black_and_white(true);
+        photo.change(|history, _| history.undo());
+        assert_eq!(locked(&photo.history).recipe(), &before);
+        assert!(!photo.current_edit_state().can_undo);
+        assert_eq!(photo.render_rgba(100).expect("render").rgba, color);
+
+        photo.change(|history, _| history.redo());
+        assert_eq!(locked(&photo.history).recipe(), &expected);
+        photo.write_sidecar().expect("save");
+        assert_eq!(load_recipe(&id).expect("load"), Some(expected));
+    }
+
+    #[test]
+    fn black_and_white_hides_color_controls_without_resetting_their_values() {
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let id = PhotoId::original(folder.path().join("a.ARW"));
+        write_smart_preview(&id);
+        let mut initial = default_recipe(None);
+        initial.color.saturation = 0.65;
+        initial.color.vibrance = 0.35;
+        initial.color.black_and_white.enabled = true;
+        initial.color.black_and_white.mixer[2] = -0.4;
+        save_recipe(&id, &initial).expect("save");
+        let photo = OpenPhoto::load(&id).expect("open");
+
+        let edit_state = photo.current_edit_state();
+        assert!(edit_state.black_and_white);
+        assert_eq!(edit_state.adjustments.len(), Adjustment::ALL.len() - 2);
+        assert!(edit_state.adjustments.iter().all(|state| !matches!(
+            state.adjustment,
+            Adjustment::Saturation | Adjustment::Vibrance
+        )));
+
+        photo.reset(&Adjustment::ALL);
+        let reset = locked(&photo.history).recipe().clone();
+        assert_eq!(reset.color.saturation, initial.color.saturation);
+        assert_eq!(reset.color.vibrance, initial.color.vibrance);
+        assert_eq!(reset.color.black_and_white, initial.color.black_and_white);
+
+        photo.change_black_and_white(false);
+        assert_eq!(
+            state(&photo, Adjustment::Saturation).value,
+            f64::from(initial.color.saturation)
+        );
+        assert_eq!(
+            state(&photo, Adjustment::Vibrance).value,
+            f64::from(initial.color.vibrance)
+        );
+        let recipe = locked(&photo.history).recipe().clone();
+        assert!(!recipe.color.black_and_white.enabled);
+        assert_eq!(
+            recipe.color.black_and_white.mixer,
+            initial.color.black_and_white.mixer
+        );
+    }
+
+    #[test]
     fn every_slider_changes_the_photo() {
         let folder = tempfile::tempdir().expect("scratch folder");
         let id = PhotoId::original(folder.path().join("a.ARW"));
@@ -924,7 +1011,9 @@ mod tests {
             photo.drag(Adjustment::Exposure, 2.0);
             photo.reset(&Adjustment::ALL);
             photo.reset_crop();
+            photo.change_black_and_white(true);
             assert_eq!(state(&photo, Adjustment::Exposure).value, exposure);
+            assert!(!photo.current_edit_state().black_and_white);
             photo.write_sidecar().expect("nothing to save");
             assert_eq!(std::fs::read_to_string(&path).expect("read"), content);
         }
