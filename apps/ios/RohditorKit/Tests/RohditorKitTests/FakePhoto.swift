@@ -138,6 +138,15 @@ final class FakePhoto: OpenPhotoProtocol {
     if adjustments.contains(.exposure) { edit.withLock { $0.exposure = 0 } }
   }
   func resetAllAdjustments() { edit.withLock { $0.exposure = 0 } }
+  /// 2 EV suit every photo.
+  func autoTone() throws -> Bool {
+    edit.withLock {
+      if $0.exposure == 2 { return false }
+      $0.undo.append(Snapshot(exposure: $0.exposure, blackAndWhite: $0.blackAndWhite))
+      $0.exposure = 2
+      return true
+    }
+  }
   func setBlackAndWhite(enabled: Bool) {
     edit.withLock {
       guard $0.blackAndWhite != enabled else { return }

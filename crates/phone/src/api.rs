@@ -548,6 +548,13 @@ impl OpenPhoto {
         self.reset(&Adjustment::ALL);
     }
 
+    /// Set Exposure, Highlights, Shadows and Blacks to what suits the photo (**Auto tone**), as
+    /// one undo step. Returns whether the edit changed: not when there is nothing to
+    /// measure, or when it was changed in the meantime.
+    pub fn auto_tone(&self) -> Result<bool, PhoneError> {
+        self.set_auto_tone().map_err(PhoneError::new)
+    }
+
     /// Turn black and white mode on or off as one undo step. Other color settings stay. Quick.
     pub fn set_black_and_white(&self, enabled: bool) {
         self.change_black_and_white(enabled);

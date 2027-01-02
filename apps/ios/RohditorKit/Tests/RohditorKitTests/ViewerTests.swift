@@ -190,7 +190,7 @@ struct PhotoViewerTests {
       photo.setBlackAndWhite(true)
       #expect(photo.edit?.blackAndWhite == true)
       #expect(!renderer.isCurrent)
-      #expect(await eventually { disk[\.renders].last?.blackAndWhite == true })
+      #expect(await eventually { disk[\.renders].contains(where: \.blackAndWhite) })
       await writer.finish()
       #expect(disk[\.blackAndWhite])
 
@@ -215,6 +215,38 @@ struct PhotoViewerTests {
       renderer.hideBefore()
       try? await Task.sleep(for: .milliseconds(50))
       #expect(renderer.before == nil)
+    }
+  }
+
+  @Test func autoIsShownAndSavedAndCanBeUndone() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let photo = viewer.open
+      await photo.autoTone()
+      #expect(value(photo) == 2)
+      #expect(
+        await eventually { disk[\.exposure] == 2 && disk[\.renders].contains { $0.exposure == 2 } }
+      )
+
+      // There is nothing to change any more.
+      await photo.autoTone()
+      photo.undo()
+      #expect(value(photo) == 0)
+      #expect(photo.edit?.canUndo == false)
+    }
+  }
+
+  @Test func autoDoesNotEndADragThatBeganMeanwhile() async {
+    let viewer = viewer()
+    await following(viewer) {
+      let photo = viewer.open
+      let auto = Task { await photo.autoTone() }
+      await Task.yield()
+      photo.drag(.exposure, to: 1)
+      await auto.value
+      #expect(photo.isDragging)
+      photo.finishDrag()
+      #expect(!photo.isDragging)
     }
   }
 

@@ -93,6 +93,14 @@ final class ScreensTests: XCTestCase {
     shadows.doubleTap()
     XCTAssertEqual(shadows.value as? String, "0")
 
+    let auto = app.buttons["Auto"]
+    auto.tap()
+    expectation(for: NSPredicate(format: "value != %@", after), evaluatedWith: exposure)
+    waitForExpectations(timeout: 10)
+    keepScreenshot("auto")
+    undo.tap()
+    XCTAssertEqual(exposure.value as? String, after)
+
     // The edit is still there after a swipe down, which closes the viewer but not the editing.
     let photo = app.images["photo"]
     photo.swipeDown(velocity: .fast)
@@ -106,7 +114,8 @@ final class ScreensTests: XCTestCase {
     keepScreenshot("color")
     let blackAndWhite = app.switches["Black and White"]
     XCTAssertTrue(blackAndWhite.waitForExistence(timeout: 10))
-    blackAndWhite.tap()
+    // Only the switch itself reacts, which is at the end.
+    blackAndWhite.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
     XCTAssertEqual(blackAndWhite.value as? String, "1")
     XCTAssertTrue(saturation.waitForNonExistence(timeout: 10))
     XCTAssertFalse(app.slider("Vibrance").exists)

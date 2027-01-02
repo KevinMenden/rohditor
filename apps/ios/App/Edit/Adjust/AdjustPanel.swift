@@ -29,7 +29,9 @@ struct AdjustPanel: View {
 
   private var header: some View {
     HStack {
-      if section == .color {
+      switch section {
+      case .light: autoButton
+      case .color:
         Toggle(
           "Black and White",
           isOn: Binding(
@@ -39,6 +41,7 @@ struct AdjustPanel: View {
         )
         .font(.subheadline)
         .fixedSize()
+      case .effects: EmptyView()
       }
       Spacer()
       resetMenu
@@ -101,6 +104,15 @@ struct AdjustPanel: View {
       onDragEnd: photo.finishDrag,
       onReset: { photo.reset([state.adjustment]) }
     )
+  }
+
+  private var autoButton: some View {
+    Button("Auto", systemImage: "wand.and.sparkles") {
+      Task { await photo.autoTone() }
+    }
+    .font(.subheadline)
+    .frame(minWidth: 44, minHeight: 44)
+    .accessibilityHint("Sets Exposure, Highlights, Shadows and Blacks")
   }
 
   private var resetMenu: some View {

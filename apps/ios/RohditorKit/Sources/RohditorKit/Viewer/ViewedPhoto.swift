@@ -206,6 +206,23 @@ public final class ViewedPhoto: Identifiable {
     change { $0.resetAllAdjustments() }
   }
 
+  /// Set the light to what suits the photo, as one undo step.
+  public func autoTone() async {
+    guard let source, edit != nil else { return }
+    // Already now, as for a paste.
+    revision += 1
+    do {
+      // It renders the photo to measure it.
+      guard try await RustQueue.run({ try source.autoTone() }) else { return }
+    } catch {
+      Log.failure("setting the light", error)
+      return
+    }
+    guard source === self.source else { return }
+    // The dial may turn already.
+    changed(source, isDragging: isDragging)
+  }
+
   public func setBlackAndWhite(_ enabled: Bool) {
     change { $0.setBlackAndWhite(enabled: enabled) }
   }
