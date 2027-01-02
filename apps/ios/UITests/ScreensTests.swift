@@ -327,8 +327,9 @@ final class ScreensTests: XCTestCase {
     keepScreenshot("turned")
     app.buttons["Mirror"].tap()
     XCTAssertEqual(dial.value as? String, angle.replacing("+", with: "-"))
-    keepScreenshot("mirrored")
     try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion])
+    // By now the photo is rendered again.
+    keepScreenshot("mirrored")
 
     XCUIDevice.shared.orientation = .landscapeLeft
     addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }

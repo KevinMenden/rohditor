@@ -96,6 +96,12 @@ public final class PhotoRenderer {
     if isHeld { showBefore() }
   }
 
+  /// The drag is over and left the edit as it is. What was rendered small for it is rendered again.
+  func dragEnded() {
+    isDragging = false
+    renderIfNeeded()
+  }
+
   /// Show the photo without its edits until ``hideBefore()``.
   public func showBefore() {
     guard let source, picture != nil else { return }
