@@ -21,8 +21,8 @@ Rohditor then says how many photos got the edit. **Undo** there gives all of the
 
 - Light, tone curves, presence, white balance, saturation, color mixer, black and white, color
   grading, [LUT](../editing/luts.md) and effects.
-- Not the crop, masks, retouching, lens corrections, noise reduction, sharpening or plugins. The other
-  photos keep their own.
+- Not the crop, angle and turns, masks, retouching, lens corrections, noise reduction, sharpening or
+  plugins. The other photos keep their own.
 
 ## Tips
 
