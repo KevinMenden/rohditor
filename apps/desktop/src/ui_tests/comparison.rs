@@ -1,10 +1,12 @@
 //! The before/after comparison: the toggle, the split and the before that follows the edit.
 
 use gpui::KeyDownEvent;
+use rohditor_demosaic::DemosaicAlgorithm;
 use rohditor_edit::DemosaicMethod;
 use rohditor_engine::open_document::{BeforeBaseline, ComparedDemosaic, OpenDocument};
 use rohditor_engine::view::ComparisonMode;
 
+use super::settings::{NIND_CONFIG, tiny_model};
 use super::*;
 
 /// The before is shown and nothing is rendering any more.
@@ -657,4 +659,78 @@ fn the_edit_is_compared_with_other_demosaic_methods() {
     assert_eq!(method(&mut harness), Some(DemosaicMethod::Neural));
     harness.keys("secondary-z");
     assert_eq!(method(&mut harness), Some(DemosaicMethod::Amaze));
+}
+
+/// Two installed models are listed by name, the edit keeps the one it names, and both are shown
+/// next to each other.
+#[test]
+#[ignore = "requires a wgpu adapter and ROHDITOR_RAW"]
+fn the_edit_is_compared_with_another_neural_model() {
+    const OWN: &str = "Rohditor neural demosaic";
+    const NIND: &str = "Raw Denoise NIND";
+    let Some((first, _)) = scratch_photos("comparison-neural-models") else {
+        return;
+    };
+    let config = scratch_config();
+    let package = config.join("data/models/rawdenoise-nind");
+    std::fs::create_dir_all(&package).expect("scratch");
+    std::fs::write(package.join("config.json"), NIND_CONFIG).expect("the manifest");
+    std::fs::copy(tiny_model(), package.join("model_bayer.onnx")).expect("the model");
+    let gpu = device::engine_context;
+    let mut harness = Harness::start_in(config, WINDOW, gpu, Some(&tiny_model()), None);
+    harness.open(first);
+    harness.wait_until("the identified models", |session| {
+        session.demosaic_models().named().len() == 2
+    });
+    let named = |harness: &mut Harness| {
+        harness.with_session(|session, _| {
+            let method = session.document()?.edits.recipe().demosaic.clone()?;
+            Some(method.neural_model()?.name.clone())
+        })
+    };
+
+    harness.click("dropdown:photo-demosaic");
+    harness.capture("neural-models-menu");
+    harness.click(&format!("menu:{NIND}"));
+    assert_eq!(named(&mut harness).as_deref(), Some(NIND));
+    harness.wait_until("the named model", |session| {
+        settled(session)
+            && session.document().is_some_and(|document| {
+                (document.preview.diagnostics)
+                    .is_some_and(|shown| shown.worker.algorithm == DemosaicAlgorithm::Neural)
+            })
+    });
+    assert_eq!(harness.lookup("demosaic-problem"), None);
+
+    harness.click("dropdown:compare");
+    harness.capture("comparison-neural-models-menu");
+    assert_eq!(
+        harness.lookup(&format!("menu:{NIND}")),
+        None,
+        "the edit's own model"
+    );
+    harness.click(&format!("menu:{OWN}"));
+    harness.with_session(|session, cx| session.toggle_comparison(ComparisonMode::Split, cx));
+    harness.wait_until("the other model", |session| {
+        compared(session)
+            && (session.document()).and_then(OpenDocument::compared_demosaic_state)
+                == Some(ComparedDemosaic::Shown)
+    });
+    harness.capture("comparison-neural-models-split");
+    harness.keys("y");
+
+    // Removed, it stays the edit's model, and no other one takes its place.
+    harness.with_session(|session, cx| session.remove_model("rawdenoise-nind".to_owned(), cx));
+    harness.wait_until("the fallback", |session| {
+        settled(session)
+            && session.document().is_some_and(|document| {
+                (document.preview.diagnostics)
+                    .is_some_and(|shown| shown.worker.algorithm == DemosaicAlgorithm::Amaze)
+            })
+    });
+    harness.find("demosaic-problem");
+    assert_eq!(named(&mut harness).as_deref(), Some(NIND));
+    harness.click("dropdown:photo-demosaic");
+    harness.find(&format!("menu:{NIND} (not installed)"));
+    harness.capture("neural-models-missing");
 }

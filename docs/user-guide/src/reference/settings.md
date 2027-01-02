@@ -35,6 +35,8 @@ Models are optional and run on your computer. **Download** gets one of Rohditor'
 | **Demosaic & raw denoise** | The Neural demosaic algorithm | None yet |
 
 If you have several models for a task, click **Select** on the one to use. It is used from then on.
+A photo can use another demosaic model than the selected one, see
+[Demosaic](../editing/demosaic.md).
 
 ## Plugins
 

@@ -25,7 +25,8 @@ long you drag.
 | **Compare split top/bottom** | Before at the top, after at the bottom | <kbd>Shift</kbd>+<kbd>Y</kbd> |
 | **Compare side by side** | The whole photo twice | |
 
-To compare two demosaic methods instead, see [Demosaic](demosaic.md#compare-two-methods).
+To compare two demosaic methods or neural models instead, see
+[Demosaic](demosaic.md#compare-two-methods-or-models).
 
 ## Tips
 

@@ -36,8 +36,8 @@ impl fmt::Display for DemosaicWarning {
             ),
             Self::ModelUnavailable { name } => write!(
                 formatter,
-                "The neural model “{name}” is not installed in the version that the edit was made \
-                 with, or does not load, so {fallback} is used instead"
+                "The neural model “{name}” is not installed in the version this edit uses, or \
+                 does not load, so {fallback} is used instead"
             ),
         }
     }

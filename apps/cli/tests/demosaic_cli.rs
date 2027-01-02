@@ -1,12 +1,13 @@
 //! End-to-end tests of the demosaic that `rohditor-cli develop` and `export` use, through the real
-//! binary, on a synthetic DNG and without an installed neural model.
+//! binary, on a synthetic DNG and installed neural models where a test installs them.
 
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use rohditor_edit::{DemosaicMethod, EditRecipe};
+use rohditor_edit::{DemosaicMethod, EditRecipe, NeuralModel};
 use rohditor_image::{BayerPattern, MosaicImage};
+use rohditor_neural::ModelFile;
 use rohditor_reference::dng;
 use rohditor_sidecar::{PhotoId, load_recipe, save_recipe, sidecar_path};
 use tempfile::TempDir;
@@ -15,6 +16,8 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const WIDTH: usize = 48;
 const HEIGHT: usize = 32;
+/// No test here needs a GPU.
+const CPU: [&str; 2] = ["--processor", "cpu"];
 
 /// A folder with one photo, whose saved edit names a demosaic method.
 struct Shoot(TempDir);
@@ -52,7 +55,6 @@ impl Shoot {
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_CACHE_HOME", home.join("cache"))
             .args(arguments)
-            .args(["--processor", "cpu"])
             .output()?;
         assert!(output.status.success(), "{arguments:?}: {}", log(&output));
         Ok(output)
@@ -63,14 +65,14 @@ impl Shoot {
         let sidecar = sidecar_path(&self.photo())?;
         let recipe = sidecar.to_str().ok_or("UTF-8 path")?;
         let arguments = ["develop", "photo.dng", "developed.png", "--force"];
-        let output = self.cli(&[&arguments[..], &["--recipe", recipe], extra].concat())?;
+        let output = self.cli(&[&arguments[..], &["--recipe", recipe], &CPU, extra].concat())?;
         Ok((self.pixels("developed.png")?, log(&output)))
     }
 
     /// The pixels that `export` writes for the saved edit, and what it logs.
     fn export(&self, extra: &[&str]) -> TestResult<(Vec<u8>, String)> {
         let arguments = ["export", "photo.dng", "--on-collision", "overwrite"];
-        let output = self.cli(&[&arguments[..], &["--format", "png"], extra].concat())?;
+        let output = self.cli(&[&arguments[..], &["--format", "png"], &CPU, extra].concat())?;
         Ok((self.pixels("photo-edited.png")?, log(&output)))
     }
 
@@ -110,5 +112,39 @@ fn neural_without_a_model_warns_and_uses_the_fallback() -> TestResult {
     }
     let saved = load_recipe(&shoot.photo())?.ok_or("the edit")?;
     assert_eq!(saved.demosaic, Some(DemosaicMethod::Neural));
+    Ok(())
+}
+
+#[test]
+fn the_model_the_edit_names_is_used_and_missed_by_name() -> TestResult {
+    let tiny =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/neural/tests/data/tiny.onnx");
+    let tiny = tiny.to_str().ok_or("UTF-8 path")?;
+    let model = |content_hash: String| {
+        DemosaicMethod::NeuralModel(NeuralModel {
+            name: "Tiny".to_owned(),
+            content_hash,
+        })
+    };
+    let hash = ModelFile::id_of(Path::new(tiny))?.sha256_hex();
+    let named = Shoot::new(Some(model(hash)))?;
+    let missing = Shoot::new(Some(model("0".repeat(64))))?;
+    for shoot in [&named, &missing] {
+        shoot.cli(&["model", "install", tiny])?;
+    }
+    for run in [Shoot::develop, Shoot::export] {
+        let (neural, _) = run(&named, &["--demosaic", "neural"])?;
+        let (pixels, text) = run(&named, &[])?;
+        assert_eq!(pixels, neural);
+        assert!(!text.contains("not installed"), "{text}");
+
+        // The installed model does not take the place of the one the edit names.
+        let (amaze, _) = run(&missing, &["--demosaic", "amaze"])?;
+        let (pixels, text) = run(&missing, &[])?;
+        assert_eq!(pixels, amaze);
+        assert!(text.contains("Tiny") && text.contains("AMaZE"), "{text}");
+        // Unless the command line says so.
+        assert_eq!(run(&missing, &["--neural-model", tiny])?.0, neural);
+    }
     Ok(())
 }
