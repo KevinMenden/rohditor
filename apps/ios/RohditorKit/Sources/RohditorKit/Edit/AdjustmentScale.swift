@@ -8,10 +8,10 @@ extension AdjustmentState: Identifiable {
 
   public func text(of value: Double) -> String { adjustment.format.text(value, neutral: neutral) }
 
-  /// How many lines of the dial the value is above the one that a reset gives.
+  /// How many lines the value is above the one that a reset gives.
   public var ticks: Double { ticks(of: value) }
 
-  /// The lines that the dial has, counted from the value that a reset gives.
+  /// The lines that there are, counted from the value that a reset gives.
   public var tickRange: ClosedRange<Double> {
     ticks(of: minimum)...max(ticks(of: minimum), ticks(of: maximum))
   }

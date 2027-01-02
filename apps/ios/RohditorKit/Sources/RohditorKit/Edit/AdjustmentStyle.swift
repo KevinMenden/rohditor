@@ -42,7 +42,7 @@ extension Adjustment {
   }
 }
 
-/// How the value of an adjustment is written, the same as in the desktop app, and laid out on the dial.
+/// How the value of an adjustment is written, the same as in the desktop app, and laid out on its slider or a dial.
 enum AdjustmentFormat {
   case stops
   case kelvins
@@ -50,7 +50,7 @@ enum AdjustmentFormat {
   /// The distance from no effect.
   case percent
 
-  /// Between two lines of the dial, in the units of ``track(_:)``.
+  /// The step between two lines, in the units of ``track(_:)``.
   var tick: Double {
     switch self {
     case .stops: 0.1

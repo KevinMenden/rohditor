@@ -142,7 +142,7 @@ public final class ViewedPhoto: Identifiable {
     do {
       let files = files
       let new = try await RustQueue.run { source.isOutdated() ? try files.open(photo) : nil }
-      // A dial that is held still has a value that only the old one knows, in the same revision.
+      // A slider that is held still has a value that only the old one knows, in the same revision.
       if let new, revision == self.revision, !isDragging { show(new) }
     } catch {
       Log.failure("opening a photo again", error)
@@ -219,7 +219,7 @@ public final class ViewedPhoto: Identifiable {
       return
     }
     guard source === self.source else { return }
-    // The dial may turn already.
+    // A slider may be dragged already.
     changed(source, isDragging: isDragging)
   }
 
