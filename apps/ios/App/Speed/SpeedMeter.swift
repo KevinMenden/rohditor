@@ -1,7 +1,7 @@
 import QuartzCore
 import RohditorKit
 
-/// Measures how well the photo keeps up with the dial, for the display that is switched on by holding the
+/// Measures how well the photo keeps up with the finger, for the display that is switched on by holding the
 /// text above the licenses.
 @Observable
 final class SpeedMeter {
@@ -14,7 +14,7 @@ final class SpeedMeter {
   /// How long it took from the last change until it was on the screen, in milliseconds.
   private(set) var untilShown = 0.0
 
-  /// Frames that came late since the dial was touched.
+  /// Frames that came late since the slider was touched.
   private(set) var droppedFrames = 0
 
   @ObservationIgnored private var frames: FrameClock?

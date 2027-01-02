@@ -142,7 +142,7 @@ public final class ViewedPhoto: Identifiable {
     do {
       let files = files
       let new = try await RustQueue.run { source.isOutdated() ? try files.open(photo) : nil }
-      // A dial that is held still has a value that only the old one knows, in the same revision.
+      // A slider that is held still has a value that only the old one knows, in the same revision.
       if let new, revision == self.revision, !isDragging { show(new) }
     } catch {
       Log.failure("opening a photo again", error)
@@ -188,7 +188,7 @@ public final class ViewedPhoto: Identifiable {
 
   // MARK: - Editing
 
-  /// Show `value` while the dial turns. ``finishDrag()`` follows.
+  /// Show `value` while the slider is dragged. ``finishDrag()`` follows.
   public func drag(_ adjustment: Adjustment, to value: Double) {
     change(isDragging: true) { $0.dragAdjustment(adjustment: adjustment, value: value) }
   }
@@ -197,12 +197,13 @@ public final class ViewedPhoto: Identifiable {
     if isDragging { change { $0.finishDrag() } }
   }
 
-  public func reset(_ adjustment: Adjustment) {
-    change { $0.resetAdjustment(adjustment: adjustment) }
+  /// As one undo step.
+  public func reset(_ adjustments: [Adjustment]) {
+    change { $0.resetAdjustments(adjustments: adjustments) }
   }
 
   public func resetAll() {
-    change { $0.resetAdjustments() }
+    change { $0.resetAllAdjustments() }
   }
 
   /// Set the light to what suits the photo, as one undo step.
@@ -220,7 +221,7 @@ public final class ViewedPhoto: Identifiable {
     // A refresh that ran meanwhile gave way to this.
     guard isChanged else { return await refresh() }
     guard source === self.source else { return }
-    // The dial may turn already.
+    // A slider may be dragged already.
     changed(source, isDragging: isDragging)
   }
 

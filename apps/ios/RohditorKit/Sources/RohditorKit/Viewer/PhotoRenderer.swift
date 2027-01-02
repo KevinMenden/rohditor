@@ -4,7 +4,7 @@ import RohditorPhone
 /// The picture of an open photo, rendered again when its edit or its size on the screen changes.
 ///
 /// It is rendered at the size of the screen first, at the full size of its smart preview once the user
-/// zooms in, and smaller while the dial turns. To crop it, all of the photo is rendered instead. One render runs at a time, and each is of the newest edit:
+/// zooms in, and smaller while a slider is dragged. To crop it, all of the photo is rendered instead. One render runs at a time, and each is of the newest edit:
 /// those that came and went meanwhile are left out.
 @MainActor
 @Observable
@@ -27,7 +27,7 @@ public final class PhotoRenderer {
     public let changedAt: ContinuousClock.Instant
   }
 
-  /// Long edge of the renders while the dial turns: small enough to follow the finger.
+  /// Long edge of the renders while a slider is dragged: small enough to follow the finger.
   static let dragLongEdge = 720.0
 
   /// The last render, `nil` before the first.
@@ -174,7 +174,7 @@ public final class PhotoRenderer {
       if source === self.source { self.error = errorText(error) }
     }
     isRendering = false
-    // The user may have moved the dial, zoomed or turned the phone meanwhile.
+    // The user may have moved a slider, zoomed or turned the phone meanwhile.
     renderIfNeeded()
   }
 

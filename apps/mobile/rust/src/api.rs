@@ -347,12 +347,12 @@ impl OpenPhoto {
 
     #[frb(sync)]
     pub fn reset_adjustment(&self, adjustment: Adjustment) {
-        self.0.reset_adjustment(adjustment);
+        self.0.reset_adjustments(vec![adjustment]);
     }
 
     #[frb(sync)]
     pub fn reset_adjustments(&self) {
-        self.0.reset_adjustments();
+        self.0.reset_all_adjustments();
     }
 
     #[frb(sync)]

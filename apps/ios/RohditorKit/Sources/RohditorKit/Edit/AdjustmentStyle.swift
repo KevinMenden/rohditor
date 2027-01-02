@@ -1,7 +1,7 @@
 import Foundation
 import RohditorPhone
 
-/// How each adjustment is called, drawn and written. Everything else about them comes from Rust. A new one
+/// How each adjustment is called, sorted and written. Everything else about them comes from Rust. A new one
 /// does not compile until it is in each `switch` here.
 extension Adjustment {
   public var name: String {
@@ -23,23 +23,11 @@ extension Adjustment {
     }
   }
 
-  /// The name of its SF Symbol.
-  public var symbol: String {
+  public var section: AdjustmentSection {
     switch self {
-    case .exposure: "plusminus.circle"
-    case .contrast: "circle.lefthalf.filled"
-    case .highlights: "circle.tophalf.filled"
-    case .shadows: "circle.bottomhalf.filled"
-    case .whites: "sun.max"
-    case .blacks: "moon"
-    case .temperature: "thermometer.medium"
-    case .tint: "drop"
-    case .saturation: "paintpalette"
-    case .vibrance: "camera.filters"
-    case .texture: "checkerboard.rectangle"
-    case .clarity: "triangle.lefthalf.filled"
-    case .dehaze: "sun.haze"
-    case .vignette: "smallcircle.filled.circle"
+    case .exposure, .contrast, .highlights, .shadows, .whites, .blacks: .light
+    case .temperature, .tint, .saturation, .vibrance: .color
+    case .texture, .clarity, .dehaze, .vignette: .effects
     }
   }
 
@@ -54,7 +42,7 @@ extension Adjustment {
   }
 }
 
-/// How the value of an adjustment is written, the same as in the desktop app, and laid out on the dial.
+/// How the value of an adjustment is written, the same as in the desktop app, and laid out on its slider or a dial.
 enum AdjustmentFormat {
   case stops
   case kelvins
@@ -62,7 +50,7 @@ enum AdjustmentFormat {
   /// The distance from no effect.
   case percent
 
-  /// Between two lines of the dial, in the units of ``track(_:)``.
+  /// The step between two lines, in the units of ``track(_:)``.
   var tick: Double {
     switch self {
     case .stops: 0.1

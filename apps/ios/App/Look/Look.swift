@@ -11,6 +11,9 @@ enum Look {
 
   /// Tiles on ``page``.
   static let raised = Color(red: 42 / 255, green: 42 / 255, blue: 45 / 255)
+
+  /// A control on ``raised`` while a finger is on it.
+  static let touched = Color(red: 58 / 255, green: 58 / 255, blue: 62 / 255)
   static let text = Color.white
   static let secondaryText = Color(red: 161 / 255, green: 161 / 255, blue: 166 / 255)
 

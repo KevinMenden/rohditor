@@ -29,7 +29,7 @@ struct LicensesPage: View {
       }
       if let error { Text(error) }
       if showsSwitch || showsSpeed {
-        Toggle("Show the speed of the dial", isOn: $showsSpeed)
+        Toggle("Show the speed of the sliders", isOn: $showsSpeed)
       }
     }
     .navigationTitle("Licenses")

@@ -28,7 +28,7 @@ Views only show state and pass on what the user does. The state is in `@Observab
 their place. Calls into Rust that may take long go through `RustQueue`: they would block the threads that
 Swift's `async` functions share.
 
-An adjustment is made in Rust, with its range and order. Swift only adds its name, symbol and number format,
+An adjustment is made in Rust, with its range and order. Swift only adds its name, section and number format,
 in `RohditorKit/Sources/RohditorKit/Edit/AdjustmentStyle.swift`, and does not compile without them.
 Black and white mode is changed in Rust too. Its state is in `EditState`, which also leaves out adjustments
 whose recipe section has no effect, such as Saturation and Vibrance in black and white mode.
@@ -40,7 +40,9 @@ A tool is a folder in `App/Edit/` with controls of its own, such as `Adjust/` an
 `EditTool`, which the bar at the bottom of `EditPage` chooses from. All tools change the same `ViewedPhoto`,
 which has the undo steps and saves.
 
-`App/Edit/Dial.swift` changes any `DialValue`: an adjustment, or the angle that straightens the photo.
+The tool `Adjust/` has a place in that bar for each `AdjustmentSection`. An `AdjustmentSlider` looks like one of
+the desktop app. `App/Edit/Dial.swift` is for a value that needs a finer hand, such as the angle that
+straightens the photo. Both move with a `DialDrag`, which catches at the value that a reset gives.
 
 The crop frame is moved in Swift (`RohditorKit/Sources/RohditorKit/Edit/Crop/`): what the finger holds, the
 aspect and the smallest size. Rust keeps the frame inside the photo, and turns the frame with the photo. It also has the
@@ -52,11 +54,11 @@ in `crates/phone/src/copied_edit.rs`. The viewer pastes it to its `ViewedPhoto` 
 to the files of the selected photos with a `PasteJob`, which it keeps for all pages. A LUT is left out where the folder of a photo does not
 have it, because the sync does not upload LUTs.
 
-## How fast the dial is
+## How fast the sliders are
 
 Hold the text at the top of the license page to show a switch. With it on, the edit page shows how long the
-last render took, how long it took from the last move of the dial until it was on the screen, and how many
-frames came late since the dial was touched.
+last render took, how long it took from the last move of the finger until it was on the screen, and how many
+frames came late since the slider was touched.
 
 ## Build and run
 
