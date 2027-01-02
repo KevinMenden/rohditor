@@ -7,7 +7,6 @@ use std::process::{Command, Output};
 
 use rohditor_edit::{DemosaicMethod, EditRecipe, NeuralModel};
 use rohditor_image::{BayerPattern, MosaicImage};
-use rohditor_neural::ModelFile;
 use rohditor_reference::dng;
 use rohditor_sidecar::{PhotoId, load_recipe, save_recipe, sidecar_path};
 use tempfile::TempDir;
@@ -115,20 +114,44 @@ fn neural_without_a_model_warns_and_uses_the_fallback() -> TestResult {
     Ok(())
 }
 
+fn tiny_model() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/neural/tests/data/tiny.onnx")
+}
+
+fn named_model(content_hash: String) -> DemosaicMethod {
+    DemosaicMethod::NeuralModel(NeuralModel {
+        name: "Tiny".to_owned(),
+        content_hash,
+    })
+}
+
 #[test]
-fn the_model_the_edit_names_is_used_and_missed_by_name() -> TestResult {
-    let tiny =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/neural/tests/data/tiny.onnx");
+fn a_missing_model_is_named_and_only_the_command_line_replaces_it() -> TestResult {
+    let tiny = tiny_model();
     let tiny = tiny.to_str().ok_or("UTF-8 path")?;
-    let model = |content_hash: String| {
-        DemosaicMethod::NeuralModel(NeuralModel {
-            name: "Tiny".to_owned(),
-            content_hash,
-        })
-    };
-    let hash = ModelFile::id_of(Path::new(tiny))?.sha256_hex();
-    let named = Shoot::new(Some(model(hash)))?;
-    let missing = Shoot::new(Some(model("0".repeat(64))))?;
+    let shoot = Shoot::new(Some(named_model("0".repeat(64))))?;
+    for run in [Shoot::develop, Shoot::export] {
+        let (amaze, _) = run(&shoot, &["--demosaic", "amaze"])?;
+        let (pixels, text) = run(&shoot, &[])?;
+        assert_eq!(pixels, amaze);
+        assert!(text.contains("Tiny") && text.contains("AMaZE"), "{text}");
+        let (neural, _) = run(&shoot, &["--demosaic", "neural", "--neural-model", tiny])?;
+        assert_ne!(neural, amaze);
+        assert_eq!(run(&shoot, &["--neural-model", tiny])?.0, neural);
+    }
+    Ok(())
+}
+
+/// Linux only, like `model_cli.rs`: elsewhere a model cannot be installed into a scratch folder, and
+/// would change what the other tests and the user of this machine have installed.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_installed_model_is_used_by_the_edits_that_name_it_only() -> TestResult {
+    let tiny = tiny_model();
+    let tiny = tiny.to_str().ok_or("UTF-8 path")?;
+    let hash = rohditor_neural::ModelFile::id_of(&tiny_model())?.sha256_hex();
+    let named = Shoot::new(Some(named_model(hash)))?;
+    let missing = Shoot::new(Some(named_model("0".repeat(64))))?;
     for shoot in [&named, &missing] {
         shoot.cli(&["model", "install", tiny])?;
     }
@@ -137,14 +160,8 @@ fn the_model_the_edit_names_is_used_and_missed_by_name() -> TestResult {
         let (pixels, text) = run(&named, &[])?;
         assert_eq!(pixels, neural);
         assert!(!text.contains("not installed"), "{text}");
-
-        // The installed model does not take the place of the one the edit names.
         let (amaze, _) = run(&missing, &["--demosaic", "amaze"])?;
-        let (pixels, text) = run(&missing, &[])?;
-        assert_eq!(pixels, amaze);
-        assert!(text.contains("Tiny") && text.contains("AMaZE"), "{text}");
-        // Unless the command line says so.
-        assert_eq!(run(&missing, &["--neural-model", tiny])?.0, neural);
+        assert_eq!(run(&missing, &[])?.0, amaze);
     }
     Ok(())
 }
