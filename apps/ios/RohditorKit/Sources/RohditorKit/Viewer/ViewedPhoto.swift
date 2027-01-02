@@ -283,6 +283,8 @@ public final class ViewedPhoto: Identifiable {
     if !isDragging { updateNotices() }
     if !renderer.showsUncropped || !looksTheSameUncropped(as: before) {
       renderer.editChanged(isDragging: isDragging)
+    } else if !isDragging {
+      renderer.dragEnded()
     }
     if !isDragging { writer.write { try source.save() } }
   }
