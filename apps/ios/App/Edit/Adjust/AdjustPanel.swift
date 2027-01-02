@@ -2,7 +2,7 @@ import RohditorKit
 import RohditorPhone
 import SwiftUI
 
-/// The sliders of one section, below a row with what acts on more than one of them. While a slider is
+/// The sliders of one adjustment section, below a row with what acts on more than one of them. While a slider is
 /// dragged, that row shows its value, which may be under the finger.
 struct AdjustPanel: View {
   let photo: ViewedPhoto

@@ -1,4 +1,5 @@
-/// The parts that the adjustments are shown in, in this order.
+/// The parts that the adjustments are shown in, in this order. Not the sections of a recipe: Effects has
+/// more sliders here.
 public enum AdjustmentSection: CaseIterable, Sendable {
   case light
   case color
