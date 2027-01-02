@@ -205,6 +205,10 @@ public final class ViewedPhoto: Identifiable {
     change { $0.resetAdjustments() }
   }
 
+  public func setBlackAndWhite(_ enabled: Bool) {
+    change { $0.setBlackAndWhite(enabled: enabled) }
+  }
+
   /// Crop the photo to `rect`, as far as it goes, while a finger drags the frame. ``finishDrag()`` follows.
   /// With `moveTogether` all edges stop once one of them has to.
   func dragCrop(to rect: CropRect, moveTogether: Bool) {
@@ -287,6 +291,7 @@ public final class ViewedPhoto: Identifiable {
   private func looksTheSameUncropped(as before: (edit: EditState, crop: CropState)?) -> Bool {
     guard let before, let edit, let crop else { return false }
     return edit.adjustments == before.edit.adjustments
+      && edit.blackAndWhite == before.edit.blackAndWhite
       && crop.looksTheSameUncropped(as: before.crop)
   }
 

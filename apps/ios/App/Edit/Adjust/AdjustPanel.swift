@@ -7,11 +7,22 @@ import SwiftUI
 struct AdjustPanel: View {
   let photo: ViewedPhoto
   let adjustments: [AdjustmentState]
+  let blackAndWhite: Bool
 
   @State private var chosen = Adjustment.exposure
 
   var body: some View {
     VStack(spacing: 10) {
+      Toggle(
+        "Black and White",
+        isOn: Binding(
+          get: { blackAndWhite },
+          set: { photo.setBlackAndWhite($0) }
+        )
+      )
+      .padding(.horizontal, Look.margin)
+      .opacity(photo.isDragging ? 0 : 1)
+      .disabled(photo.isDragging)
       AdjustmentButtons(adjustments: adjustments, chosen: $chosen)
         .opacity(photo.isDragging ? 0 : 1)
       if let state = adjustments.first(where: { $0.adjustment == chosen }) {
@@ -24,6 +35,11 @@ struct AdjustPanel: View {
         )
         // Of its own for each adjustment, so that a drag never goes on with another one.
         .id(chosen)
+      }
+    }
+    .onChange(of: adjustments.map(\.adjustment)) { _, visible in
+      if !visible.contains(chosen), let first = visible.first {
+        chosen = first
       }
     }
   }

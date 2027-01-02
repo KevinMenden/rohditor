@@ -8,6 +8,7 @@ import Synchronization
 final class FakeFiles: Sendable {
   struct State {
     var exposure = 0.0
+    var blackAndWhite = false
     var otherExposure = 1.0
     var otherVersions: UInt32 = 0
     var smartPreview = SmartPreviewStatus.current
@@ -28,6 +29,7 @@ final class FakeFiles: Sendable {
     let exposure: Double
     let longEdge: UInt32
     var isUncropped = false
+    var blackAndWhite = false
   }
 
   struct Broken: LocalizedError {
@@ -55,7 +57,12 @@ final class FakeFiles: Sendable {
         self.state.withLock { $0.opened.append(photo.rawFile) }
         return try self.state.withLock {
           if $0.isBroken { throw Broken() }
-          return FakePhoto(self, exposure: $0.exposure, lock: $0.lock)
+          return FakePhoto(
+            self,
+            exposure: $0.exposure,
+            blackAndWhite: $0.blackAndWhite,
+            lock: $0.lock
+          )
         }
       },
       useOther: { _ in self.state.withLock { swap(&$0.exposure, &$0.otherExposure) } },
@@ -72,10 +79,17 @@ final class FakeFiles: Sendable {
 
 /// A photo of 2400 by 1600 pixels.
 final class FakePhoto: OpenPhotoProtocol {
+  private struct Snapshot {
+    let exposure: Double
+    let blackAndWhite: Bool
+  }
+
   private struct Edit {
     var exposure: Double
     var saved: Double
-    var undo: [Double] = []
+    var blackAndWhite: Bool
+    var savedBlackAndWhite: Bool
+    var undo: [Snapshot] = []
     var crop = CropRect.whole
     var degrees = 0.0
     var isMirrored = false
@@ -85,10 +99,17 @@ final class FakePhoto: OpenPhotoProtocol {
   private let lock: EditLock?
   private let edit: Mutex<Edit>
 
-  init(_ disk: FakeFiles, exposure: Double, lock: EditLock?) {
+  init(_ disk: FakeFiles, exposure: Double, blackAndWhite: Bool, lock: EditLock?) {
     self.disk = disk
     self.lock = lock
-    edit = Mutex(Edit(exposure: exposure, saved: exposure))
+    edit = Mutex(
+      Edit(
+        exposure: exposure,
+        saved: exposure,
+        blackAndWhite: blackAndWhite,
+        savedBlackAndWhite: blackAndWhite
+      )
+    )
   }
 
   func width() -> UInt32 { edit.withLock { UInt32(2400 * ($0.crop.right - $0.crop.left)) } }
@@ -99,6 +120,7 @@ final class FakePhoto: OpenPhotoProtocol {
     edit.withLock {
       EditState(
         adjustments: [.test(value: $0.exposure)],
+        blackAndWhite: $0.blackAndWhite,
         canUndo: !$0.undo.isEmpty,
         canRedo: false
       )
@@ -107,9 +129,20 @@ final class FakePhoto: OpenPhotoProtocol {
   func dragAdjustment(adjustment: Adjustment, value: Double) {
     edit.withLock { $0.exposure = value }
   }
-  func finishDrag() { edit.withLock { $0.undo.append($0.saved) } }
+  func finishDrag() {
+    edit.withLock {
+      $0.undo.append(Snapshot(exposure: $0.saved, blackAndWhite: $0.savedBlackAndWhite))
+    }
+  }
   func resetAdjustment(adjustment: Adjustment) { edit.withLock { $0.exposure = 0 } }
   func resetAdjustments() { edit.withLock { $0.exposure = 0 } }
+  func setBlackAndWhite(enabled: Bool) {
+    edit.withLock {
+      guard $0.blackAndWhite != enabled else { return }
+      $0.undo.append(Snapshot(exposure: $0.exposure, blackAndWhite: $0.blackAndWhite))
+      $0.blackAndWhite = enabled
+    }
+  }
   func cropState() -> CropState {
     edit.withLock {
       CropState(
@@ -129,14 +162,20 @@ final class FakePhoto: OpenPhotoProtocol {
   func rotateCounterclockwise() {}
   func mirror() { edit.withLock { $0.isMirrored.toggle() } }
   func resetCrop() { edit.withLock { $0.crop = .whole } }
-  func undo() { edit.withLock { $0.exposure = $0.undo.popLast() ?? $0.exposure } }
+  func undo() {
+    edit.withLock {
+      guard let previous = $0.undo.popLast() else { return }
+      $0.exposure = previous.exposure
+      $0.blackAndWhite = previous.blackAndWhite
+    }
+  }
   func redo() {}
-  func hasLook() -> Bool { edit.withLock { $0.exposure != 0 } }
+  func hasLook() -> Bool { edit.withLock { $0.exposure != 0 || $0.blackAndWhite } }
   func copyEdit() -> CopiedEdit { CopiedEdit(noHandle: .init()) }
   /// Whatever was copied, it is 3 EV.
   func paste(edit copied: CopiedEdit) -> String? {
     edit.withLock {
-      $0.undo.append($0.exposure)
+      $0.undo.append(Snapshot(exposure: $0.exposure, blackAndWhite: $0.blackAndWhite))
       $0.exposure = 3
     }
     return disk[\.leftOutLut]
@@ -149,10 +188,15 @@ final class FakePhoto: OpenPhotoProtocol {
     render(longEdge: longEdge, isUncropped: true)
   }
   private func render(longEdge: UInt32, isUncropped: Bool) -> RenderedPhoto {
-    let exposure = edit.withLock { $0.exposure }
+    let (exposure, blackAndWhite) = edit.withLock { ($0.exposure, $0.blackAndWhite) }
     disk.state.withLock {
       $0.renders.append(
-        FakeFiles.Render(exposure: exposure, longEdge: longEdge, isUncropped: isUncropped)
+        FakeFiles.Render(
+          exposure: exposure,
+          longEdge: longEdge,
+          isUncropped: isUncropped,
+          blackAndWhite: blackAndWhite
+        )
       )
     }
     return disk.renderGate.withLock {
@@ -165,13 +209,19 @@ final class FakePhoto: OpenPhotoProtocol {
   func writeJpeg(folder: String) throws -> String { folder }
 
   func save() throws {
-    let exposure = edit.withLock {
+    let (exposure, blackAndWhite) = edit.withLock {
       $0.saved = $0.exposure
-      return $0.exposure
+      $0.savedBlackAndWhite = $0.blackAndWhite
+      return ($0.exposure, $0.blackAndWhite)
     }
     disk[\.exposure] = exposure
+    disk[\.blackAndWhite] = blackAndWhite
   }
-  func isOutdated() -> Bool { edit.withLock { $0.saved } != disk[\.exposure] }
+  func isOutdated() -> Bool {
+    edit.withLock {
+      $0.saved != disk[\.exposure] || $0.savedBlackAndWhite != disk[\.blackAndWhite]
+    }
+  }
   func keepThisVersion(otherVersions: UInt32) throws {
     disk.state.withLock { $0.otherVersions -= otherVersions }
   }
